@@ -1,0 +1,97 @@
+# Production-shaped stack. Local development adds compose.dev.yaml.
+# Usage (from the repository root):
+#   docker compose --env-file .env -f deploy/compose.yaml up -d
+name: weekly-intel
+
+x-backend-env: &backend-env
+  WI_CONFIG_DIR: /app/config
+  WI_DOCUMENTS_DIR: /data/documents
+  WI_LOG_LEVEL: INFO
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+      WI_PIPELINE_DB_PASSWORD: ${WI_PIPELINE_DB_PASSWORD:?set in .env}
+      WI_API_DB_PASSWORD: ${WI_API_DB_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  migrate:
+    image: weekly-intel-backend:local
+    build: {context: .., dockerfile: backend/Dockerfile}
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *backend-env
+      WI_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
+  api:
+    image: weekly-intel-backend:local
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      WI_DATABASE_URL: postgresql+psycopg://wi_api:${WI_API_DB_PASSWORD}@db:5432/${POSTGRES_DB}
+    volumes:
+      - documents:/data/documents:ro
+    depends_on:
+      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  web:
+    image: weekly-intel-frontend:local
+    build: {context: ../frontend, dockerfile: Dockerfile}
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://api:8000
+    depends_on:
+      api: {condition: service_healthy}
+
+  pipeline:
+    image: weekly-intel-backend:local
+    profiles: ["pipeline"]
+    command: ["wi", "--help"]
+    environment:
+      <<: *backend-env
+      WI_DATABASE_URL: postgresql+psycopg://wi_pipeline:${WI_PIPELINE_DB_PASSWORD}@db:5432/${POSTGRES_DB}
+      WI_SEC_USER_AGENT: ${WI_SEC_USER_AGENT:-}
+    volumes:
+      - documents:/data/documents
+    depends_on:
+      db: {condition: service_healthy}
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "${WI_HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      web: {condition: service_started}
+      api: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  documents:
+  caddy_data:

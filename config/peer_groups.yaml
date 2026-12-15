@@ -1,0 +1,30 @@
+# Peer groups are comparison sets. A company can belong to several.
+# Metric comparability (which metrics mean the same thing) is configured in M2.
+peer_groups:
+  - slug: semiconductors
+    name: Semiconductors
+    description: Chip designers and manufacturers, from AI accelerators to analog.
+  - slug: cloud_platforms
+    name: Cloud platforms
+    description: Companies operating large public cloud businesses.
+  - slug: enterprise_software
+    name: Enterprise software
+    description: Application and platform software sold to businesses.
+  - slug: it_services_networking
+    name: IT services and networking
+    description: IT services, consulting and networking equipment.
+  - slug: digital_advertising
+    name: Digital advertising
+    description: Companies with large reported advertising revenue.
+  - slug: payments_networks
+    name: Payments networks
+    description: Card and payment networks; revenue is reported net of client incentives.
+  - slug: banking
+    name: Banking
+    description: Banks; uses the bank metric family, not the standard one.
+  - slug: retail
+    name: Retail
+    description: Large retailers.
+  - slug: industrials
+    name: Industrials
+    description: Machinery and industrial equipment makers.

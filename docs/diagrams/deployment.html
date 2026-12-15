@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>weekly-intel deployment</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #eb6c36;   /* atomic-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+    .subtitle { color: var(--color-muted); font-size: 0.9rem; margin-bottom: 1.5rem; max-width: 52rem; }
+
+    svg { width: 100%; min-width: 900px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Deployment · weekly-intel · revision 3</p>
+    <h1>One Linux VPS, Docker Compose, one public entry point</h1>
+    <p class="subtitle">Only Caddy publishes ports. Volumes: pgdata on db; documents read-write on pipeline and read-only on api. A one-shot migrate container (same image as api) runs alembic upgrade head before api starts. Images are built in CI and pulled. All SEC traffic shares one 5 requests per second budget with edgartools. Versions are the latest verified on 2026-12-15 and get pinned at M0.</p>
+
+    <svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="deployment-title deployment-desc">
+      <title id="deployment-title">weekly-intel deployment on one VPS</title>
+      <desc id="deployment-desc">Browsers reach Caddy on HTTPS 443, which routes pages to the Next.js web container and /api to the FastAPI container; both run inside the Compose network beside PostgreSQL and a one-shot pipeline container that calls SEC, FRED and the Claude API, with a nightly dump copied to off-site backup storage.</desc>
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+        <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
+        <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+      </defs>
+      <rect width="100%" height="100%" fill="#f5f5f5"/>
+      <rect x="56" y="72" width="176" height="388" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.20)" stroke-width="0.8" stroke-dasharray="4,4"/>
+      <rect x="64" y="76" width="88" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="108" y="85" fill="rgba(45,49,66,0.45)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">EDGE · :80 :443</text>
+      <rect x="264" y="72" width="536" height="388" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.20)" stroke-width="0.8" stroke-dasharray="4,4"/>
+      <rect x="272" y="76" width="128" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="336" y="85" fill="rgba(45,49,66,0.45)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">VPS · COMPOSE NETWORK</text>
+      <rect x="824" y="72" width="152" height="388" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.20)" stroke-width="0.8" stroke-dasharray="4,4"/>
+      <rect x="832" y="76" width="64" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="864" y="85" fill="rgba(45,49,66,0.45)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">OFF-SITE</text>
+      <line x1="8" y1="160" x2="72" y2="160" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+      <line x1="216" y1="144" x2="296" y2="144" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+      <path d="M144,208 V336 Q144,344 152,344 H296" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+      <line x1="396" y1="208" x2="396" y2="296" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <line x1="496" y1="344" x2="568" y2="344" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <line x1="668" y1="240" x2="668" y2="296" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <line x1="768" y1="160" x2="992" y2="160" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+      <line x1="768" y1="344" x2="832" y2="344" stroke="#eb6c36" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+      <rect x="12" y="140" width="56" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="40" y="149" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS:443</text>
+      <rect x="228" y="124" width="56" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="256" y="133" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTP:3000</text>
+      <rect x="172" y="324" width="84" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="214" y="333" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTP:8000 /API</text>
+      <rect x="404" y="246" width="56" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="432" y="255" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SSR FETCH</text>
+      <rect x="504" y="324" width="56" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="532" y="333" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TCP:5432</text>
+      <rect x="676" y="262" width="52" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="702" y="271" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TCP:5432</text>
+      <rect x="844" y="140" width="56" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="872" y="149" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS:443</text>
+      <rect x="776" y="324" width="44" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="798" y="333" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PG_DUMP</text>
+      <text x="12" y="180" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace">browser</text>
+      <text x="836" y="180" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace">SEC · FRED · Claude API</text>
+      <rect x="72" y="112" width="144" height="96" rx="6" fill="#f5f5f5"/>
+      <rect x="72" y="112" width="144" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="80" y="118" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+      <text x="98" y="127" fill="rgba(45,49,66,0.80)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CTR</text>
+      <text x="144" y="150" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">proxy</text>
+      <rect x="84" y="164" width="120" height="24" rx="4" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <text x="92" y="180" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif">caddy</text>
+      <text x="196" y="180" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">pin at M8</text>
+      <rect x="296" y="112" width="200" height="96" rx="6" fill="#f5f5f5"/>
+      <rect x="296" y="112" width="200" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="304" y="118" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+      <text x="322" y="127" fill="rgba(45,49,66,0.80)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CTR</text>
+      <text x="396" y="150" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">web</text>
+      <rect x="308" y="164" width="176" height="24" rx="4" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <text x="316" y="180" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif">Next.js standalone</text>
+      <text x="476" y="180" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">16.5</text>
+      <rect x="568" y="112" width="200" height="128" rx="6" fill="#f5f5f5"/>
+      <rect x="568" y="112" width="200" height="128" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="576" y="118" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+      <text x="594" y="127" fill="rgba(45,49,66,0.80)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">JOB</text>
+      <text x="668" y="150" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">pipeline (one-shot)</text>
+      <rect x="580" y="164" width="176" height="24" rx="4" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <text x="588" y="180" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif">wi CLI, Python</text>
+      <text x="748" y="180" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">3.14</text>
+      <rect x="580" y="196" width="176" height="24" rx="4" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <text x="588" y="212" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif">edgartools</text>
+      <text x="748" y="212" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">6.6</text>
+      <rect x="296" y="296" width="200" height="96" rx="6" fill="#f5f5f5"/>
+      <rect x="296" y="296" width="200" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="304" y="302" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+      <text x="322" y="311" fill="rgba(45,49,66,0.80)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CTR</text>
+      <text x="396" y="334" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">api</text>
+      <rect x="308" y="348" width="176" height="24" rx="4" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <text x="316" y="364" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif">FastAPI, uvicorn</text>
+      <text x="476" y="364" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">0.168</text>
+      <rect x="568" y="296" width="200" height="96" rx="6" fill="#f5f5f5"/>
+      <rect x="568" y="296" width="200" height="96" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
+      <rect x="576" y="302" width="36" height="12" rx="2" fill="transparent" stroke="rgba(235,108,54,0.40)" stroke-width="0.8"/>
+      <text x="594" y="311" fill="rgba(235,108,54,0.90)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CTR</text>
+      <text x="668" y="334" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">db</text>
+      <rect x="580" y="348" width="176" height="24" rx="4" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <text x="588" y="364" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif">postgres</text>
+      <text x="748" y="364" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">18</text>
+      <rect x="832" y="296" width="136" height="96" rx="6" fill="#f5f5f5"/>
+      <rect x="832" y="296" width="136" height="96" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <rect x="840" y="302" width="36" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
+      <text x="858" y="311" fill="rgba(79,93,117,0.80)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STORE</text>
+      <text x="900" y="334" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Backup storage</text>
+      <rect x="844" y="348" width="112" height="24" rx="4" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <text x="852" y="364" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif">db + docs</text>
+      <text x="948" y="364" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">nightly</text>
+      <!-- Legend -->
+      <line x1="30" y1="484" x2="970" y2="484" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+      <text x="30" y="502" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+      <rect x="96" y="494" width="14" height="10" rx="2" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.20)" stroke-width="0.8" stroke-dasharray="4,4"/>
+      <text x="116" y="502" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Network boundary</text>
+      <rect x="208" y="494" width="14" height="10" rx="2" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
+      <text x="228" y="502" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Single point of failure</text>
+      <rect x="348" y="494" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+      <text x="368" y="502" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Artifact and version</text>
+      <line x1="480" y1="499" x2="508" y2="499" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+      <text x="516" y="502" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Crosses a boundary</text>
+      <line x1="628" y1="499" x2="656" y2="499" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <text x="664" y="502" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Inside the Compose network</text>
+      <line x1="800" y1="499" x2="828" y2="499" stroke="#eb6c36" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+      <text x="836" y="502" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Nightly backup</text>
+    </svg>
+  </div>
+</body>
+</html>

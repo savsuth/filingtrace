@@ -1,0 +1,25 @@
+# The initial 20-company universe (PLAN.md section 1.6, approved 2026-12-15).
+# S&P 500 membership checked 2026-12-15 against the constituents list; CIKs are
+# verified against SEC submissions data in M1. Fiscal year ends are not configured:
+# the pipeline reads them from each filing (dei:CurrentFiscalYearEndDate).
+companies:
+  - {ticker: NVDA, name: NVIDIA, cik: "0001045810", archetype: standard, peer_groups: [semiconductors]}
+  - {ticker: AMD, name: Advanced Micro Devices, cik: "0000002488", archetype: standard, peer_groups: [semiconductors]}
+  - {ticker: AVGO, name: Broadcom, cik: "0001730168", archetype: standard, peer_groups: [semiconductors]}
+  - {ticker: QCOM, name: Qualcomm, cik: "0000804328", archetype: standard, peer_groups: [semiconductors]}
+  - {ticker: TXN, name: Texas Instruments, cik: "0000097476", archetype: standard, peer_groups: [semiconductors]}
+  - {ticker: INTC, name: Intel, cik: "0000050863", archetype: standard, peer_groups: [semiconductors]}
+  - {ticker: MSFT, name: Microsoft, cik: "0000789019", archetype: standard, peer_groups: [cloud_platforms, enterprise_software]}
+  - {ticker: AMZN, name: Amazon, cik: "0001018724", archetype: standard, peer_groups: [cloud_platforms, retail, digital_advertising]}
+  - {ticker: GOOGL, name: Alphabet, cik: "0001652044", archetype: standard, peer_groups: [cloud_platforms, digital_advertising], other_tickers: [GOOG]}
+  - {ticker: ORCL, name: Oracle, cik: "0001341439", archetype: standard, peer_groups: [cloud_platforms, enterprise_software]}
+  - {ticker: CRM, name: Salesforce, cik: "0001108524", archetype: standard, peer_groups: [enterprise_software]}
+  - {ticker: ADBE, name: Adobe, cik: "0000796343", archetype: standard, peer_groups: [enterprise_software]}
+  - {ticker: IBM, name: IBM, cik: "0000051143", archetype: standard, peer_groups: [it_services_networking]}
+  - {ticker: CSCO, name: Cisco, cik: "0000858877", archetype: standard, peer_groups: [it_services_networking]}
+  - {ticker: META, name: Meta Platforms, cik: "0001326801", archetype: standard, peer_groups: [digital_advertising]}
+  - {ticker: V, name: Visa, cik: "0001403161", archetype: standard, peer_groups: [payments_networks]}
+  - {ticker: MA, name: Mastercard, cik: "0001141391", archetype: standard, peer_groups: [payments_networks]}
+  - {ticker: JPM, name: JPMorgan Chase, cik: "0000019617", archetype: bank, peer_groups: [banking]}
+  - {ticker: WMT, name: Walmart, cik: "0000104169", archetype: standard, peer_groups: [retail]}
+  - {ticker: CAT, name: Caterpillar, cik: "0000018230", archetype: standard, peer_groups: [industrials], flags: [captive_finance]}

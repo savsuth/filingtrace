@@ -1,0 +1,10 @@
+# Local routing on http://localhost:8080. TLS and basic authentication for the
+# private VPS deployment are added in M8.
+:8080 {
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

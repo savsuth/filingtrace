@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>weekly-intel data model</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #eb6c36;   /* atomic-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+    .subtitle { color: var(--color-muted); font-size: 0.9rem; margin-bottom: 1.5rem; max-width: 52rem; }
+
+    svg { width: 100%; min-width: 900px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">ER / data model · PostgreSQL 18 · revision 3</p>
+    <h1>Every claim rests on evidence; every number on a filed fact</h1>
+    <p class="subtitle">Core tables only; the full list, including peer groups, segments, metric definitions and the coverage matrix, is in PLAN.md section 5.2. Archetype and flags let one pipeline serve all 20 companies. Facts are never overwritten: a restatement adds a row and sets superseded_by.</p>
+
+    <svg viewBox="0 0 1000 580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="data-model-title data-model-desc">
+      <title id="data-model-title">weekly-intel core data model</title>
+      <desc id="data-model-desc">Companies, each with a reporting archetype, have fiscal periods and documents; documents report point-in-time facts; evidence points at a document span and optionally a fact or calculation; briefing claims cite evidence; hypotheses accumulate events, each tied to one evidence item.</desc>
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+        <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
+        <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+      </defs>
+      <rect width="100%" height="100%" fill="#f5f5f5"/>
+      <!-- Relationships, then tables -->
+      <line x1="224" y1="100" x2="272" y2="100" stroke="#4f5d75" stroke-width="1"/>
+      <line x1="472" y1="100" x2="520" y2="100" stroke="#4f5d75" stroke-width="1"/>
+      <line x1="720" y1="100" x2="768" y2="100" stroke="#4f5d75" stroke-width="1"/>
+      <line x1="124" y1="224" x2="124" y2="296" stroke="#4f5d75" stroke-width="1"/>
+      <line x1="224" y1="356" x2="272" y2="356" stroke="#4f5d75" stroke-width="1"/>
+      <line x1="372" y1="224" x2="372" y2="296" stroke="#4f5d75" stroke-width="1"/>
+      <path d="M472,380 H488 Q496,380 496,372 V188 Q496,180 504,180 H520" fill="none" stroke="#4f5d75" stroke-width="1"/>
+      <line x1="620" y1="224" x2="620" y2="296" stroke="#4f5d75" stroke-width="1"/>
+      <line x1="720" y1="356" x2="768" y2="356" stroke="#4f5d75" stroke-width="1"/>
+      <line x1="868" y1="224" x2="868" y2="296" stroke="#4f5d75" stroke-width="1"/>
+      <text x="230" y="94" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">1</text>
+      <text x="266" y="94" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">N</text>
+      <text x="478" y="94" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">1</text>
+      <text x="514" y="94" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">N</text>
+      <text x="726" y="94" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">N</text>
+      <text x="762" y="94" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">N</text>
+      <text x="130" y="238" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">1</text>
+      <text x="130" y="290" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">N</text>
+      <text x="230" y="350" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">1</text>
+      <text x="266" y="350" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">N</text>
+      <text x="378" y="238" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">1</text>
+      <text x="378" y="290" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">N</text>
+      <text x="476" y="394" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">0..1</text>
+      <text x="514" y="174" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">N</text>
+      <text x="626" y="238" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">1</text>
+      <text x="626" y="290" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">N</text>
+      <text x="726" y="350" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">N</text>
+      <text x="762" y="350" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">1</text>
+      <text x="874" y="238" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">N</text>
+      <text x="874" y="290" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start">0..1</text>
+      <rect x="24" y="40" width="200" height="184" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="24" y="40" width="200" height="40" rx="6" fill="rgba(45,49,66,0.04)" stroke="none"/>
+      <rect x="24" y="72" width="200" height="8" fill="rgba(45,49,66,0.04)"/>
+      <line x1="24" y1="80" x2="224" y2="80" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+      <text x="40" y="56" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TABLE</text>
+      <text x="40" y="72" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Company</text>
+      <text x="40" y="100" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># id</text>
+      <text x="208" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="40" y="118" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">cik</text>
+      <text x="208" y="118" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text, unique</text>
+      <text x="40" y="136" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">tickers</text>
+      <text x="208" y="136" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text[]</text>
+      <text x="40" y="154" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">archetype</text>
+      <text x="208" y="154" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">standard|bank</text>
+      <text x="40" y="172" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">flags</text>
+      <text x="208" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text[]</text>
+      <text x="40" y="190" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">fiscal_year_end</text>
+      <text x="208" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">from XBRL</text>
+      <text x="40" y="208" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">enabled</text>
+      <text x="208" y="208" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bool</text>
+      <rect x="272" y="40" width="200" height="184" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="272" y="40" width="200" height="40" rx="6" fill="rgba(45,49,66,0.04)" stroke="none"/>
+      <rect x="272" y="72" width="200" height="8" fill="rgba(45,49,66,0.04)"/>
+      <line x1="272" y1="80" x2="472" y2="80" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+      <text x="288" y="56" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TABLE</text>
+      <text x="288" y="72" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Document</text>
+      <text x="288" y="100" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># id</text>
+      <text x="456" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="288" y="118" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ company_id</text>
+      <text x="456" y="118" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="288" y="136" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">doc_type</text>
+      <text x="456" y="136" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">check</text>
+      <text x="288" y="154" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">accession_no</text>
+      <text x="456" y="154" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+      <text x="288" y="172" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">filed_at</text>
+      <text x="456" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">timestamptz</text>
+      <text x="288" y="190" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">sha256</text>
+      <text x="456" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">unique</text>
+      <text x="288" y="208" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">url</text>
+      <text x="456" y="208" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+      <rect x="520" y="40" width="200" height="184" rx="6" fill="#ffffff" stroke="#eb6c36" stroke-width="1"/>
+      <rect x="520" y="40" width="200" height="40" rx="6" fill="rgba(235,108,54,0.06)" stroke="none"/>
+      <rect x="520" y="72" width="200" height="8" fill="rgba(235,108,54,0.06)"/>
+      <line x1="520" y1="80" x2="720" y2="80" stroke="rgba(235,108,54,0.40)" stroke-width="1"/>
+      <text x="536" y="56" fill="#eb6c36" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TABLE · FOCAL</text>
+      <text x="536" y="72" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Evidence</text>
+      <text x="536" y="100" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># id</text>
+      <text x="704" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="536" y="118" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">kind</text>
+      <text x="704" y="118" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">check</text>
+      <text x="536" y="136" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ document_id</text>
+      <text x="704" y="136" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="536" y="154" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ fact_id</text>
+      <text x="704" y="154" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">0..1</text>
+      <text x="536" y="172" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ calculation_id</text>
+      <text x="704" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">0..1</text>
+      <text x="536" y="190" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">char_start, end</text>
+      <text x="704" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
+      <text x="536" y="208" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">quote</text>
+      <text x="704" y="208" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+      <rect x="768" y="40" width="200" height="184" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="768" y="40" width="200" height="40" rx="6" fill="rgba(45,49,66,0.04)" stroke="none"/>
+      <rect x="768" y="72" width="200" height="8" fill="rgba(45,49,66,0.04)"/>
+      <line x1="768" y1="80" x2="968" y2="80" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+      <text x="784" y="56" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TABLE</text>
+      <text x="784" y="72" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Claim</text>
+      <text x="784" y="100" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># id</text>
+      <text x="952" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="784" y="118" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ briefing_id</text>
+      <text x="952" y="118" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="784" y="136" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">label</text>
+      <text x="952" y="136" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">F|C|I|H</text>
+      <text x="784" y="154" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">text</text>
+      <text x="952" y="154" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+      <text x="784" y="172" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">confidence</text>
+      <text x="952" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">check</text>
+      <text x="784" y="190" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ hypothesis_id</text>
+      <text x="952" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">0..1</text>
+      <text x="784" y="208" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">validator_status</text>
+      <text x="952" y="208" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">check</text>
+      <rect x="24" y="296" width="200" height="184" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="24" y="296" width="200" height="40" rx="6" fill="rgba(45,49,66,0.04)" stroke="none"/>
+      <rect x="24" y="328" width="200" height="8" fill="rgba(45,49,66,0.04)"/>
+      <line x1="24" y1="336" x2="224" y2="336" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+      <text x="40" y="312" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TABLE</text>
+      <text x="40" y="328" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Fiscal period</text>
+      <text x="40" y="356" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># id</text>
+      <text x="208" y="356" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="40" y="374" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ company_id</text>
+      <text x="208" y="374" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="40" y="392" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">fiscal_year</text>
+      <text x="208" y="392" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
+      <text x="40" y="410" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">fiscal_qtr</text>
+      <text x="208" y="410" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
+      <text x="40" y="428" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">end_date</text>
+      <text x="208" y="428" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">date</text>
+      <text x="40" y="446" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">weeks</text>
+      <text x="208" y="446" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">13 | 14</text>
+      <text x="40" y="464" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">calendar_qtr</text>
+      <text x="208" y="464" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">midpoint</text>
+      <rect x="272" y="296" width="200" height="204" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="272" y="296" width="200" height="40" rx="6" fill="rgba(45,49,66,0.04)" stroke="none"/>
+      <rect x="272" y="328" width="200" height="8" fill="rgba(45,49,66,0.04)"/>
+      <line x1="272" y1="336" x2="472" y2="336" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+      <text x="288" y="312" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TABLE</text>
+      <text x="288" y="328" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Fact</text>
+      <text x="288" y="356" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># id</text>
+      <text x="456" y="356" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="288" y="374" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ period_id</text>
+      <text x="456" y="374" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="288" y="392" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ document_id</text>
+      <text x="456" y="392" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="288" y="410" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">metric_key</text>
+      <text x="456" y="410" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+      <text x="288" y="428" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">dimension</text>
+      <text x="456" y="428" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">segment</text>
+      <text x="288" y="446" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">value</text>
+      <text x="456" y="446" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">numeric</text>
+      <text x="288" y="464" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">learned_at</text>
+      <text x="456" y="464" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">timestamptz</text>
+      <text x="288" y="482" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">superseded_by</text>
+      <text x="456" y="482" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">null = current</text>
+      <rect x="520" y="296" width="200" height="168" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <rect x="520" y="296" width="200" height="40" rx="6" fill="rgba(45,49,66,0.04)" stroke="none"/>
+      <rect x="520" y="328" width="200" height="8" fill="rgba(45,49,66,0.04)"/>
+      <line x1="520" y1="336" x2="720" y2="336" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+      <text x="536" y="312" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TABLE</text>
+      <text x="536" y="328" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Hypothesis event</text>
+      <text x="536" y="356" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># id</text>
+      <text x="704" y="356" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="536" y="374" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ hypothesis_id</text>
+      <text x="704" y="374" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="536" y="392" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ evidence_id</text>
+      <text x="704" y="392" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="536" y="410" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">direction</text>
+      <text x="704" y="410" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">+ | − | 0</text>
+      <text x="536" y="428" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">status_after</text>
+      <text x="704" y="428" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">check</text>
+      <text x="536" y="446" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">rationale</text>
+      <text x="704" y="446" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+      <rect x="768" y="296" width="200" height="168" rx="6" fill="#ffffff" stroke="#eb6c36" stroke-width="1"/>
+      <rect x="768" y="296" width="200" height="40" rx="6" fill="rgba(235,108,54,0.06)" stroke="none"/>
+      <rect x="768" y="328" width="200" height="8" fill="rgba(235,108,54,0.06)"/>
+      <line x1="768" y1="336" x2="968" y2="336" stroke="rgba(235,108,54,0.40)" stroke-width="1"/>
+      <text x="784" y="312" fill="#eb6c36" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TABLE · FOCAL</text>
+      <text x="784" y="328" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Hypothesis</text>
+      <text x="784" y="356" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># id</text>
+      <text x="952" y="356" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+      <text x="784" y="374" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">statement</text>
+      <text x="952" y="374" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+      <text x="784" y="392" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">resolution_test</text>
+      <text x="952" y="392" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">expr</text>
+      <text x="784" y="410" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">horizon_date</text>
+      <text x="952" y="410" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">date</text>
+      <text x="784" y="428" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">status</text>
+      <text x="952" y="428" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">6 states</text>
+      <text x="784" y="446" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">accurate</text>
+      <text x="952" y="446" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">bool, 0..1</text>
+      <line x1="30" y1="524" x2="970" y2="524" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+      <text x="30" y="546" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+      <rect x="96" y="538" width="14" height="10" rx="2" fill="rgba(235,108,54,0.06)" stroke="#eb6c36" stroke-width="1"/>
+      <text x="116" y="546" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Focal table</text>
+      <rect x="192" y="538" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+      <text x="212" y="546" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Table</text>
+      <text x="264" y="546" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">#</text>
+      <text x="280" y="546" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Primary key</text>
+      <text x="360" y="546" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">→</text>
+      <text x="376" y="546" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Foreign key</text>
+      <text x="456" y="546" fill="#2d3142" font-size="9" font-family="'Geist Mono', monospace">N–N</text>
+      <text x="484" y="546" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Claim to evidence via claim_evidence; check = CHECK constraint, not ENUM</text>
+    </svg>
+  </div>
+</body>
+</html>

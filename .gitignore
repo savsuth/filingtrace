@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv*/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+# Node
+node_modules/
+.next/
+out/
+frontend/test-results/
+frontend/playwright-report/
+# Local data and secrets
+.env
+.env.*
+!.env.example
+data/
+*.log
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+# Instruction files for AI assistants are never committed
+CLAUDE.md
+AGENTS.md

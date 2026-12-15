@@ -1,0 +1,79 @@
+"""The ``wi`` command line. Pipeline stages are added from M1 onward."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from sqlalchemy import text
+
+from weekly_intel.api.app import openapi_document
+from weekly_intel.db.session import create_db_engine
+from weekly_intel.settings import load_settings
+from weekly_intel.universe import load_universe
+
+
+def _config_dir() -> Path:
+    return Path(os.environ.get("WI_CONFIG_DIR", "config"))
+
+
+def cmd_config_check(_: argparse.Namespace) -> int:
+    universe = load_universe(_config_dir())
+    groups = len(universe.peer_groups)
+    print(f"ok: {len(universe.enabled)} enabled companies, {groups} peer groups")
+    return 0
+
+
+def cmd_db_check(_: argparse.Namespace) -> int:
+    engine = create_db_engine(load_settings().database_url)
+    with engine.connect() as connection:
+        version = connection.execute(text("SHOW server_version")).scalar_one()
+        revision = connection.execute(
+            text("SELECT version_num FROM alembic_version")
+        ).scalar_one_or_none()
+    print(f"ok: PostgreSQL {version}, schema revision {revision}")
+    return 0
+
+
+def cmd_openapi(args: argparse.Namespace) -> int:
+    document = json.dumps(openapi_document(), indent=2, sort_keys=True) + "\n"
+    if args.out:
+        Path(args.out).write_text(document, encoding="utf-8")
+    else:
+        sys.stdout.write(document)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="wi", description="weekly-intel command line")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    config = commands.add_parser("config", help="configuration commands")
+    config_sub = config.add_subparsers(dest="action", required=True)
+    config_sub.add_parser("check", help="validate config/*.yaml").set_defaults(
+        func=cmd_config_check
+    )
+
+    db = commands.add_parser("db", help="database commands")
+    db_sub = db.add_subparsers(dest="action", required=True)
+    db_sub.add_parser("check", help="connect and report the schema revision").set_defaults(
+        func=cmd_db_check
+    )
+
+    openapi = commands.add_parser("openapi", help="write the OpenAPI document")
+    openapi.add_argument("--out", help="file to write (default: stdout)")
+    openapi.set_defaults(func=cmd_openapi)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,70 @@
+[project]
+name = "weekly-intel"
+version = "0.1.0"
+description = "Evidence-backed weekly company and industry intelligence from public filings"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "alembic>=1.20,<2",
+    "anthropic>=2.21,<3",
+    "edgartools>=6.6,<7",
+    "fastapi>=0.168,<1",
+    "httpx2>=2.18,<3",
+    "psycopg[binary]>=3.3,<4",
+    "pydantic>=2.14,<3",
+    "pyyaml>=6.0,<7",
+    "sqlalchemy>=2.1,<2.2",
+    "uvicorn>=0.57,<1",
+]
+
+[project.scripts]
+wi = "weekly_intel.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2",
+    "pytest-recording>=0.15",
+    "ruff>=0.17",
+    "vcrpy>=9.4",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/weekly_intel"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "S", "SIM", "RUF", "PT", "N", "C4", "DTZ"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S608"]
+# Migrations interpolate only module-level role and table name constants into DDL
+# (GRANT/REVOKE cannot take bind parameters). No external input reaches these strings.
+"src/weekly_intel/db/migrations/versions/*" = ["S608"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+reportMissingTypeStubs = "none"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Import the package from src/ directly so tests never depend on the editable-install
+# .pth file (macOS can hide it; Python 3.12+ then skips it).
+pythonpath = ["src"]
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "db: requires a PostgreSQL 18 server (set WI_TEST_ADMIN_DATABASE_URL)",
+]
+filterwarnings = ["error"]
