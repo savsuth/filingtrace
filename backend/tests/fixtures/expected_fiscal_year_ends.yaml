@@ -1,0 +1,31 @@
+# Expected fiscal year ends, transcribed by hand from PLAN.md section 1.6 (2026-12-15).
+#
+# This table is independent of the pipeline: it is never generated from SEC data or from
+# the extractor's output, and it must not be edited to make a failing comparison pass.
+# A mismatch is reported for a person to resolve against the filings.
+#
+# How the words in PLAN.md 1.6 become date windows (month-day, inclusive):
+#   fixed MMDD            -> exactly that month and day, and a calendar-month fiscal year
+#   "late <Month>"        -> <Month> 22 to the last day of <Month>, 52/53-week fiscal year
+#   "around early <Month>" -> 25th of the previous month to <Month> 10, 52/53-week fiscal year
+companies:
+  NVDA: {plan_text: "Late January (52/53-week)", window: ["0122", "0131"], week_based: true}
+  AMD: {plan_text: "Late December (52/53-week)", window: ["1222", "1231"], week_based: true}
+  AVGO: {plan_text: "Around early November (52/53-week)", window: ["1025", "1110"], week_based: true}
+  QCOM: {plan_text: "Late September (52/53-week)", window: ["0922", "0930"], week_based: true}
+  TXN: {plan_text: "December 31", window: ["1231", "1231"], week_based: false}
+  INTC: {plan_text: "Late December (52/53-week)", window: ["1222", "1231"], week_based: true}
+  MSFT: {plan_text: "June 30", window: ["0630", "0630"], week_based: false}
+  AMZN: {plan_text: "December 31", window: ["1231", "1231"], week_based: false}
+  GOOGL: {plan_text: "December 31", window: ["1231", "1231"], week_based: false}
+  ORCL: {plan_text: "May 31", window: ["0531", "0531"], week_based: false}
+  CRM: {plan_text: "January 31", window: ["0131", "0131"], week_based: false}
+  ADBE: {plan_text: "Around early December (52/53-week)", window: ["1125", "1210"], week_based: true}
+  IBM: {plan_text: "December 31", window: ["1231", "1231"], week_based: false}
+  CSCO: {plan_text: "Late July (52/53-week)", window: ["0722", "0731"], week_based: true}
+  META: {plan_text: "December 31", window: ["1231", "1231"], week_based: false}
+  V: {plan_text: "September 30", window: ["0930", "0930"], week_based: false}
+  MA: {plan_text: "December 31", window: ["1231", "1231"], week_based: false}
+  JPM: {plan_text: "December 31", window: ["1231", "1231"], week_based: false}
+  WMT: {plan_text: "January 31", window: ["0131", "0131"], week_based: false}
+  CAT: {plan_text: "December 31", window: ["1231", "1231"], week_based: false}
