@@ -13,6 +13,10 @@ from typing import Literal, cast
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+# Version of this loader. Bump it whenever loading could produce different objects from
+# the same files; a test pins it to this file's hash (ADR 0001 revision 6, section 3.2).
+CONFIG_LOADER_VERSION = "config-loader/1"
+
 Archetype = Literal["standard", "bank"]
 Flag = Literal["captive_finance"]
 

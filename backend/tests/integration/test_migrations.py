@@ -63,13 +63,10 @@ def seed(connection: Connection) -> dict[str, int]:
         ),
         {"c": company, "s": date(2025, 7, 28), "e": date(2025, 10, 26)},
     ).scalar_one()
+    # Since migration 0002 a document row is byte identity only (ADR 0001, section 6.2).
     document = connection.execute(
-        text(
-            "INSERT INTO document (company_id, source, doc_type, url, content_type, "
-            "byte_size, sha256, fetched_at) VALUES (:c, 'sec_edgar', '10-Q', "
-            "'https://www.sec.gov/example', 'text/html', 10, :sha, now()) RETURNING id"
-        ),
-        {"c": company, "sha": "a" * 64},
+        text("INSERT INTO document (byte_size, sha256) VALUES (10, :sha) RETURNING id"),
+        {"sha": "a" * 64},
     ).scalar_one()
     return {"company": company, "period": period, "document": document}
 

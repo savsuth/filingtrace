@@ -1,4 +1,4 @@
-"""SQLAlchemy models for the M0 baseline schema.
+"""SQLAlchemy models (M0 baseline plus migration 0002, ADR 0001 revision 6).
 
 Design rules (PLAN.md section 5): exact ``numeric`` values, ``timestamptz`` times,
 CHECK constraints instead of ENUM types, and facts that are never overwritten:
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import (
     BigInteger,
@@ -32,7 +32,10 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql.base import ischema_names
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.schema import ForeignKeyConstraint
+from sqlalchemy.types import UserDefinedType
 
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
@@ -45,6 +48,19 @@ NAMING_CONVENTION = {
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+class XID8(UserDefinedType[str]):
+    """PostgreSQL ``xid8``: a 64-bit transaction id that never wraps within a cluster."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **_: object) -> str:
+        return "XID8"
+
+
+# Let reflection (Alembic's drift check) recognise the type instead of warning.
+cast(dict[str, Any], ischema_names)["xid8"] = XID8
 
 
 def _pk() -> Mapped[int]:
@@ -114,6 +130,9 @@ class FiscalPeriod(Base):
         UniqueConstraint(
             "company_id", "kind", "start_date", "end_date", postgresql_nulls_not_distinct=True
         ),
+        # Superkeys that later composite foreign keys reference (ADR 0001, 5.3 and 7.2).
+        UniqueConstraint("id", "company_id"),
+        UniqueConstraint("id", "company_id", "start_date", "end_date"),
     )
 
     id: Mapped[int] = _pk()
@@ -130,25 +149,18 @@ class FiscalPeriod(Base):
 
 
 class Document(Base):
+    """Byte identity only; filing and retrieval metadata live elsewhere (ADR 0001, 6.2)."""
+
     __tablename__ = "document"
     __table_args__ = (
-        CheckConstraint("source IN ('sec_edgar', 'fred')", name="source"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_format"),
         CheckConstraint("byte_size >= 0", name="byte_size_non_negative"),
     )
 
     id: Mapped[int] = _pk()
-    company_id: Mapped[int | None] = mapped_column(ForeignKey("company.id"))
-    source: Mapped[str] = mapped_column(Text)
-    doc_type: Mapped[str] = mapped_column(Text)
-    accession_no: Mapped[str | None] = mapped_column(Text)
-    url: Mapped[str] = mapped_column(Text)
-    content_type: Mapped[str] = mapped_column(Text)
     byte_size: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64), unique=True)
-    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    parent_document_id: Mapped[int | None] = mapped_column(ForeignKey("document.id"))
+    stored_at: Mapped[datetime] = _created_at()
 
 
 class DocumentSection(Base):
@@ -209,10 +221,34 @@ class Fact(Base):
 
 
 class Run(Base):
+    """A pipeline run with its build and runtime provenance (ADR 0001, 3.2 and 11.1)."""
+
     __tablename__ = "run"
     __table_args__ = (
-        CheckConstraint("status IN ('running', 'succeeded', 'failed', 'skipped')", name="status"),
+        CheckConstraint(
+            "status IN ('running', 'succeeded', 'failed', 'skipped', 'abandoned')", name="status"
+        ),
         CheckConstraint("(status = 'running') = (finished_at IS NULL)", name="finished"),
+        CheckConstraint(
+            "(status IN ('failed', 'abandoned')) = (error IS NOT NULL)", name="error_iff_failed"
+        ),
+        CheckConstraint(
+            "(status = 'abandoned') = (recovered_by_run_id IS NOT NULL)",
+            name="abandoned_has_recoverer",
+        ),
+        CheckConstraint("recovered_by_run_id IS DISTINCT FROM id", name="not_own_recoverer"),
+        CheckConstraint(
+            "finished_at IS NULL OR finished_at >= started_at", name="finished_after_start"
+        ),
+        CheckConstraint("git_sha ~ '^[0-9a-f]{40}$'", name="git_sha_format"),
+        CheckConstraint("build_source IN ('ci', 'local')", name="build_source"),
+        CheckConstraint("lockfile_sha256 ~ '^[0-9a-f]{64}$'", name="lockfile_sha256_format"),
+        Index(
+            "uq_run_one_running_per_stage",
+            "stage",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
     )
 
     id: Mapped[int] = _pk()
@@ -220,9 +256,240 @@ class Run(Base):
     status: Mapped[str] = mapped_column(Text)
     started_at: Mapped[datetime] = _created_at()
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    git_sha: Mapped[str | None] = mapped_column(Text)
-    config_hash: Mapped[str | None] = mapped_column(Text)
+    git_sha: Mapped[str] = mapped_column(Text)
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    git_dirty: Mapped[bool] = mapped_column(Boolean)
+    build_source: Mapped[str] = mapped_column(Text)
+    lockfile_sha256: Mapped[str] = mapped_column(Text)
+    environment_verified: Mapped[bool] = mapped_column(Boolean)
+    python_version: Mapped[str] = mapped_column(Text)
+    db_server_version: Mapped[str] = mapped_column(Text)
+    image_digest: Mapped[str | None] = mapped_column(Text)
+    production_eligible: Mapped[bool] = mapped_column(
+        Boolean,
+        Computed("build_source = 'ci' AND NOT git_dirty AND environment_verified", persisted=True),
+    )
+    # run -> config_snapshot -> change_set -> run is a cycle; the migration adds this key
+    # with ALTER TABLE, and use_alter tells SQLAlchemy the same.
+    config_snapshot_id: Mapped[int | None] = mapped_column(
+        ForeignKey("config_snapshot.id", use_alter=True)
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    # Deferred: recovery points stale runs at the new run's id before that row exists.
+    recovered_by_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("run.id", deferrable=True, initially="DEFERRED")
+    )
+
+
+class RunComponent(Base):
+    __tablename__ = "run_component"
+    __table_args__ = (
+        CheckConstraint(
+            "component IN ('extractor', 'taxonomy_registry', 'formulas', 'config_loader', "
+            "'coverage_rules', 'edgartools')",
+            name="component",
+        ),
+        CheckConstraint("version <> ''", name="version_not_empty"),
+    )
+
+    run_id: Mapped[int] = mapped_column(ForeignKey("run.id"), primary_key=True)
+    component: Mapped[str] = mapped_column(Text, primary_key=True)
+    version: Mapped[str] = mapped_column(Text)
+
+
+class KnowledgeClock(Base):
+    """One row. ``last_seq`` is the commit-ordered knowledge sequence (ADR 0001, 2.2)."""
+
+    __tablename__ = "knowledge_clock"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_row"),
+        CheckConstraint("last_seq >= 0", name="last_seq_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    last_seq: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    last_committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ChangeSet(Base):
+    """One knowledge-writing transaction (ADR 0001, 2.2 and 2.3)."""
+
+    __tablename__ = "change_set"
+    __table_args__ = (
+        CheckConstraint("(seq IS NULL) = (committed_at IS NULL)", name="stamp_complete"),
+        CheckConstraint("seq IS NULL OR seq >= 1", name="seq_positive"),
+        UniqueConstraint("writer_cluster_id", "writer_xid"),
+        UniqueConstraint("id", "run_id"),
+    )
+
+    id: Mapped[int] = _pk()
+    writer_cluster_id: Mapped[int] = mapped_column(
+        BigInteger, server_default=text("knowledge_cluster_id()")
+    )
+    writer_xid: Mapped[str] = mapped_column(XID8, server_default=text("pg_current_xact_id()"))
+    # Deferred: the run-start transaction opens its change set before the run row exists.
+    run_id: Mapped[int] = mapped_column(ForeignKey("run.id", deferrable=True, initially="DEFERRED"))
+    stage: Mapped[str] = mapped_column(Text)
+    opened_at: Mapped[datetime] = _created_at()
+    seq: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ConfigSnapshot(Base):
+    __tablename__ = "config_snapshot"
+    __table_args__ = (CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_format"),)
+
+    id: Mapped[int] = _pk()
+    sha256: Mapped[str] = mapped_column(Text, unique=True)
+    captured_at: Mapped[datetime] = _created_at()
+    loader_version: Mapped[str] = mapped_column(Text)
+    created_change_set_id: Mapped[int] = mapped_column(ForeignKey("change_set.id"))
+
+
+class ConfigSnapshotFile(Base):
+    __tablename__ = "config_snapshot_file"
+    __table_args__ = (
+        CheckConstraint(
+            "sha256 = encode(sha256(convert_to(content, 'UTF8')), 'hex')",
+            name="sha256_matches_content",
+        ),
+        CheckConstraint(
+            r"path !~ '^/' AND path !~ '(^|/)\.\.(/|$)' AND path <> ''", name="relative_path"
+        ),
+    )
+
+    snapshot_id: Mapped[int] = mapped_column(ForeignKey("config_snapshot.id"), primary_key=True)
+    path: Mapped[str] = mapped_column(Text, primary_key=True)
+    sha256: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+
+
+class Filing(Base):
+    """One SEC accession (ADR 0001, 6.2)."""
+
+    __tablename__ = "filing"
+    __table_args__ = (
+        CheckConstraint(
+            "accession_no ~ '^[0-9]{10}-[0-9]{2}-[0-9]{6}$'", name="accession_no_format"
+        ),
+        CheckConstraint(
+            "collection_status IN ('pending', 'collected', 'failed')", name="collection_status"
+        ),
+        CheckConstraint(
+            "(collection_status = 'failed') = (collection_error IS NOT NULL)",
+            name="failed_has_error",
+        ),
+        CheckConstraint(
+            "(collection_status = 'collected') = (collected_at IS NOT NULL)", name="collected_at"
+        ),
+        CheckConstraint("collection_attempts >= 0", name="attempts_non_negative"),
+        CheckConstraint(
+            "collection_status <> 'collected' OR collection_attempts >= 1",
+            name="collected_after_attempt",
+        ),
+        UniqueConstraint("id", "company_id"),
+        UniqueConstraint("id", "company_id", "accepted_at"),
+        Index("ix_filing_company_id_form_filed_at", "company_id", "form", "filed_at"),
+    )
+
+    id: Mapped[int] = _pk()
+    company_id: Mapped[int] = mapped_column(ForeignKey("company.id"))
+    accession_no: Mapped[str] = mapped_column(Text, unique=True)
+    form: Mapped[str] = mapped_column(Text)
+    filed_at: Mapped[date] = mapped_column(Date)
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    period_of_report: Mapped[date | None] = mapped_column(Date)
+    items: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    primary_document: Mapped[str | None] = mapped_column(Text)
+    is_xbrl: Mapped[bool] = mapped_column(Boolean)
+    is_inline_xbrl: Mapped[bool] = mapped_column(Boolean)
+    discovered_change_set_id: Mapped[int] = mapped_column(ForeignKey("change_set.id"))
+    collection_status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
+    collection_error: Mapped[str | None] = mapped_column(Text)
+    collection_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FilingDocument(Base):
+    """Which stored bytes belong to which filing, under which filename."""
+
+    __tablename__ = "filing_document"
+    __table_args__ = (
+        UniqueConstraint("filing_id", "filename", "document_id"),
+        Index("ix_filing_document_document_id", "document_id"),
+    )
+
+    filing_id: Mapped[int] = mapped_column(ForeignKey("filing.id"), primary_key=True)
+    filename: Mapped[str] = mapped_column(Text, primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("document.id"))
+    sec_type: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    sequence: Mapped[int | None] = mapped_column(SmallInteger)
+    created_change_set_id: Mapped[int] = mapped_column(ForeignKey("change_set.id"))
+
+
+class Retrieval(Base):
+    """One HTTP attempt (ADR 0001, 6.2)."""
+
+    __tablename__ = "retrieval"
+    __table_args__ = (
+        CheckConstraint("source IN ('sec_edgar', 'fred')", name="source"),
+        CheckConstraint(
+            "resource_kind IN ('submissions_json', 'companyfacts_json', 'filing_index', "
+            "'filing_file', 'fred_series')",
+            name="resource_kind",
+        ),
+        CheckConstraint(
+            "(resource_kind IN ('filing_index', 'filing_file')) = (filing_id IS NOT NULL)",
+            name="filing_resources_have_filing",
+        ),
+        CheckConstraint(
+            "resource_kind NOT IN ('submissions_json', 'companyfacts_json') "
+            "OR subject_company_id IS NOT NULL",
+            name="company_resources_have_company",
+        ),
+        CheckConstraint(
+            "resource_kind <> 'fred_series' OR subject_company_id IS NULL",
+            name="fred_has_no_company",
+        ),
+        CheckConstraint(
+            "filing_id IS NULL OR subject_company_id IS NOT NULL", name="filing_has_company"
+        ),
+        CheckConstraint(
+            "(document_id IS NOT NULL) = (http_status IS NOT DISTINCT FROM 200)",
+            name="document_iff_ok",
+        ),
+        CheckConstraint(
+            "(error IS NOT NULL) = "
+            "(http_status IS DISTINCT FROM 200 AND http_status IS DISTINCT FROM 304)",
+            name="error_iff_not_ok",
+        ),
+        ForeignKeyConstraint(
+            ["filing_id", "subject_company_id"], ["filing.id", "filing.company_id"]
+        ),
+        # The retrieval's run is the run of its change set.
+        ForeignKeyConstraint(
+            ["created_change_set_id", "run_id"], ["change_set.id", "change_set.run_id"]
+        ),
+        Index("ix_retrieval_url_fetched_at", "url", text("fetched_at DESC")),
+        Index("ix_retrieval_document_id", "document_id"),
+    )
+
+    id: Mapped[int] = _pk()
+    source: Mapped[str] = mapped_column(Text)
+    resource_kind: Mapped[str] = mapped_column(Text)
+    subject_company_id: Mapped[int | None] = mapped_column(ForeignKey("company.id"))
+    filing_id: Mapped[int | None] = mapped_column(BigInteger)
+    url: Mapped[str] = mapped_column(Text)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    http_status: Mapped[int | None] = mapped_column(SmallInteger)
+    content_type: Mapped[str | None] = mapped_column(Text)
+    last_modified: Mapped[str | None] = mapped_column(Text)
+    etag: Mapped[str | None] = mapped_column(Text)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("document.id"))
+    error: Mapped[str | None] = mapped_column(Text)
+    run_id: Mapped[int] = mapped_column(ForeignKey("run.id"))
+    created_change_set_id: Mapped[int] = mapped_column(BigInteger)
 
 
 class RunCompany(Base):

@@ -12,6 +12,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from weekly_intel.api.app import openapi_document
+from weekly_intel.db.config_snapshots import export_snapshot
 from weekly_intel.db.session import create_db_engine
 from weekly_intel.settings import load_settings
 from weekly_intel.universe import load_universe
@@ -25,6 +26,16 @@ def cmd_config_check(_: argparse.Namespace) -> int:
     universe = load_universe(_config_dir())
     groups = len(universe.peer_groups)
     print(f"ok: {len(universe.enabled)} enabled companies, {groups} peer groups")
+    return 0
+
+
+def cmd_config_export(args: argparse.Namespace) -> int:
+    engine = create_db_engine(load_settings().database_url)
+    out = Path(args.out)
+    with engine.connect() as connection:
+        export_snapshot(connection, int(args.snapshot), out)
+    engine.dispose()
+    print(f"ok: config snapshot {args.snapshot} written to {out}")
     return 0
 
 
@@ -57,6 +68,10 @@ def build_parser() -> argparse.ArgumentParser:
     config_sub.add_parser("check", help="validate config/*.yaml").set_defaults(
         func=cmd_config_check
     )
+    export = config_sub.add_parser("export", help="write a stored config snapshot to a directory")
+    export.add_argument("--snapshot", required=True, type=int, help="config_snapshot id")
+    export.add_argument("--out", required=True, help="directory to write the files into")
+    export.set_defaults(func=cmd_config_export)
 
     db = commands.add_parser("db", help="database commands")
     db_sub = db.add_subparsers(dest="action", required=True)

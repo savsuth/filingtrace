@@ -67,14 +67,41 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
+  # Build provenance (ADR 0001, section 3.1). Every event builds a *verification* image with
+  # BUILD_SOURCE=local, which is never production-eligible. Only a push to main gets
+  # BUILD_SOURCE=ci. Even that image is not a trusted production artifact: this job does not
+  # publish or sign it, and BUILD_SOURCE is a build argument anyone can pass to docker build.
+  # Trusting "ci" needs a published image with a signed attestation checked at deploy (D26).
   images:
     runs-on: ubuntu-latest
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -f backend/Dockerfile -t weekly-intel-backend:ci .
+      - name: Refuse a dirty checkout (BUILD_INFO.json records git_dirty=false)
+        run: test -z "$(git status --porcelain --untracked-files=normal)"
+      - name: Choose the build source (ci only for pushes to main)
+        id: source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF" = "refs/heads/main" ]; then
+            echo "build_source=ci" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_source=local" >> "$GITHUB_OUTPUT"
+          fi
+      - run: >-
+          docker build -f backend/Dockerfile
+          --build-arg GIT_SHA=${{ github.sha }}
+          --build-arg GIT_DIRTY=false
+          --build-arg BUILD_SOURCE=${{ steps.source.outputs.build_source }}
+          -t weekly-intel-backend:ci .
       - run: docker build -t weekly-intel-frontend:ci frontend
       - name: Image smoke test (Python 3.14 imports and CLI)
         run: |
           docker run --rm weekly-intel-backend:ci python -c "import sys; assert sys.version_info[:2] == (3, 14); import weekly_intel, anthropic, edgar, sqlalchemy, alembic, psycopg, fastapi"
           docker run --rm weekly-intel-backend:ci wi config check
+      - name: BUILD_INFO.json is present, root-owned, read-only and verified at runtime
+        run: >-
+          deploy/verify-image.sh weekly-intel-backend:ci ${{ github.sha }} false
+          ${{ steps.source.outputs.build_source }}

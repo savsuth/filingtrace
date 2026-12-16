@@ -16,6 +16,20 @@ COPY backend/src ./src
 RUN uv sync --frozen --no-dev --no-editable
 COPY config /app/config
 
+# Build provenance (ADR 0001 revision 8, section 3.1). CI passes the commit and a clean-tree
+# flag, with BUILD_SOURCE=ci only for a push to main and local otherwise; deploy/build.sh
+# passes BUILD_SOURCE=local. BUILD_SOURCE is an unverified build argument: this file is not
+# a signed attestation. Without arguments the file records no SHA, and pipeline runs from
+# this image refuse to start. The file is root-owned and read-only for the runtime user.
+ARG GIT_SHA=""
+ARG GIT_DIRTY="true"
+ARG BUILD_SOURCE="local"
+LABEL org.opencontainers.image.revision="${GIT_SHA}"
+RUN /app/.venv/bin/python -m weekly_intel.provenance write-build-info \
+        --out /app/BUILD_INFO.json --lockfile /app/backend/uv.lock \
+        --git-sha "${GIT_SHA}" --git-dirty "${GIT_DIRTY}" --build-source "${BUILD_SOURCE}" \
+    && chown root:root /app/BUILD_INFO.json && chmod 0444 /app/BUILD_INFO.json
+
 RUN useradd --system --uid 10001 --no-create-home app \
     && mkdir -p /data/documents && chown app /data/documents
 USER app
