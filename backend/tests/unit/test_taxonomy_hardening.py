@@ -197,12 +197,26 @@ def test_unrecognised_appinfo_is_kept_next_to_a_linkbase_ref() -> None:
     assert [e.qname.local for e in doc.appinfo_other] == ["linkbase", "custom"]
 
 
-def test_an_embedded_linkbase_is_a_finding_not_silence() -> None:
-    body = "<xs:annotation><xs:appinfo><link:linkbase/></xs:appinfo></xs:annotation>"
+def test_an_embedded_linkbase_is_read_against_its_schema() -> None:
+    link = (
+        '<link:definitionLink xlink:type="extended" xlink:role="urn:role">'
+        f"{loc('#e_A', 'a')}{loc('#e_B', 'b')}"
+        f'<link:definitionArc xlink:type="arc" xlink:arcrole="{AR}" xlink:from="a" xlink:to="b"/>'
+        "</link:definitionLink>"
+    )
+    body = (
+        f"<xs:annotation><xs:appinfo><link:linkbase>{link}</link:linkbase></xs:appinfo>"
+        '</xs:annotation><xs:element id="e_A" name="A"/><xs:element id="e_B" name="B"/>'
+    )
 
     tax = build_taxonomy_set({"e.xsd": schema(body, extra=LINK_NS)}, ["e.xsd"])
 
-    assert ("embedded_linkbase_not_read", "e.xsd") in {(f.code, f.location) for f in tax.findings}
+    assert ("embedded_linkbase", "e.xsd") in {(f.code, f.location) for f in tax.findings}
+    [relationship] = tax.relationships()
+    assert relationship.source is not None
+    assert relationship.target is not None
+    ends = [tax.resolve(e).lexical() for e in (relationship.source, relationship.target)]
+    assert ends == ["{urn:e}A", "{urn:e}B"]
 
 
 def test_duplicate_xml_ids_within_a_document_are_reported() -> None:

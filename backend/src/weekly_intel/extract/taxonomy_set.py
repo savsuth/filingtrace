@@ -4,7 +4,7 @@
 location (a path or URL string) to bytes. Starting from the entry points, it follows what
 XBRL 2.1 3.2 discovery follows:
 - schema imports, includes and redefines;
-- schema ``linkbaseRef``s;
+- schema ``linkbaseRef``s, and linkbases embedded in a schema's ``xs:appinfo``;
 - ``roleRef`` and ``arcroleRef`` hrefs in linkbases;
 - locator hrefs.
 
@@ -60,12 +60,14 @@ from weekly_intel.extract.linkbase import (
     LinkbaseReadError,
     RawLinkbase,
     Relationship,
+    embedded_linkbase,
     read_linkbase_bytes,
     relationships,
     resolve_endpoint,
 )
 from weekly_intel.extract.locations import check_location, resolve_href
 from weekly_intel.extract.schema import (
+    XBRLDT,
     XBRLI,
     XS,
     ElementDeclaration,
@@ -99,7 +101,6 @@ BLOCKING = frozenset(
         "duplicate_concept",
         "duplicate_type",
         "duplicate_id",
-        "embedded_linkbase_not_read",
         "linkbase_ref_not_linkbase",
         "schema_ref_not_schema",
     }
@@ -176,6 +177,14 @@ class ConceptResolution:
     balance: str | None
     typed_domain: TypedDomain | None
     declared_in_entry_point: bool
+
+    @property
+    def is_dimension(self) -> bool:
+        """In the ``xbrldt:dimensionItem`` substitution group."""
+        return any(
+            s.qname is not None and (s.qname.namespace, s.qname.local) == (XBRLDT, "dimensionItem")
+            for s in self.substitution_chain
+        )
 
 
 def documents_from_directory(directory: Path) -> dict[str, bytes]:
@@ -471,12 +480,13 @@ def _read(
 
 def _outgoing(location: str, document: RawSchema | RawLinkbase) -> list[Reference]:
     refs: list[Reference] = []
+    base = document.location if isinstance(document, RawLinkbase) else location
 
     def add(kind: ReferenceKind, raw: str | None, namespace: str | None = None) -> None:
         if raw is None:
             refs.append(Reference(location, kind, None, None, namespace, "no_location"))
             return
-        target = resolve_href(location, raw)
+        target = resolve_href(base, raw)
         status = target.problem or "missing"
         refs.append(Reference(location, kind, raw, target.document, namespace, status))
 
@@ -495,7 +505,7 @@ def _outgoing(location: str, document: RawSchema | RawLinkbase) -> list[Referenc
             for locator in link.locators:
                 if locator.href is None:
                     continue  # resolve_endpoint reports it as no_href
-                key = resolve_href(location, locator.href).document or locator.href
+                key = resolve_href(base, locator.href).document or locator.href
                 if key not in seen:  # one discovery reference per target document
                     seen.add(key)
                     add("locator", locator.href)
@@ -510,10 +520,20 @@ def _document_findings(location: str, document: RawSchema | RawLinkbase) -> list
         for value, owners in document.id_owners.items()
         if len(owners) > 1
     ]
-    embedded = [e for e in document.appinfo_other if e.qname.clark == f"{{{LINK}}}linkbase"]
-    if embedded:
-        found.append(_finding("embedded_linkbase_not_read", location, str(len(embedded))))
+    if count := len(_embedded(location, document)):
+        found.append(_finding("embedded_linkbase", location, str(count)))
     return found
+
+
+def _embedded(location: str, schema: RawSchema) -> dict[str, RawLinkbase]:
+    """The linkbases inside a schema's ``xs:appinfo``, keyed ``<schema>#linkbase-<n>``."""
+    elements = [e for e in schema.appinfo_other if e.qname.clark == f"{{{LINK}}}linkbase"]
+    return {
+        f"{location}#linkbase-{number}": embedded_linkbase(
+            element, location=location, sha256=schema.sha256, size=schema.byte_size
+        )
+        for number, element in enumerate(elements, start=1)
+    }
 
 
 def build_taxonomy_set(
@@ -527,6 +547,7 @@ def build_taxonomy_set(
         check_location(location)
     findings: list[TaxonomyFinding] = []
     parsed: dict[str, RawSchema | RawLinkbase] = {}
+    embedded: dict[str, RawLinkbase] = {}
     references: list[Reference] = []
     queue = deque(sorted(set(entry_points)))
     visited: set[str] = set()
@@ -545,7 +566,12 @@ def build_taxonomy_set(
             continue
         parsed[location] = document
         findings.extend(_document_findings(location, document))
-        for ref in _outgoing(location, document):
+        outgoing = _outgoing(location, document)
+        if isinstance(document, RawSchema):
+            for key, inner in _embedded(location, document).items():
+                embedded[key] = inner
+                outgoing += _outgoing(key, inner)
+        for ref in outgoing:
             target = ref.resolved
             if target is not None and target in documents:
                 ref = Reference(ref.source, ref.kind, ref.raw, target, ref.namespace, "resolved")
@@ -553,7 +579,7 @@ def build_taxonomy_set(
             references.append(ref)
 
     schemas = {k: v for k, v in parsed.items() if isinstance(v, RawSchema)}
-    linkbases = {k: v for k, v in parsed.items() if isinstance(v, RawLinkbase)}
+    linkbases = {k: v for k, v in parsed.items() if isinstance(v, RawLinkbase)} | embedded
 
     edges: dict[str, set[str]] = defaultdict(set)
     for ref in references:

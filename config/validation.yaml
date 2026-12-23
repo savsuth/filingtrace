@@ -1,0 +1,165 @@
+# How each figure is validated against what a filing prints, and what is expected per company.
+#
+# A figure is "validated" for a company only when a person has approved its mapping here
+# (mapping: approved), has transcribed values from the printed statements of at least one
+# annual and one quarterly report into config/validation/<TICKER>.yaml, and every one of them
+# agrees with what the program extracted. Until then `wi validate` says why not. The rules are
+# in docs/validation.md. No mapping has been approved: no real filing has been read yet.
+#
+# concept: a canonical concept of metrics.yaml (its tags are there). metric: a metric of
+# metrics.yaml, checked against expected inputs added and subtracted here, independently of
+# the formula engine.
+figures:
+  - key: revenue
+    name: Revenue
+    concept: revenue
+    mapping: proposed
+    sign: positive as reported
+    limits: >-
+      Us-gaap:Revenues comes first; a company that moved to the contract-revenue tag, or that
+      reports sales and other revenue apart, needs its own tag list. A bank's total net revenue
+      is another measure than a manufacturer's sales.
+  - key: cost_of_revenue
+    name: Cost of revenue
+    concept: cost_of_revenue
+    mapping: proposed
+    sign: a cost is reported as a positive number
+    limits: Some companies print cost of goods and of services separately and tag no total.
+  - key: gross_profit
+    name: Gross profit, as reported
+    concept: gross_profit
+    mapping: proposed
+    sign: positive is a profit
+    limits: Many companies print no gross profit. Then only the calculated figure exists.
+  - key: gross_profit_calculated
+    name: Gross profit, revenue less cost of revenue
+    metric: gross_profit_calculated
+    plus: [revenue]
+    minus: [cost_of_revenue]
+    mapping: proposed
+    sign: positive is a profit
+    limits: Differs from a printed gross profit where a company defines it otherwise.
+  - key: operating_expenses
+    name: Operating expenses
+    concept: operating_expenses
+    mapping: proposed
+    sign: an expense is reported as a positive number
+    limits: >-
+      Some companies include cost of revenue and tag total costs and expenses instead. The two
+      are different measures and are never merged.
+  - key: operating_income
+    name: Operating income
+    concept: operating_income
+    mapping: proposed
+    sign: positive is income
+    limits: Not used for banks, which print no operating income.
+  - key: net_income
+    name: Net income
+    concept: net_income
+    mapping: proposed
+    sign: positive is income
+    limits: >-
+      Us-gaap:NetIncomeLoss is attributable to the parent; a statement can also print profit
+      including noncontrolling interests, or income applicable to common shareholders.
+  - key: eps_diluted
+    name: Diluted earnings per share
+    concept: eps_diluted
+    mapping: proposed
+    sign: positive is income
+    limits: >-
+      Periods of a per-share amount do not add up, so a fourth quarter that no filing prints
+      stays unknown. A stock split restates earlier periods.
+  - key: operating_cash_flow
+    name: Operating cash flow
+    concept: operating_cash_flow
+    mapping: proposed
+    sign: positive is an inflow
+    limits: A 10-Q prints year to date only; quarters two to four are differences.
+  - key: capital_expenditure
+    name: Capital expenditures
+    concept: capital_expenditure
+    mapping: proposed
+    sign: the tag is a payment and positive; the statement prints it as an outflow, in parentheses
+    limits: >-
+      Additions financed by leases or unpaid at period end are not in it. Some companies tag
+      productive assets, or split property from equipment leased to others.
+  - key: free_cash_flow
+    name: Free cash flow
+    metric: free_cash_flow
+    plus: [operating_cash_flow]
+    minus: [capital_expenditure]
+    mapping: proposed
+    sign: positive is an inflow
+    limits: Not a GAAP measure. A company's own definition can differ from this one.
+  - key: cash_and_equivalents
+    name: Cash and cash equivalents
+    concept: cash_and_equivalents
+    mapping: proposed
+    sign: positive
+    limits: Excludes restricted cash and marketable securities. Not mapped for banks.
+  - key: total_debt
+    name: Total debt
+    metric: total_debt
+    plus: [long_term_debt, debt_current]
+    minus: []
+    mapping: proposed
+    sign: a liability is reported as a positive number
+    limits: >-
+      Known only where us-gaap:DebtCurrent is tagged. Leases are excluded. A captive finance
+      business carries debt that the industrial business does not owe. Not used for banks.
+  - key: long_term_debt
+    name: Long-term debt, noncurrent
+    concept: long_term_debt
+    mapping: proposed
+    sign: a liability is reported as a positive number
+    limits: Some companies include finance leases in the printed line.
+  - key: debt_current
+    name: Current debt
+    concept: debt_current
+    mapping: proposed
+    sign: a liability is reported as a positive number
+    limits: Companies often tag commercial paper and current maturities apart, with no total.
+  - key: research_and_development
+    name: Research and development
+    concept: research_and_development
+    mapping: proposed
+    sign: an expense is reported as a positive number
+    limits: >-
+      Retailers and cloud companies may print technology expense that includes more than
+      research and development, under another tag. Not used for banks.
+
+# The six pilot companies (spike A). Fiscal year ends are month-day windows transcribed by
+# hand from PLAN.md 1.6, like tests/fixtures/expected_fiscal_year_ends.yaml; they are never
+# taken from SEC data. first_period_end and last_period_end would bound the reports expected
+# to be on hand; they are left out until the collection has been approved and run. The notes
+# are questions for the person who validates, not findings.
+companies:
+  NVDA:
+    fiscal_year_end: {from: "0122", to: "0131", week_based: true}
+    notes:
+      - "A 53-week year has one 14-week quarter."
+      - "Stock splits restate earnings per share."
+  MSFT:
+    fiscal_year_end: {from: "0630", to: "0630", week_based: false}
+    notes:
+      - "Fiscal years end in June, so half of each year carries the next calendar year's label."
+  AMZN:
+    fiscal_year_end: {from: "1231", to: "1231", week_based: false}
+    notes:
+      - "Is a gross profit printed or tagged?"
+      - "Is technology expense tagged as research and development?"
+  ORCL:
+    fiscal_year_end: {from: "0531", to: "0531", week_based: false}
+    notes:
+      - "Is a total cost of revenue tagged?"
+      - "Which tag covers all current debt?"
+  CAT:
+    fiscal_year_end: {from: "1231", to: "1231", week_based: false}
+    notes:
+      - "Captive finance business: consolidated debt and receivables include it."
+      - "Is capital expenditure split between equipment leased to others and the rest?"
+  JPM:
+    fiscal_year_end: {from: "1231", to: "1231", week_based: false}
+    notes:
+      - "A bank: gross profit, operating income, capital expenditure and free cash flow do not apply."
+      - "Which tag is total net revenue on the printed income statement?"

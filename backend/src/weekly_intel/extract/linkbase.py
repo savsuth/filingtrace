@@ -132,7 +132,7 @@ def _xlink(element: RawElement, local: str) -> str | None:
 
 
 def extended_link(element: RawElement, index: int) -> ExtendedLink:
-    """Read one extended link element (also usable for links embedded in a schema)."""
+    """Read one extended link element."""
     locators: list[Locator] = []
     resources: list[Resource] = []
     arcs: list[Arc] = []
@@ -177,6 +177,41 @@ def _linkbase(parser: _LinkbaseParser, location: str) -> RawLinkbase:
     root = parser.document_element
     if root is None:  # unreachable: finish_parse raises first
         raise parser.error("empty_document", "no root element", None)
+    return _from_element(
+        root,
+        location=location,
+        sha256=parser.hasher.hexdigest(),
+        byte_size=parser.size,
+        root_attributes=root_node.attributes,
+        namespaces=tuple(parser.namespaces),
+        instructions=tuple(parser.instructions),
+    )
+
+
+def embedded_linkbase(root: RawElement, *, location: str, sha256: str, size: int) -> RawLinkbase:
+    """A ``link:linkbase`` inside a schema's ``xs:appinfo`` (XBRL 2.1 5.1.2). ``location``,
+    ``sha256`` and ``size`` are the schema's: hrefs resolve against it."""
+    return _from_element(
+        root,
+        location=location,
+        sha256=sha256,
+        byte_size=size,
+        root_attributes=root.attributes,
+        namespaces=(),
+        instructions=(),
+    )
+
+
+def _from_element(
+    root: RawElement,
+    *,
+    location: str,
+    sha256: str,
+    byte_size: int,
+    root_attributes: tuple[RawAttribute, ...],
+    namespaces: tuple[NamespaceDeclaration, ...],
+    instructions: tuple[tuple[str, str], ...],
+) -> RawLinkbase:
     role_refs: list[RawElement] = []
     arcrole_refs: list[RawElement] = []
     links: list[ExtendedLink] = []
@@ -192,16 +227,16 @@ def _linkbase(parser: _LinkbaseParser, location: str) -> RawLinkbase:
         else:
             other.append(child)
     return RawLinkbase(
-        sha256=parser.hasher.hexdigest(),
-        byte_size=parser.size,
+        sha256=sha256,
+        byte_size=byte_size,
         location=location,
-        root_attributes=root_node.attributes,
-        namespaces=tuple(parser.namespaces),
+        root_attributes=root_attributes,
+        namespaces=namespaces,
         role_refs=tuple(role_refs),
         arcrole_refs=tuple(arcrole_refs),
         links=tuple(links),
         other_elements=tuple(other),
-        processing_instructions=tuple(parser.instructions),
+        processing_instructions=instructions,
     )
 
 

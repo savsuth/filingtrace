@@ -15,33 +15,45 @@ from datetime import date
 from decimal import Decimal
 
 from weekly_intel.extract.calendar import Cover
-from weekly_intel.extract.instance import read_instance_bytes
+from weekly_intel.extract.filing_taxonomy import FilingTaxonomy, resolve_filing_taxonomy
+from weekly_intel.extract.instance import RawInstance, read_instance_bytes
 from weekly_intel.extract.normalize import (
     GOVERNING_DECISIONS,
     CandidateFact,
     Expanded,
     FactKey,
     NormalizationConfig,
+    NormalizationResult,
     normalize,
 )
 from weekly_intel.extract.schema import read_schema_bytes
 from weekly_intel.extract.taxonomies import Taxonomy, UnknownNamespaceError, resolve_namespace
 from weekly_intel.extract.xmlsafe import XmlReadError
 
-EXTRACTOR_VERSION = "xbrl-instance/1"
+EXTRACTOR_VERSION = "xbrl-instance/2"
 
 # "D7 and D9 namespace registry not applied" is the normaliser's own statement; here the
 # provisional registry is applied, so the pending part is its confirmation.
-_REGISTRY_PENDING = "D7 and D9 namespace registry provisional: needs spike A namespace evidence"
+# Likewise for the taxonomy checks, which ``filing_taxonomy`` performs.
+_PENDING = {
+    "D7 and D9": "D7 and D9 namespace registry provisional: needs spike A namespace evidence",
+    "C7": "C7 applied one way only: a named default is refused; D35 on link roles and "
+    "prohibition is undecided (spike B, real definition linkbases)",
+    "Item types": "D2 item types and period types checked against the declared taxonomy; the "
+    "extractor split is undecided (spike B, real filings)",
+}
 _QUARTERS = {"Q1": 1, "Q2": 2, "Q3": 3}
 
 
 class ExtractionError(ValueError):
-    """The filing cannot be read safely. ``code`` is stable; nothing is stored."""
+    """The filing cannot be read safely. ``code`` is stable; no fact is stored.
 
-    def __init__(self, code: str, detail: str) -> None:
+    ``taxonomy`` says how far the filing's taxonomy resolved, when that was established."""
+
+    def __init__(self, code: str, detail: str, taxonomy: FilingTaxonomy | None = None) -> None:
         super().__init__(f"{code}: {detail}")
         self.code = code
+        self.taxonomy = taxonomy
 
 
 @dataclass(frozen=True, order=True)
@@ -90,12 +102,20 @@ class ExtractedInstance:
     duplicate_count: int
     non_numeric_count: int
     pending_checks: tuple[str, ...]
+    taxonomy: FilingTaxonomy
 
 
 def extract_instance(
-    instance: bytes, *, cik: str, files: Mapping[str, bytes], annual: bool
+    instance: bytes,
+    *,
+    cik: str,
+    files: Mapping[str, bytes],
+    library: Mapping[str, bytes],
+    annual: bool,
 ) -> ExtractedInstance:
-    """Read ``instance``; ``files`` are the filing's other files, by name."""
+    """Read ``instance``. ``files`` are the filing's schemas and linkbases, by name;
+    ``library`` holds the standard taxonomies, by URL. Facts come back only if the taxonomy
+    they are declared in resolved (``filing_taxonomy``)."""
     try:
         raw = read_instance_bytes(instance)
     except XmlReadError as exc:
@@ -109,6 +129,26 @@ def extract_instance(
             | {f.label for c in result.facts if c.disposition == "unresolved" for f in c.findings}
         )
         raise ExtractionError("unresolved_facts", ", ".join(labels))
+    taxonomy = resolve_filing_taxonomy(raw, result, files, library)
+    try:
+        extracted = _extracted(raw, result, taxonomy, cik=cik, files=files, annual=annual)
+    except ExtractionError as exc:
+        exc.taxonomy = taxonomy
+        raise
+    if not taxonomy.usable:
+        raise ExtractionError(f"taxonomy_{taxonomy.status}", taxonomy.explanation, taxonomy)
+    return extracted
+
+
+def _extracted(
+    raw: RawInstance,
+    result: NormalizationResult,
+    taxonomy: FilingTaxonomy,
+    *,
+    cik: str,
+    files: Mapping[str, bytes],
+    annual: bool,
+) -> ExtractedInstance:
     names = _Names(cik, _extension_namespace(raw.schema_refs[0].href, files))
     dropped = {
         order
@@ -140,11 +180,13 @@ def extract_instance(
         non_numeric_count=sum(
             1 for c in result.facts if c.disposition == "accepted" and not c.numeric
         ),
-        pending_checks=tuple(
-            _REGISTRY_PENDING if check.startswith("D7 and D9") else check
-            for check in result.pending_checks
-        ),
+        pending_checks=tuple(_pending(check) for check in result.pending_checks),
+        taxonomy=taxonomy,
     )
+
+
+def _pending(check: str) -> str:
+    return next((now for prefix, now in _PENDING.items() if check.startswith(prefix)), check)
 
 
 def _extension_namespace(href: str | None, files: Mapping[str, bytes]) -> str:

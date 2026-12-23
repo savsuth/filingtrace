@@ -34,7 +34,13 @@ def synthetic_pipeline(admin_url: str, root: Path) -> Generator[Pipeline]:
     try:
         command.upgrade(alembic_config(url), "head")
         store = DocumentStore(root / "documents")
-        yield Pipeline(engine, store, root / "synthetic" / "config", PROVENANCE)
+        yield Pipeline(
+            engine,
+            store,
+            root / "synthetic" / "config",
+            PROVENANCE,
+            root / "synthetic" / "taxonomies",
+        )
     finally:
         engine.dispose()
         with admin.connect() as connection:

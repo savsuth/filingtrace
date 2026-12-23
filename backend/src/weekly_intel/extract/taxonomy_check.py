@@ -27,7 +27,7 @@ from typing import Literal
 
 from weekly_intel.extract.instance import RawContext, RawFact, RawInstance
 from weekly_intel.extract.normalize import NormalizationResult
-from weekly_intel.extract.schema import XBRLDT, XS
+from weekly_intel.extract.schema import XS
 from weekly_intel.extract.taxonomy_set import ConceptResolution, TaxonomySet
 
 # Built-in types derived from decimal, float or double (XML Schema Part 2); XBRL 2.1 1.4
@@ -100,13 +100,6 @@ def numeric_by_type(concept: ConceptResolution) -> bool | None:
     return last.local in NUMERIC_BUILTINS
 
 
-def _is_dimension(concept: ConceptResolution) -> bool:
-    return any(
-        s.qname is not None and (s.qname.namespace, s.qname.local) == (XBRLDT, "dimensionItem")
-        for s in concept.substitution_chain
-    )
-
-
 def _period_kind(context: RawContext | None) -> str | None:
     if context is None or context.period.kind == "unrecognized":
         return None
@@ -156,7 +149,7 @@ def _dimension_observations(
                 yield FactObservation("axis_not_declared", axis.clark)
             elif resolved.status == "ambiguous":
                 yield FactObservation("axis_ambiguous", axis.clark)
-            elif not _is_dimension(resolved):
+            elif not resolved.is_dimension:
                 yield FactObservation("axis_not_a_dimension", axis.clark)
         value = member.member.qname
         if value is not None:

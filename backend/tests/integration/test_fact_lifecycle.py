@@ -37,6 +37,7 @@ from weekly_intel.extract.facts import (
     ReadFact,
     RejectedFact,
 )
+from weekly_intel.extract.filing_taxonomy import FilingTaxonomy, ResolvedDocument
 from weekly_intel.extract.taxonomies import TAXONOMY_REGISTRY_VERSION, Taxonomy
 from weekly_intel.ingest.extract_facts import COMPONENTS
 
@@ -47,6 +48,16 @@ CASH = ConceptRef("us-gaap", "NetCashProvidedByUsedInOperatingActivities", exten
 Q1: Span = (date(2025, 1, 1), date(2025, 3, 31))
 HALF: Span = (date(2025, 1, 1), date(2025, 6, 30))
 Q2: Span = (date(2025, 4, 1), date(2025, 6, 30))
+
+RESOLVED = FilingTaxonomy(
+    status="resolved",
+    entry_point="x.xsd",
+    fingerprint="f" * 64,
+    documents=(ResolvedDocument("x.xsd", "schema", "filing", "e" * 64),),
+    findings=(),
+    relationships={},
+    defaults={},
+)
 
 DISPLACED = """
 SELECT count(*) FROM current_fact_dependent d JOIN fact f ON f.id = d.fact_id
@@ -146,6 +157,7 @@ class Book:
             duplicate_count=0,
             non_numeric_count=0,
             pending_checks=(),
+            taxonomy=RESOLVED,
         )
         versions = ExtractionVersions(self.run, EXTRACTOR_VERSION, TAXONOMY_REGISTRY_VERSION)
         started = datetime.now(UTC) + self.clock_skew

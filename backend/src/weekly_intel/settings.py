@@ -21,6 +21,10 @@ class Settings(BaseModel):
     database_url: str = Field(description="SQLAlchemy URL, postgresql+psycopg://...")
     config_dir: Path = Field(default=Path("config"), description="Holds universe.yaml etc.")
     documents_dir: Path = Field(default=Path("data/documents"), description="Document store root")
+    taxonomies_dir: Path = Field(
+        default=Path("data/taxonomies"),
+        description="Standard taxonomies a person supplied (extract/taxonomy_library.py)",
+    )
     sec_user_agent: str | None = Field(
         default=None, repr=False, description="Declared SEC User-Agent, never logged"
     )
@@ -48,6 +52,7 @@ _ENV = {
     "database_url": "WI_DATABASE_URL",
     "config_dir": "WI_CONFIG_DIR",
     "documents_dir": "WI_DOCUMENTS_DIR",
+    "taxonomies_dir": "WI_TAXONOMIES_DIR",
     "sec_user_agent": "WI_SEC_USER_AGENT",
     "edgar_data_dir": "WI_EDGAR_DATA_DIR",
     "sec_state_dir": "WI_SEC_STATE_DIR",

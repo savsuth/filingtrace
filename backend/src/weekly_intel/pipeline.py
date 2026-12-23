@@ -30,6 +30,7 @@ from weekly_intel.db.knowledge import knowledge_transaction
 from weekly_intel.db.runs import stage_run
 from weekly_intel.db.universe_sync import sync_universe
 from weekly_intel.document_store import DocumentStore
+from weekly_intel.extract.taxonomy_library import TaxonomyLibrary
 from weekly_intel.ingest.extract_facts import COMPONENTS as EXTRACT_COMPONENTS
 from weekly_intel.ingest.extract_facts import STAGE as EXTRACT_STAGE
 from weekly_intel.ingest.extract_facts import ExtractSummary, extract_facts
@@ -60,6 +61,7 @@ class Pipeline:
     store: DocumentStore
     config_dir: Path
     provenance: RunProvenance
+    taxonomies: Path
 
     @property
     def universe(self) -> Universe:
@@ -100,7 +102,10 @@ class Pipeline:
 
     def extract(self, *, retry_failed: bool = False) -> ExtractSummary:
         with self.run(EXTRACT_STAGE, EXTRACT_COMPONENTS) as run_id:
-            return extract_facts(self.engine, self.store, run_id=run_id, retry_failed=retry_failed)
+            library = TaxonomyLibrary.open(self.taxonomies)
+            return extract_facts(
+                self.engine, self.store, library, run_id=run_id, retry_failed=retry_failed
+            )
 
     def compute(self) -> dict[str, int]:
         """Derived quarters, coverage, metrics: rows written by each."""

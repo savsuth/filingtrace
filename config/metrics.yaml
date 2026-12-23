@@ -10,13 +10,17 @@
 canonical_concepts:
   - {key: revenue, name: Revenue, period_type: duration, unit_kind: monetary, applies_to: [standard, bank]}
   - {key: cost_of_revenue, name: Cost of revenue, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: gross_profit, name: Gross profit as reported, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: operating_expenses, name: Operating expenses, period_type: duration, unit_kind: monetary, applies_to: [standard]}
   - {key: operating_income, name: Operating income, period_type: duration, unit_kind: monetary, applies_to: [standard]}
   - {key: net_income, name: Net income, period_type: duration, unit_kind: monetary, applies_to: [standard, bank]}
+  - {key: eps_diluted, name: Diluted earnings per share, period_type: duration, unit_kind: per_share, applies_to: [standard, bank]}
   - {key: research_and_development, name: Research and development, period_type: duration, unit_kind: monetary, applies_to: [standard]}
   - {key: operating_cash_flow, name: Operating cash flow, period_type: duration, unit_kind: monetary, applies_to: [standard]}
   - {key: capital_expenditure, name: Capital expenditure, period_type: duration, unit_kind: monetary, applies_to: [standard]}
   - {key: total_assets, name: Total assets, period_type: instant, unit_kind: monetary, applies_to: [standard, bank]}
   - {key: cash_and_equivalents, name: Cash and equivalents, period_type: instant, unit_kind: monetary, applies_to: [standard]}
+  - {key: debt_current, name: Current debt, period_type: instant, unit_kind: monetary, applies_to: [standard]}
   - {key: long_term_debt, name: Long-term debt, period_type: instant, unit_kind: monetary, applies_to: [standard]}
   - {key: stockholders_equity, name: "Stockholders' equity", period_type: instant, unit_kind: monetary, applies_to: [standard, bank]}
   - {key: net_interest_income, name: Net interest income, period_type: duration, unit_kind: monetary, applies_to: [bank]}
@@ -29,18 +33,25 @@ concept_map:
   standard:
     revenue: [us-gaap:Revenues, us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax]
     cost_of_revenue: [us-gaap:CostOfRevenue, us-gaap:CostOfGoodsAndServicesSold]
+    gross_profit: [us-gaap:GrossProfit]
+    operating_expenses: [us-gaap:OperatingExpenses]
     operating_income: [us-gaap:OperatingIncomeLoss]
     net_income: [us-gaap:NetIncomeLoss]
+    eps_diluted: [us-gaap:EarningsPerShareDiluted]
     research_and_development: [us-gaap:ResearchAndDevelopmentExpense]
     operating_cash_flow: [us-gaap:NetCashProvidedByUsedInOperatingActivities]
     capital_expenditure: [us-gaap:PaymentsToAcquirePropertyPlantAndEquipment, us-gaap:PaymentsToAcquireProductiveAssets]
     total_assets: [us-gaap:Assets]
     cash_and_equivalents: [us-gaap:CashAndCashEquivalentsAtCarryingValue]
+    # Only the tag that covers all current debt. A company that tags its parts (commercial
+    # paper, current maturities) shows "not reported" rather than an understated total.
+    debt_current: [us-gaap:DebtCurrent]
     long_term_debt: [us-gaap:LongTermDebtNoncurrent]
     stockholders_equity: [us-gaap:StockholdersEquity]
   bank:
     revenue: [us-gaap:Revenues]
     net_income: [us-gaap:NetIncomeLoss]
+    eps_diluted: [us-gaap:EarningsPerShareDiluted]
     total_assets: [us-gaap:Assets]
     stockholders_equity: [us-gaap:StockholdersEquity]
     net_interest_income: [us-gaap:InterestIncomeExpenseNet]
@@ -56,6 +67,7 @@ concept_overrides:
 metrics:
   - {key: revenue_growth_yoy, name: Revenue growth (YoY), category: growth, applies_to: [standard, bank], unit: ratio, formula: "revenue / revenue[-4] - 1", direction: up}
   - {key: revenue_growth_qoq, name: Revenue growth (QoQ), category: growth, applies_to: [standard, bank], unit: ratio, formula: "revenue / revenue[-1] - 1", direction: up}
+  - {key: gross_profit_calculated, name: Gross profit (calculated), category: margin, applies_to: [standard], unit: USD, formula: "revenue - cost_of_revenue", direction: up}
   - {key: gross_margin, name: Gross margin, category: margin, applies_to: [standard], unit: ratio, formula: "(revenue - cost_of_revenue) / revenue", direction: up}
   - {key: operating_margin, name: Operating margin, category: margin, applies_to: [standard], unit: ratio, formula: "operating_income / revenue", direction: up}
   - {key: net_margin, name: Net margin, category: margin, applies_to: [standard, bank], unit: ratio, formula: "net_income / revenue", direction: up}
@@ -63,6 +75,7 @@ metrics:
   - {key: operating_cash_flow_margin, name: Operating cash flow margin, category: cash_flow, applies_to: [standard], unit: ratio, formula: "operating_cash_flow / revenue", direction: up}
   - {key: free_cash_flow, name: Free cash flow, category: cash_flow, applies_to: [standard], unit: USD, formula: "operating_cash_flow - capital_expenditure", direction: up}
   - {key: free_cash_flow_margin, name: Free cash flow margin, category: cash_flow, applies_to: [standard], unit: ratio, formula: "(operating_cash_flow - capital_expenditure) / revenue", direction: up}
+  - {key: total_debt, name: Total debt, category: balance_sheet, applies_to: [standard], unit: USD, formula: "long_term_debt + debt_current", direction: none}
   - {key: net_debt, name: Net debt, category: balance_sheet, applies_to: [standard], unit: USD, formula: "long_term_debt - cash_and_equivalents", direction: none}
   - {key: debt_to_equity, name: Long-term debt to equity, category: balance_sheet, applies_to: [standard], unit: ratio, formula: "long_term_debt / stockholders_equity", direction: none}
   - {key: equity_to_assets, name: Equity to assets, category: balance_sheet, applies_to: [standard, bank], unit: ratio, formula: "stockholders_equity / total_assets", direction: none}

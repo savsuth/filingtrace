@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -131,6 +132,63 @@ def test_unknown_namespaces_stop_the_filing_and_are_recorded(computed: Pipeline)
     assert failed[0].fact_count == 0
 
 
+def test_every_extraction_says_how_far_its_taxonomy_resolved(computed: Pipeline) -> None:
+    with computed.engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT e.status, t.status, count(*) FROM fact_extraction e "
+                "LEFT JOIN taxonomy_resolution t ON t.extraction_id = e.id GROUP BY 1, 2"
+            )
+        ).all()
+        [partial] = connection.execute(
+            text("SELECT findings FROM taxonomy_resolution WHERE status = 'partial'")
+        ).scalars()
+
+    found = {(read, resolved): n for read, resolved, n in rows}
+    total = scalar(computed.engine, "SELECT count(*) FROM filing")
+    assert found == {
+        ("succeeded", "resolved"): total - 2,
+        ("succeeded", "partial"): 1,  # Birch's filing without a label linkbase
+        ("failed", "unresolved"): 1,  # Elm's filing with an undeclared namespace
+    }
+    assert [f["code"] for f in partial if f["severity"] == "partial"] == ["missing_linkbase"]
+
+
+def test_a_filing_is_read_once_its_missing_taxonomy_arrives(fresh: Pipeline) -> None:
+    """The standard taxonomy was not at hand: nothing is stored, and a retry succeeds."""
+    bare = replace(fresh, taxonomies=fresh.taxonomies / "none")
+    bare.ingest(filings(fresh), today=date(2025, 5, 31))
+    refused = bare.extract()
+
+    assert refused.extracted == 0
+    assert refused.failed > 0
+    assert scalar(fresh.engine, "SELECT count(*) FROM fact") == 0
+    assert (
+        scalar(fresh.engine, "SELECT count(*) FROM taxonomy_resolution WHERE status = 'unresolved'")
+        == refused.failed
+    )
+    assert fresh.extract().extracted == 0  # a failure is not retried unasked
+    assert fresh.extract(retry_failed=True).extracted == refused.failed
+
+
+def test_stand_in_taxonomies_never_read_a_real_filing(fresh: Pipeline) -> None:
+    manifest = fresh.taxonomies / "manifest.json"
+    manifest.write_text(manifest.read_text().replace('"synthetic"', '"official"'))
+    fresh.ingest(filings(fresh), today=date(2025, 5, 31))
+
+    assert fresh.extract().extracted == 0
+    errors = "SELECT DISTINCT split_part(error, ':', 2) FROM fact_extraction"
+    assert scalar(fresh.engine, errors).strip() == "taxonomy_library_origin"
+
+
+def test_a_per_share_quarter_is_never_calculated(computed: Pipeline) -> None:
+    """Nine months subtracted from a year is not a quarter's earnings per share."""
+    eps = states(computed, "ZALDR", "eps_diluted")
+
+    assert (eps[(2025, 3)], eps[(2025, 4)]) == ("present", "not_reported")
+    assert states(computed, "ZALDR", "net_income")[(2025, 4)] == "present"
+
+
 def test_a_restated_quarter_can_be_read_as_it_was_and_as_it_is(computed: Pipeline) -> None:
     index, (_, change) = next(iter(CEDAR.restated.items()))
     start, end = CEDAR.bounds(index)
@@ -226,7 +284,7 @@ def test_a_synthetic_filing_cannot_pose_as_collected(fresh: Pipeline, tmp_path: 
 
 def test_synthetic_and_real_companies_never_share_a_database(fresh: Pipeline) -> None:
     fresh.ingest(filings(fresh), today=date(2024, 1, 1))  # companies only; no filing is so old
-    real = Pipeline(fresh.engine, fresh.store, REPO_DIR / "config", fresh.provenance)
+    real = replace(fresh, config_dir=REPO_DIR / "config")
 
     with pytest.raises(MixedDataError):
         real.ingest(filings(fresh), today=TODAY)

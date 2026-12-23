@@ -35,7 +35,10 @@ def _pipeline() -> Generator[tuple[Pipeline, Settings]]:
         # The configuration directory sits in the repository, or in the image beside it.
         provenance = runtime_provenance(engine, Path(__file__).resolve().parents[3])
         store = DocumentStore(settings.documents_dir)
-        yield Pipeline(engine, store, settings.config_dir, provenance), settings
+        yield (
+            Pipeline(engine, store, settings.config_dir, provenance, settings.taxonomies_dir),
+            settings,
+        )
     finally:
         engine.dispose()
 

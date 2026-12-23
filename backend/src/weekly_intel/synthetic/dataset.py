@@ -9,8 +9,13 @@ resembles on purpose, a real company's data. Every layer keeps it apart from res
   already holds a real company.
 
 The six companies are built to exercise the hard cases: a 52-week year, non-calendar years,
-fourth quarters that are never reported, a restatement, a missing tag, a filing that cannot
-be read, and a bank.
+fourth quarters that are never reported, a restatement, missing tags, a filing that cannot be
+read, one that lacks its label linkbase, segment figures, an extension concept, and a bank.
+
+Each filing has its own schema and linkbases, over stand-ins for the standard taxonomies
+(``synthetic.taxonomy``), and prints its statements in the primary document. The expected
+values under ``config/validation`` say what that page prints; they come from the numbers
+below, so they test the program and say nothing about any real filing.
 """
 
 from __future__ import annotations
@@ -21,25 +26,48 @@ import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import yaml
 
-BANNER = "<!-- SYNTHETIC weekly-intel data. Invented company, invented numbers. Not SEC data. -->"
+from weekly_intel.synthetic.taxonomy import (
+    ARCROLE,
+    BANNER,
+    CORE,
+    DIMENSION_ARCROLE,
+    DIMENSIONS,
+    XBRLDT,
+    XBRLI,
+    Arc,
+    Element,
+    dei,
+    link,
+    linkbase,
+    schema,
+    standard_documents,
+    us_gaap,
+    write_library,
+)
+
 _DAY = timedelta(days=1)
 
 STANDARD_TAGS = {
     "revenue": "Revenues",
     "cost_of_revenue": "CostOfRevenue",
+    "gross_profit": "GrossProfit",
     "research_and_development": "ResearchAndDevelopmentExpense",
+    "operating_expenses": "OperatingExpenses",
     "operating_income": "OperatingIncomeLoss",
     "net_income": "NetIncomeLoss",
+    "eps_diluted": "EarningsPerShareDiluted",
     "operating_cash_flow": "NetCashProvidedByUsedInOperatingActivities",
     "capital_expenditure": "PaymentsToAcquirePropertyPlantAndEquipment",
 }
 STANDARD_BALANCES = {
     "total_assets": "Assets",
     "cash_and_equivalents": "CashAndCashEquivalentsAtCarryingValue",
+    "debt_current": "DebtCurrent",
     "long_term_debt": "LongTermDebtNoncurrent",
     "stockholders_equity": "StockholdersEquity",
 }
@@ -49,12 +77,35 @@ BANK_TAGS = {
     "noninterest_expense": "NoninterestExpense",
     "credit_loss_provision": "ProvisionForLoanLeaseAndOtherLosses",
     "net_income": "NetIncomeLoss",
+    "eps_diluted": "EarningsPerShareDiluted",
 }
 BANK_BALANCES = {
     "total_assets": "Assets",
     "deposits": "Deposits",
     "stockholders_equity": "StockholdersEquity",
 }
+LABELS = {
+    "revenue": "Total revenue",
+    "cost_of_revenue": "Cost of revenue",
+    "gross_profit": "Gross margin",
+    "research_and_development": "Research and development",
+    "operating_expenses": "Total operating expenses",
+    "operating_income": "Operating income",
+    "net_income": "Net income",
+    "eps_diluted": "Diluted earnings per share",
+    "operating_cash_flow": "Net cash provided by operating activities",
+    "capital_expenditure": "Purchases of property and equipment",
+    "total_assets": "Total assets",
+    "cash_and_equivalents": "Cash and cash equivalents",
+    "debt_current": "Short-term debt and current portion of long-term debt",
+    "long_term_debt": "Long-term debt",
+    "stockholders_equity": "Total stockholders' equity",
+    "net_interest_income": "Net interest income",
+    "noninterest_expense": "Total noninterest expense",
+    "credit_loss_provision": "Provision for credit losses",
+    "deposits": "Total deposits",
+}
+_AXIS = "StatementBusinessSegmentsAxis"
 _CASH_FLOW = {"operating_cash_flow", "capital_expenditure"}  # a 10-Q gives only year to date
 
 
@@ -69,6 +120,7 @@ class SyntheticCompany:
     first_start: date
     week_based: bool
     filing_lag: int  # days from quarter end to a 10-Q; a 10-K takes 14 more
+    shares: int  # diluted, in millions
     revenue: tuple[int, ...]  # USD millions, one per fiscal quarter
     ratios: Mapping[str, tuple[int, int]]  # percent of revenue in the first and last quarter
     balances: Mapping[str, tuple[int, int]]  # percent of revenue in the first and last quarter
@@ -76,6 +128,9 @@ class SyntheticCompany:
     restated: Mapping[int, tuple[int, int]] = field(default_factory=lambda: {})
     """Quarter index: (first filing index that shows it, change in revenue and income)."""
     unreadable: frozenset[int] = frozenset()  # filings using a namespace nobody knows
+    unlabelled: frozenset[int] = frozenset()  # filings whose label linkbase is not at hand
+    segments: Mapping[str, int] = field(default_factory=lambda: {})
+    """Extension member: its percent of revenue."""
 
     @property
     def cik(self) -> str:
@@ -98,6 +153,9 @@ class SyntheticCompany:
         if change and filing >= shown_from:
             for key in ("revenue", "operating_income", "net_income"):
                 result[key] += change
+        if "cost_of_revenue" in result:
+            result["gross_profit"] = result["revenue"] - result["cost_of_revenue"]
+            result["operating_expenses"] = result["gross_profit"] - result["operating_income"]
         return {k: v for k, v in result.items() if k not in self.omitted}
 
     def balance(self, index: int) -> dict[str, int]:
@@ -119,7 +177,7 @@ def _add_months(day: date, months: int) -> date:
 COMPANIES: tuple[SyntheticCompany, ...] = (
     SyntheticCompany(
         "ZALDR", "Alder Devices (synthetic)", 1, "standard", "synthetic_chips",
-        2024, date(2024, 1, 1), False, 38,
+        2024, date(2024, 1, 1), False, 38, 1200,
         (4000, 4150, 4400, 4700, 5000, 5400, 6000, 6700, 7500, 8500, 9900),
         {
             "cost_of_revenue": (42, 36), "research_and_development": (18, 14),
@@ -127,13 +185,14 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
             "operating_cash_flow": (30, 38), "capital_expenditure": (6, 11),
         },
         {
-            "total_assets": (520, 480), "cash_and_equivalents": (90, 110),
+            "total_assets": (520, 480), "cash_and_equivalents": (90, 110), "debt_current": (9, 6),
             "long_term_debt": (60, 30), "stockholders_equity": (330, 350),
         },
+        segments={"ComputeMember": 70, "DevicesMember": 30},
     ),
     SyntheticCompany(
         "ZBRCH", "Birch Silicon (synthetic)", 2, "standard", "synthetic_chips",
-        2025, date(2024, 2, 4), True, 45,
+        2025, date(2024, 2, 4), True, 45, 2450,
         (9000, 9300, 9500, 10100, 10300, 10600, 10700, 11200, 11300, 11350, 11200),
         {
             "cost_of_revenue": (45, 50), "research_and_development": (12, 15),
@@ -141,13 +200,14 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
             "operating_cash_flow": (35, 27), "capital_expenditure": (9, 14),
         },
         {
-            "total_assets": (610, 640), "cash_and_equivalents": (120, 70),
+            "total_assets": (610, 640), "cash_and_equivalents": (120, 70), "debt_current": (14, 22),
             "long_term_debt": (110, 150), "stockholders_equity": (340, 320),
         },
+        unlabelled=frozenset({8}),
     ),
     SyntheticCompany(
         "ZCEDR", "Cedar Chips (synthetic)", 3, "standard", "synthetic_chips",
-        2024, date(2024, 1, 1), False, 41,
+        2024, date(2024, 1, 1), False, 41, 610,
         (2100, 2080, 2050, 2200, 2150, 2160, 2180, 2350, 2300, 2330, 2400),
         {
             "cost_of_revenue": (55, 54), "research_and_development": (16, 15),
@@ -155,14 +215,14 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
             "operating_cash_flow": (18, 20), "capital_expenditure": (8, 7),
         },
         {
-            "total_assets": (700, 680), "cash_and_equivalents": (60, 75),
+            "total_assets": (700, 680), "cash_and_equivalents": (60, 75), "debt_current": (20, 17),
             "long_term_debt": (180, 160), "stockholders_equity": (300, 320),
         },
         restated={5: (9, -40)},
     ),
     SyntheticCompany(
         "ZDOGW", "Dogwood Software (synthetic)", 4, "standard", "synthetic_software",
-        2025, date(2024, 7, 1), False, 36,
+        2025, date(2024, 7, 1), False, 36, 1580,
         (6000, 6250, 6400, 6700, 6900, 7150, 7300, 7650, 7900),
         {
             "cost_of_revenue": (28, 27), "research_and_development": (20, 21),
@@ -170,13 +230,14 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
             "operating_cash_flow": (36, 40), "capital_expenditure": (5, 12),
         },
         {
-            "total_assets": (450, 500), "cash_and_equivalents": (100, 80),
+            "total_assets": (450, 500), "cash_and_equivalents": (100, 80), "debt_current": (11, 16),
             "long_term_debt": (90, 120), "stockholders_equity": (260, 270),
         },
+        omitted=frozenset({"gross_profit"}),
     ),
     SyntheticCompany(
         "ZELMS", "Elm Systems (synthetic)", 5, "standard", "synthetic_software",
-        2025, date(2024, 2, 1), False, 47,
+        2025, date(2024, 2, 1), False, 47, 930,
         (3000, 3100, 3180, 3400, 3420, 3500, 3560, 3750, 3800, 3820, 3990),
         {
             "cost_of_revenue": (24, 25), "research_and_development": (17, 16),
@@ -184,7 +245,7 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
             "operating_cash_flow": (25, 28), "capital_expenditure": (3, 3),
         },
         {
-            "total_assets": (560, 540), "cash_and_equivalents": (80, 95),
+            "total_assets": (560, 540), "cash_and_equivalents": (80, 95), "debt_current": (5, 5),
             "long_term_debt": (70, 60), "stockholders_equity": (330, 340),
         },
         omitted=frozenset({"research_and_development"}),
@@ -192,7 +253,7 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
     ),
     SyntheticCompany(
         "ZFIRB", "Fir Bank (synthetic)", 6, "bank", "synthetic_banks",
-        2024, date(2024, 1, 1), False, 34,
+        2024, date(2024, 1, 1), False, 34, 470,
         (5000, 5050, 5100, 5150, 5200, 5260, 5300, 5350, 5400, 5420, 5450),
         {
             "net_interest_income": (58, 55), "noninterest_expense": (56, 59),
@@ -237,10 +298,26 @@ HYPOTHESES = [
 
 @dataclass(frozen=True)
 class _Fact:
+    key: str
     tag: str
     start: date | None
     end: date
-    millions: int
+    value: Decimal  # USD millions, or USD per share
+    member: str | None = None
+
+    @property
+    def per_share(self) -> bool:
+        return self.key == "eps_diluted"
+
+    @property
+    def lexical(self) -> str:
+        return str(self.value) if self.per_share else f"{self.value}000000"
+
+    @property
+    def printed(self) -> str:
+        """As the statement prints it: an outflow in parentheses."""
+        shown = str(self.value) if self.per_share else f"{self.value:,}"
+        return f"({shown})" if self.key == "capital_expenditure" else shown
 
 
 def _filing_facts(company: SyntheticCompany, index: int) -> list[_Fact]:
@@ -256,10 +333,13 @@ def _filing_facts(company: SyntheticCompany, index: int) -> list[_Fact]:
     def span(first: int, last: int, keys: set[str]) -> None:
         start, end = company.bounds(first)[0], company.bounds(last)[1]
         rows = [company.values(i, index) for i in range(first, last + 1)]
+        totals = {key: Decimal(sum(row[key] for row in rows)) for key in rows[0]}
+        totals["eps_diluted"] = round(totals["net_income"] / company.shares, 2)
+        facts.extend(_Fact(k, tags[k], start, end, v) for k, v in totals.items() if k in keys)
         facts.extend(
-            _Fact(tags[key], start, end, sum(row[key] for row in rows))
-            for key in rows[0]
-            if key in keys
+            _Fact("revenue", tags["revenue"], start, end, totals["revenue"] * share / 100, member)
+            for member, share in company.segments.items()
+            if last == index and totals["revenue"] * share % 100 == 0
         )
 
     everything = set(tags)
@@ -274,15 +354,35 @@ def _filing_facts(company: SyntheticCompany, index: int) -> list[_Fact]:
     for at in {index, index - quarter - 1}:
         if at >= 0:
             end = company.bounds(at)[1]
-            facts += [_Fact(balances[k], None, end, v) for k, v in company.balance(at).items()]
-    return sorted(facts, key=lambda f: (f.tag, f.start or date.min, f.end))
+            facts += [
+                _Fact(k, balances[k], None, end, Decimal(v)) for k, v in company.balance(at).items()
+            ]
+    return sorted(facts, key=lambda f: (f.tag, f.start or date.min, f.end, f.member or ""))
+
+
+def _names(company: SyntheticCompany, end: date) -> tuple[str, str, str]:
+    """A filing's file stem, extension prefix and extension namespace."""
+    prefix = company.ticker.lower()
+    return (
+        f"{prefix}-{end:%Y%m%d}",
+        prefix,
+        f"http://synthetic.example/{prefix}/{end:%Y%m%d}",
+    )
 
 
 def _instance(company: SyntheticCompany, index: int, facts: Sequence[_Fact]) -> bytes:
-    prefix = company.ticker.lower()
     start, end = company.bounds(index - index % 4)[0], company.bounds(index)[1]
-    spans = sorted({(f.start or date.min, f.end) for f in facts} | {(start, end)})
-    names = {span: f"c{n}" for n, span in enumerate(spans, start=1)}
+    stem, prefix, namespace = _names(company, end)
+    keys = {(f.start or date.min, f.end, f.member or "") for f in facts} | {(start, end, "")}
+    names = {key: f"c{n}" for n, key in enumerate(sorted(keys), start=1)}
+
+    def segment(member: str) -> str:
+        if not member:
+            return ""
+        return (
+            f'<xbrli:segment><xbrldi:explicitMember dimension="us-gaap:{_AXIS}">'
+            f"{prefix}:{member}</xbrldi:explicitMember></xbrli:segment>"
+        )
 
     def period(first: date, last: date) -> str:
         if first == date.min:
@@ -291,11 +391,11 @@ def _instance(company: SyntheticCompany, index: int, facts: Sequence[_Fact]) -> 
 
     contexts = [
         f'<xbrli:context id="{name}"><xbrli:entity><xbrli:identifier '
-        f'scheme="http://www.sec.gov/CIK">{company.cik}</xbrli:identifier></xbrli:entity>'
-        f"<xbrli:period>{period(*span)}</xbrli:period></xbrli:context>"
-        for span, name in names.items()
+        f'scheme="http://www.sec.gov/CIK">{company.cik}</xbrli:identifier>{segment(member)}'
+        f"</xbrli:entity><xbrli:period>{period(first, last)}</xbrli:period></xbrli:context>"
+        for (first, last, member), name in names.items()
     ]
-    cover = names[start, end]
+    cover = names[start, end, ""]
     annual = index % 4 == 3
     labels = {
         "DocumentType": "10-K" if annual else "10-Q",
@@ -306,41 +406,130 @@ def _instance(company: SyntheticCompany, index: int, facts: Sequence[_Fact]) -> 
     }
     rows = [f'<dei:{k} contextRef="{cover}">{v}</dei:{k}>' for k, v in labels.items()]
     for fact in facts:
+        unit, decimals = ("usdPerShare", "2") if fact.per_share else ("usd", "-6")
+        context = names[fact.start or date.min, fact.end, fact.member or ""]
         rows.append(
-            f'<us-gaap:{fact.tag} contextRef="{names[fact.start or date.min, fact.end]}" '
-            f'unitRef="usd" decimals="-6">{fact.millions}000000</us-gaap:{fact.tag}>'
+            f'<us-gaap:{fact.tag} contextRef="{context}" '
+            f'unitRef="{unit}" decimals="{decimals}">{fact.lexical}</us-gaap:{fact.tag}>'
         )
         if fact.tag == "NetIncomeLoss":  # reported twice, as income and in the cash flow
             rows.append(rows[-1])
+    if company.segments:  # a measure of the company's own, in its extension
+        rows.append(
+            f'<{prefix}:AdjustedIncome contextRef="{cover}" unitRef="usd" decimals="-6">'
+            f"{company.revenue[index]}000000</{prefix}:AdjustedIncome>"
+        )
     if index in company.unreadable:
         rows.append(
             f'<new:Invented xmlns:new="http://synthetic.example/unknown/2026" '
             f'contextRef="{cover}" unitRef="usd" decimals="-6">1000000</new:Invented>'
         )
-    release = end.year
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>\n{BANNER}\n'
         '<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" '
         'xmlns:link="http://www.xbrl.org/2003/linkbase" '
         'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'xmlns:xbrldi="http://xbrl.org/2006/xbrldi" '
         'xmlns:iso4217="http://www.xbrl.org/2003/iso4217" '
-        f'xmlns:us-gaap="http://fasb.org/us-gaap/{release}" '
-        f'xmlns:dei="http://xbrl.sec.gov/dei/{release}">\n'
-        f'<link:schemaRef xlink:type="simple" xlink:href="{prefix}-{end:%Y%m%d}.xsd"/>\n'
+        f'xmlns:us-gaap="{us_gaap(end.year)[0]}" xmlns:dei="{dei(end.year)[0]}" '
+        f'xmlns:{prefix}="{namespace}">\n'
+        f'<link:schemaRef xlink:type="simple" xlink:href="{stem}.xsd"/>\n'
         + "\n".join(contexts)
         + '\n<xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>\n'
-        + "\n".join(rows)
-        + "\n</xbrli:xbrl>\n"
+        '<xbrli:unit id="usdPerShare"><xbrli:divide><xbrli:unitNumerator>'
+        "<xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unitNumerator><xbrli:unitDenominator>"
+        "<xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator></xbrli:divide>"
+        "</xbrli:unit>\n" + "\n".join(rows) + "\n</xbrli:xbrl>\n"
     ).encode()
 
 
-def _schema(company: SyntheticCompany, end: date) -> bytes:
-    prefix = company.ticker.lower()
-    namespace = f"http://synthetic.example/{prefix}/{end:%Y%m%d}"
+_LINKBASES = {"def": "definition", "pre": "presentation", "cal": "calculation", "lab": "label"}
+_SUBTOTALS = {  # as the invented statements add up
+    "GrossProfit": (("Revenues", 1), ("CostOfRevenue", -1)),
+    "OperatingIncomeLoss": (("GrossProfit", 1), ("OperatingExpenses", -1)),
+}
+
+
+def _taxonomy(
+    company: SyntheticCompany, end: date, facts: Sequence[_Fact]
+) -> dict[str, tuple[str, bytes]]:
+    """The filing's own schema and linkbases: name to SEC type and bytes."""
+    stem, prefix, namespace = _names(company, end)
+    base = us_gaap(end.year)[1]
+    keys = {f.tag: f.key for f in facts}
+
+    def standard(name: str) -> str:
+        return f"{base}#us-gaap_{name}"
+
+    def dimensional(name: str, source: str, target: str) -> Arc:
+        return Arc(DIMENSION_ARCROLE + name, source, target)
+
+    axis, domain = standard(_AXIS), standard("SegmentDomain")
+    arcs = {
+        "definition": [
+            dimensional("all", standard("StatementLineItems"), standard("StatementTable")),
+            dimensional("hypercube-dimension", standard("StatementTable"), axis),
+            dimensional("dimension-domain", axis, domain),
+            dimensional("dimension-default", axis, domain),
+            *(
+                dimensional("domain-member", domain, f"{stem}.xsd#{prefix}_{member}")
+                for member in company.segments
+            ),
+        ],
+        "presentation": [
+            Arc(f"{ARCROLE}parent-child", standard("StatementLineItems"), standard(tag))
+            for tag in keys
+        ],
+        "calculation": [
+            Arc(f"{ARCROLE}summation-item", standard(total), standard(part), f'weight="{sign}.0"')
+            for total, parts in _SUBTOTALS.items()
+            if {total, *(tag for tag, _ in parts)} <= set(keys)
+            for part, sign in parts
+        ],
+        "label": [
+            Arc(f"{ARCROLE}concept-label", standard(tag), LABELS[key]) for tag, key in keys.items()
+        ],
+    }
+    links = {
+        suffix: linkbase(link(kind, "http://synthetic.example/role/Statements", arcs[kind]))
+        for suffix, kind in _LINKBASES.items()
+    }
+    own = [Element(name, type="string", abstract=True) for name in company.segments]
+    if own:
+        own.append(Element("AdjustedIncome", balance="credit"))
+    own_schema = schema(
+        namespace,
+        prefix,
+        own,
+        imports=[(XBRLI, CORE), (XBRLDT, DIMENSIONS), us_gaap(end.year), dei(end.year)],
+        linkbases=[(f"{stem}_{suffix}.xml", kind) for suffix, kind in _LINKBASES.items()],
+    )
+    return {
+        f"{stem}.xsd": ("EX-101.SCH", own_schema),
+        **{f"{stem}_{k}.xml": (f"EX-101.{k.upper()}", data) for k, data in links.items()},
+    }
+
+
+def _statement(company: SyntheticCompany, form: str, end: date, facts: Sequence[_Fact]) -> bytes:
+    """The page a person would read: one table row per line item, one column per period."""
+    shown = [f for f in facts if f.member is None]
+    columns = sorted({(f.start or date.min, f.end) for f in shown})
+
+    def heading(first: date, last: date) -> str:
+        return f"As of {last}" if first == date.min else f"{first} to {last}"
+
+    head = "".join(f"<th>{heading(*c)}</th>" for c in columns)
+    body: list[str] = []
+    for key in dict.fromkeys(f.key for f in shown):
+        cells = {(f.start or date.min, f.end): f.printed for f in shown if f.key == key}
+        row = "".join(f"<td>{cells.get(c, '')}</td>" for c in columns)
+        body.append(f"<tr><td>{LABELS[key]}</td>{row}</tr>")
+    rows = "\n".join(body)
     return (
-        f'<?xml version="1.0" encoding="UTF-8"?>\n{BANNER}\n'
-        '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" '
-        f'targetNamespace="{namespace}" elementFormDefault="qualified"/>\n'
+        f"<!DOCTYPE html>\n{BANNER}\n<title>{company.name} {form}</title>\n"
+        f"<p>SYNTHETIC {form} of {company.name} for the period ended {end}. "
+        "In millions of US dollars, except per share.</p>\n"
+        f"<table>\n<tr><th></th>{head}</tr>\n{rows}\n</table>\n"
     ).encode()
 
 
@@ -352,21 +541,22 @@ def _accepted(company: SyntheticCompany, index: int) -> datetime:
     return datetime.combine(day, time(21, 5), UTC)
 
 
-def _write_filing(company: SyntheticCompany, index: int, root: Path) -> None:
-    prefix, end = company.ticker.lower(), company.bounds(index)[1]
-    stem = f"{prefix}-{end:%Y%m%d}"
+def _write_filing(company: SyntheticCompany, index: int, root: Path) -> dict[str, object]:
+    """Write one package; return what its printed statement says, as expected values."""
+    end = company.bounds(index)[1]
+    stem = _names(company, end)[0]
     accepted = _accepted(company, index)
     form = "10-K" if index % 4 == 3 else "10-Q"
     accession = f"{company.cik}-{accepted:%y}-{index + 1:06d}"
-    cover_page = (
-        f"<!DOCTYPE html>\n{BANNER}\n<title>{company.name} {form}</title>\n"
-        f"<p>SYNTHETIC {form} of {company.name} for the period ended {end}.</p>\n"
-    ).encode()
+    facts = _filing_facts(company, index)
+    statement = _statement(company, form, end, facts)
     files = {
-        f"{stem}.htm": (form, cover_page),
-        f"{stem}.xsd": ("EX-101.SCH", _schema(company, end)),
-        f"{stem}_htm.xml": ("XML", _instance(company, index, _filing_facts(company, index))),
+        f"{stem}.htm": (form, statement),
+        **_taxonomy(company, end, facts),
+        f"{stem}_htm.xml": ("XML", _instance(company, index, facts)),
     }
+    if index in company.unlabelled:
+        del files[f"{stem}_lab.xml"]
     directory = root / company.cik / accession
     directory.mkdir(parents=True)
     for name, (_, data) in files.items():
@@ -388,6 +578,46 @@ def _write_filing(company: SyntheticCompany, index: int, root: Path) -> None:
         ],
     }
     (directory / "filing.json").write_text(json.dumps(metadata, indent=2) + "\n", "utf-8")
+    return {
+        "accession_no": accession,
+        "source": {
+            "file": f"{company.cik}/{accession}/{stem}.htm",
+            "sha256": hashlib.sha256(statement).hexdigest(),
+        },
+        "values": [
+            {
+                "figure": f.key,
+                "label": LABELS[f.key],
+                "printed": f.printed,
+                "scale": 1 if f.per_share else 1_000_000,
+                "unit": "USD/share" if f.per_share else "USD",
+                "outflow": f.key == "capital_expenditure",
+                "start": f.start,
+                "end": f.end,
+            }
+            for f in facts
+            if f.member is None
+        ],
+    }
+
+
+def _validation(rules_file: Path) -> dict[str, object]:
+    """The product's rules for each figure, over the invented companies."""
+    rules = yaml.safe_load(rules_file.read_text("utf-8"))
+    rules["companies"] = {
+        c.ticker: {
+            "fiscal_year_end": {
+                "from": f"{c.bounds(7)[1]:%m%d}",
+                "to": f"{c.bounds(7)[1]:%m%d}",
+                "week_based": c.week_based,
+            },
+            "first_period_end": c.bounds(4)[1],
+            "last_period_end": c.bounds(len(c.revenue) - 1)[1],
+            "notes": ["Invented company."],
+        }
+        for c in COMPANIES
+    }
+    return rules
 
 
 def write_config(out: Path, metrics_file: Path) -> None:
@@ -414,6 +644,7 @@ def write_config(out: Path, metrics_file: Path) -> None:
             ]
         },
         "hypotheses.yaml": {"hypotheses": HYPOTHESES},
+        "validation.yaml": _validation(metrics_file.with_name("validation.yaml")),
     }
     for name, document in documents.items():
         (out / name).write_text(note + yaml.safe_dump(document, sort_keys=False), "utf-8")
@@ -423,7 +654,8 @@ def write_config(out: Path, metrics_file: Path) -> None:
 
 
 def write_dataset(out: Path, metrics_file: Path) -> int:
-    """Write ``config/`` and ``filings/`` under ``out``; return the number of filings.
+    """Write ``config/``, ``taxonomies/`` and ``filings/`` under ``out``; return the number of
+    filings.
 
     ``out`` must be new, or an earlier dataset, which is replaced.
     """
@@ -435,9 +667,23 @@ def write_dataset(out: Path, metrics_file: Path) -> int:
     out.mkdir(parents=True)
     marker.write_text("Invented companies and numbers. Not SEC data. See wi synthetic.\n", "utf-8")
     write_config(out / "config", metrics_file)
-    count = 0
+    (out / "config" / "validation").mkdir()
+    count, releases = 0, set[int]()
     for company in COMPANIES:
+        expected: list[dict[str, object]] = []
         for index in range(4, len(company.revenue)):  # year one appears only as comparatives
-            _write_filing(company, index, out / "filings")
+            expected.append(_write_filing(company, index, out / "filings"))
+            releases.add(company.bounds(index)[1].year)
             count += 1
+        document = {
+            "ticker": company.ticker,
+            "origin": "synthetic",
+            "prepared_by": "wi synthetic write",
+            "filings": expected,
+        }
+        text = "# SYNTHETIC: what the invented statements print.\n" + yaml.safe_dump(
+            document, sort_keys=False
+        )
+        (out / "config" / "validation" / f"{company.ticker}.yaml").write_text(text, "utf-8")
+    write_library(out / "taxonomies", standard_documents(releases))
     return count

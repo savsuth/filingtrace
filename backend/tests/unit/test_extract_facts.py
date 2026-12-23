@@ -12,9 +12,11 @@ from tests.conftest import REPO_DIR
 from weekly_intel.extract.facts import ExtractedInstance, ExtractionError, extract_instance
 from weekly_intel.extract.taxonomies import UnknownNamespaceError, resolve_namespace
 from weekly_intel.ingest.extract_facts import choose_instance
-from weekly_intel.synthetic.dataset import BANNER, COMPANIES, write_dataset
+from weekly_intel.synthetic.dataset import COMPANIES, write_dataset
+from weekly_intel.synthetic.taxonomy import BANNER, standard_documents
 
 ALDER = COMPANIES[0]
+STANDARD = standard_documents([2025])
 
 
 @pytest.fixture(scope="module")
@@ -33,8 +35,9 @@ def read(
     source = filing[name].decode()
     assert old in source
     data = (source.replace(old, new) if old else source).encode()
-    files = {n: d for n, d in filing.items() if n.endswith(".xsd")}
-    return extract_instance(data, cik=ALDER.cik, files=files, annual=annual)
+    suffixes = (".xsd", "_def.xml", "_pre.xml", "_cal.xml", "_lab.xml")
+    files = {n: d for n, d in filing.items() if n.endswith(suffixes)}
+    return extract_instance(data, cik=ALDER.cik, files=files, library=STANDARD, annual=annual)
 
 
 def test_values_come_out_exactly_as_generated(filing: dict[str, bytes]) -> None:
@@ -43,6 +46,7 @@ def test_values_come_out_exactly_as_generated(filing: dict[str, bytes]) -> None:
         str(f.key.concept): f.value
         for f in result.facts
         if (f.key.start, f.key.end) == (date(2025, 4, 1), date(2025, 6, 30))
+        and not f.key.dimensions
     }
 
     assert quarter["us-gaap:Revenues"] == Decimal(ALDER.revenue[5]) * 1_000_000
@@ -50,6 +54,7 @@ def test_values_come_out_exactly_as_generated(filing: dict[str, bytes]) -> None:
     assert (result.cover.fiscal_year, result.cover.quarter) == (2025, 2)
     assert result.duplicate_count == 4  # net income, twice in each of four contexts
     assert result.non_numeric_count == 5  # the cover labels
+    assert result.taxonomy.status == "resolved"
     assert result.pending_checks  # provisional until the spikes have run
 
 
@@ -79,6 +84,40 @@ def test_a_filing_that_cannot_be_trusted_is_refused_whole(
 def test_a_filing_of_another_company_is_refused(filing: dict[str, bytes]) -> None:
     with pytest.raises(ExtractionError):
         read(filing, ALDER.cik, "9999999977")
+
+
+def test_no_fact_comes_out_unless_its_taxonomy_resolved(filing: dict[str, bytes]) -> None:
+    without = {n: d for n, d in filing.items() if not n.endswith("_def.xml")}
+
+    with pytest.raises(ExtractionError, match="missing_linkbase") as refused:
+        read(without)
+    assert refused.value.code == "taxonomy_unresolved"
+    assert refused.value.taxonomy is not None
+    assert refused.value.taxonomy.status == "unresolved"
+
+
+def test_a_missing_label_linkbase_is_disclosed_and_changes_no_value(
+    filing: dict[str, bytes],
+) -> None:
+    result = read({n: d for n, d in filing.items() if not n.endswith("_lab.xml")})
+
+    assert result.taxonomy.status == "partial"
+    assert result.facts == read(filing).facts
+
+
+def test_segments_extensions_and_per_share_amounts_keep_their_identity(
+    filing: dict[str, bytes],
+) -> None:
+    result = read(filing)
+    by_name = {str(f.key.concept) for f in result.facts}
+    members = {str(d[1]) for f in result.facts for d in f.key.dimensions}
+    eps = {
+        f.key.unit for f in result.facts if f.key.concept.local_name == "EarningsPerShareDiluted"
+    }
+
+    assert f"ext.{ALDER.cik}:AdjustedIncome" in by_name
+    assert members == {f"ext.{ALDER.cik}:ComputeMember", f"ext.{ALDER.cik}:DevicesMember"}
+    assert eps == {"iso4217:USD/xbrli:shares"}
 
 
 def test_an_annual_form_must_say_so(filing: dict[str, bytes]) -> None:

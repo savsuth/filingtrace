@@ -971,7 +971,8 @@ class RunComponent(Base):
     __table_args__ = (
         CheckConstraint(
             "component IN ('extractor', 'taxonomy_registry', 'formulas', 'config_loader', "
-            "'coverage_rules', 'edgartools', 'metrics', 'briefing')",
+            "'coverage_rules', 'edgartools', 'metrics', 'briefing', 'taxonomy_resolver', "
+            "'validation')",
             name="component",
         ),
         CheckConstraint("version <> ''", name="version_not_empty"),
@@ -1439,4 +1440,90 @@ class HypothesisEvent(Base):
     judgment: Mapped[str | None] = mapped_column(Text)
     metric_value_id: Mapped[int | None] = mapped_column(ForeignKey("metric_value.id"))
     explanation: Mapped[str] = mapped_column(Text)
+    created_change_set_id: Mapped[int] = mapped_column(ForeignKey("change_set.id"))
+
+
+class TaxonomyResolution(Base):
+    """How far the taxonomy of one extraction resolved (spike B, extract/filing_taxonomy.py)."""
+
+    __tablename__ = "taxonomy_resolution"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('resolved', 'partial', 'unresolved', 'unsupported', 'invalid')",
+            name="status",
+        ),
+        CheckConstraint(
+            "status NOT IN ('resolved', 'partial') OR (entry_point IS NOT NULL "
+            "AND fingerprint IS NOT NULL AND jsonb_array_length(documents) > 0)",
+            name="usable_names_its_documents",
+        ),
+        CheckConstraint("status = 'resolved' OR jsonb_array_length(findings) > 0", name="says_why"),
+        ForeignKeyConstraint(
+            ["run_id", "component", "resolver_version"],
+            ["run_component.run_id", "run_component.component", "run_component.version"],
+        ),
+    )
+
+    extraction_id: Mapped[int] = mapped_column(
+        ForeignKey("fact_extraction.id"), primary_key=True, autoincrement=False
+    )
+    run_id: Mapped[int] = mapped_column(ForeignKey("run.id"))
+    component: Mapped[str] = mapped_column(
+        Text, Computed("'taxonomy_resolver'::text", persisted=True), nullable=False
+    )
+    resolver_version: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    entry_point: Mapped[str | None] = mapped_column(Text)
+    fingerprint: Mapped[str | None] = mapped_column(Text)
+    documents: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    findings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    relationships: Mapped[dict[str, int]] = mapped_column(JSONB)
+    defaults: Mapped[dict[str, str]] = mapped_column(JSONB)
+    created_change_set_id: Mapped[int] = mapped_column(ForeignKey("change_set.id"))
+
+
+class MetricValidation(Base):
+    """What one validation run concluded about one figure of one company. Append-only: the
+    latest row of a (company, figure) is the current conclusion (validate/reconcile.py)."""
+
+    __tablename__ = "metric_validation"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('validated', 'provisional', 'reconciled_synthetic', 'contradicted', "
+            "'awaiting_evidence', 'unsupported')",
+            name="status",
+        ),
+        CheckConstraint("evidence_origin IN ('manual', 'synthetic')", name="evidence_origin"),
+        CheckConstraint(
+            "expected_count >= 0 AND matched_count BETWEEN 0 AND expected_count", name="counts"
+        ),
+        # Only values a person read from a filing can validate, and only if all of them agree.
+        CheckConstraint(
+            "status <> 'validated' OR (evidence_origin IS NOT DISTINCT FROM 'manual' "
+            "AND matched_count > 0 AND matched_count = expected_count)",
+            name="validated_needs_evidence",
+        ),
+        CheckConstraint("report_sha256 ~ '^[0-9a-f]{64}$'", name="report_sha256"),
+        ForeignKeyConstraint(
+            ["run_id", "component", "rules_version"],
+            ["run_component.run_id", "run_component.component", "run_component.version"],
+        ),
+        UniqueConstraint("run_id", "company_id", "figure"),
+        Index("ix_metric_validation_figure", "company_id", "figure", "id"),
+    )
+
+    id: Mapped[int] = _pk()
+    company_id: Mapped[int] = mapped_column(ForeignKey("company.id"))
+    figure: Mapped[str] = mapped_column(Text, comment="a key of config/validation.yaml")
+    status: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    evidence_origin: Mapped[str | None] = mapped_column(Text)
+    expected_count: Mapped[int] = mapped_column(Integer)
+    matched_count: Mapped[int] = mapped_column(Integer)
+    report_sha256: Mapped[str] = mapped_column(Text)
+    run_id: Mapped[int] = mapped_column(ForeignKey("run.id"))
+    component: Mapped[str] = mapped_column(
+        Text, Computed("'validation'::text", persisted=True), nullable=False
+    )
+    rules_version: Mapped[str] = mapped_column(Text)
     created_change_set_id: Mapped[int] = mapped_column(ForeignKey("change_set.id"))

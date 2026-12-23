@@ -19,6 +19,7 @@ from sqlalchemy import Connection, text
 from weekly_intel.db.knowledge import ChangeSet
 from weekly_intel.extract.calendar import Cover, build_calendar
 from weekly_intel.extract.facts import ClaimKey, ConceptRef, ExtractedInstance, ExtractionError
+from weekly_intel.extract.filing_taxonomy import RESOLVER_VERSION, FilingTaxonomy
 from weekly_intel.extract.intervals import Reported
 from weekly_intel.extract.periods import (
     FiscalCalendar,
@@ -260,14 +261,46 @@ def store_failure(
     versions: ExtractionVersions,
     started_at: datetime,
     error: str,
+    taxonomy: FilingTaxonomy | None = None,
 ) -> int:
     """Record that a filing could not be read. A previous good extraction stays current."""
-    return _insert_extraction(
+    extraction_id = _insert_extraction(
         change_set,
         source,
         versions,
         started_at,
         {"status": "failed", "error": error},
+    )
+    if taxonomy is not None:
+        _insert_taxonomy(change_set, extraction_id, versions, taxonomy)
+    return extraction_id
+
+
+def _insert_taxonomy(
+    change_set: ChangeSet, extraction_id: int, versions: ExtractionVersions, found: FilingTaxonomy
+) -> None:
+    """How far the filing's taxonomy resolved, from which documents, and what was found."""
+    change_set.connection.execute(
+        text(
+            "INSERT INTO taxonomy_resolution (extraction_id, run_id, resolver_version, status, "
+            "entry_point, fingerprint, documents, findings, relationships, defaults, "
+            "created_change_set_id) VALUES (:e, :run, :version, :status, :entry, :fingerprint, "
+            "CAST(:documents AS jsonb), CAST(:findings AS jsonb), CAST(:relationships AS jsonb), "
+            "CAST(:defaults AS jsonb), :cs)"
+        ),
+        {
+            "e": extraction_id,
+            "run": versions.run_id,
+            "version": RESOLVER_VERSION,
+            "status": found.status,
+            "entry": found.entry_point,
+            "fingerprint": found.fingerprint,
+            "documents": json.dumps([d.as_json() for d in found.documents]),
+            "findings": json.dumps([f.as_json() for f in found.findings]),
+            "relationships": json.dumps(dict(found.relationships)),
+            "defaults": json.dumps(dict(found.defaults)),
+            "cs": change_set.id,
+        },
     )
 
 
@@ -321,6 +354,7 @@ def store_extraction(
             "cover": _cover_json(instance.cover),
         },
     )
+    _insert_taxonomy(change_set, new_id, versions, instance.taxonomy)
     keys = [f.key for f in instance.facts] + [r.key for r in instance.rejections]
     columns = _claim_columns(change_set, source, calendar, new_id, keys)
     if instance.facts:

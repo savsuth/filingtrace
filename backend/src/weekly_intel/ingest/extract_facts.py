@@ -23,12 +23,21 @@ from weekly_intel.db.facts import (
 from weekly_intel.db.knowledge import knowledge_transaction
 from weekly_intel.document_store import DocumentStore, DocumentStoreError
 from weekly_intel.extract.facts import EXTRACTOR_VERSION, ExtractionError, extract_instance
+from weekly_intel.extract.filing_taxonomy import RESOLVER_VERSION
 from weekly_intel.extract.taxonomies import TAXONOMY_REGISTRY_VERSION
+from weekly_intel.extract.taxonomy_library import TaxonomyLibrary
+from weekly_intel.ingest.filings import SYNTHETIC_CIK_PREFIX
 
 logger = logging.getLogger(__name__)
 
 STAGE = "extract-facts"
-COMPONENTS = {"extractor": EXTRACTOR_VERSION, "taxonomy_registry": TAXONOMY_REGISTRY_VERSION}
+COMPONENTS = {
+    "extractor": EXTRACTOR_VERSION,
+    "taxonomy_registry": TAXONOMY_REGISTRY_VERSION,
+    "taxonomy_resolver": RESOLVER_VERSION,
+}
+# SEC's document types for a filing's own schema and linkbases.
+TAXONOMY_TYPES = ("EX-101.SCH", "EX-101.CAL", "EX-101.DEF", "EX-101.LAB", "EX-101.PRE")
 ANNUAL = ("10-K", "10-K/A")
 FORMS = (*ANNUAL, "10-Q", "10-Q/A")
 
@@ -100,8 +109,30 @@ def _read(store: DocumentStore, filing: _Pending) -> tuple[FilingDocumentRef, by
     )
 
 
+def _taxonomy_files(store: DocumentStore, filing: _Pending) -> dict[str, bytes]:
+    return {
+        name: store.read(sha)
+        for name, sec_type, _, sha in filing.files
+        if sec_type in TAXONOMY_TYPES or name.endswith(".xsd")
+    }
+
+
+def _check_library(library: TaxonomyLibrary, filing: _Pending) -> None:
+    """Stand-in taxonomies say nothing about a real filing, nor real ones about an invented one."""
+    fictional = filing.cik.startswith(SYNTHETIC_CIK_PREFIX)
+    if library.origin is not None and fictional != (library.origin == "synthetic"):
+        raise ExtractionError(
+            "taxonomy_library_origin", f"{library.origin} taxonomies for CIK {filing.cik}"
+        )
+
+
 def extract_facts(
-    engine: Engine, store: DocumentStore, *, run_id: int, retry_failed: bool = False
+    engine: Engine,
+    store: DocumentStore,
+    library: TaxonomyLibrary,
+    *,
+    run_id: int,
+    retry_failed: bool = False,
 ) -> ExtractSummary:
     versions = ExtractionVersions(run_id, EXTRACTOR_VERSION, TAXONOMY_REGISTRY_VERSION)
     summary = ExtractSummary()
@@ -110,15 +141,19 @@ def extract_facts(
             started = connection.execute(text("SELECT clock_timestamp()")).scalar_one()
         try:
             source, data = _read(store, filing)
-            schemas = {f[0]: store.read(f[3]) for f in filing.files if f[0].endswith(".xsd")}
+            _check_library(library, filing)
             instance = extract_instance(
-                data, cik=filing.cik, files=schemas, annual=filing.form in ANNUAL
+                data,
+                cik=filing.cik,
+                files=_taxonomy_files(store, filing),
+                library=library,
+                annual=filing.form in ANNUAL,
             )
             with knowledge_transaction(engine, run_id=run_id, stage=STAGE) as change_set:
                 store_extraction(change_set, source, versions, started, instance)
         except (ExtractionError, DocumentStoreError) as exc:
             logger.warning("%s could not be read: %s", filing.accession_no, exc)
-            _record_failure(engine, filing, versions, started, f"{type(exc).__name__}: {exc}")
+            _record_failure(engine, filing, versions, started, exc)
             summary.failed += 1
         else:
             summary.extracted += 1
@@ -127,7 +162,11 @@ def extract_facts(
 
 
 def _record_failure(
-    engine: Engine, filing: _Pending, versions: ExtractionVersions, started: datetime, error: str
+    engine: Engine,
+    filing: _Pending,
+    versions: ExtractionVersions,
+    started: datetime,
+    exc: ExtractionError | DocumentStoreError,
 ) -> None:
     if not filing.files:  # nothing to attach the failure to; the run log has it
         return
@@ -139,4 +178,11 @@ def _record_failure(
         filing.filing_id, filing.company_id, filing.accepted_at, filename, document_id
     )
     with knowledge_transaction(engine, run_id=versions.run_id, stage=STAGE) as change_set:
-        store_failure(change_set, source, versions, started, error)
+        store_failure(
+            change_set,
+            source,
+            versions,
+            started,
+            f"{type(exc).__name__}: {exc}",
+            exc.taxonomy if isinstance(exc, ExtractionError) else None,
+        )

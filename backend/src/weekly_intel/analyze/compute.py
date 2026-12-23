@@ -30,7 +30,7 @@ from weekly_intel.extract.periods import FiscalCalendar, discrete_quarter_inputs
 from weekly_intel.universe import Archetype
 
 FORMULA_VERSION = "formulas/1"
-COVERAGE_RULES_VERSION = "coverage-rules/1"
+COVERAGE_RULES_VERSION = "coverage-rules/2"
 _ALL_SEQ = 2**62
 
 Dates = tuple[date | None, date]
@@ -76,6 +76,9 @@ class CompanyMap:
     archetype: Mapping[str, tuple[int, ...]]  # what an override replaced
     names: Mapping[int, str]
     owners: Mapping[int, int]
+    additive: frozenset[int]
+    """Concepts whose periods add up. A per-share amount or an average share count does not:
+    subtracting nine months from a year would give a number nobody reported."""
 
 
 def store_concept_map(change_set: ChangeSet, config: MetricsConfig, run_id: int) -> None:
@@ -150,7 +153,7 @@ def company_map(connection: Connection, run_id: int, company: CompanyRow) -> Com
     rows = connection.execute(
         text(
             "SELECT k.key, m.scope_company_id, m.concept_id, m.concept_owner_key, "
-            "x.taxonomy || ':' || x.local_name AS name FROM concept_map m "
+            "x.taxonomy || ':' || x.local_name AS name, k.unit_kind FROM concept_map m "
             "JOIN run r ON r.config_snapshot_id = m.snapshot_id AND r.id = :r "
             "JOIN canonical_concept k ON k.id = m.canonical_concept_id "
             "JOIN xbrl_concept x ON x.id = m.concept_id "
@@ -161,7 +164,7 @@ def company_map(connection: Connection, run_id: int, company: CompanyRow) -> Com
     ).all()
     override: dict[str, tuple[int, ...]] = {}
     archetype: dict[str, tuple[int, ...]] = {}
-    for key, scope_company, concept_id, _, _ in rows:
+    for key, scope_company, concept_id, *_ in rows:
         target = archetype if scope_company is None else override
         target[key] = (*target.get(key, ()), int(concept_id))
     canonical = connection.execute(text("SELECT key, id FROM canonical_concept")).all()
@@ -171,6 +174,7 @@ def company_map(connection: Connection, run_id: int, company: CompanyRow) -> Com
         archetype={key: archetype[key] for key in override if key in archetype},
         names={int(row[2]): row[4] for row in rows},
         owners={int(row[2]): int(row[3]) for row in rows},
+        additive=frozenset(int(row[2]) for row in rows if row[5] == "monetary"),
     )
 
 
@@ -221,7 +225,8 @@ def derive_quarters(engine: Engine, *, run_id: int) -> int:
 def _derive_company(
     change_set: ChangeSet, company_id: int, data: _CompanyData, mapping: CompanyMap, run_id: int
 ) -> int:
-    concepts = {c for ids in (*mapping.concepts.values(), *mapping.archetype.values()) for c in ids}
+    mapped = {c for ids in (*mapping.concepts.values(), *mapping.archetype.values()) for c in ids}
+    concepts = mapped & mapping.additive
     written = 0
     for year in data.calendar.years:
         for quarter in (2, 3, 4):
@@ -559,6 +564,10 @@ def _resolve_cell(
     if dates[0] is not None and any(
         (concept, (fy_start, dates[1])) in data.claims for concept in concepts
     ):
+        if not set(concepts) <= mapping.additive:
+            return _Cell(
+                "not_reported", reason="only the year-to-date value, which is not additive"
+            )
         return _Cell("pending", reason="only the year-to-date value is known")
     names = ", ".join(mapping.names[c] for c in concepts)
     return _Cell("not_reported", reason=f"no fact for {names}")
