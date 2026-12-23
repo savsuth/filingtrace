@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Callable
 from datetime import date
 from typing import Any
@@ -14,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from tests.integration.helpers import scalar
 from weekly_intel.llm.gateway import ModelGateway, ModelOutputError, ModelReply, ModelRequest
 from weekly_intel.pipeline import Pipeline, last_full_week
+from weekly_intel.publish.basis import describe, warnings
 
 pytestmark = pytest.mark.db
 
@@ -76,6 +78,62 @@ def test_an_unreadable_filing_is_reported_as_missing(computed: Pipeline) -> None
     monday = date.fromordinal(accepted.toordinal() - accepted.weekday())
 
     assert "missing, not zero" in computed.briefing(monday).markdown
+
+
+def test_the_briefing_says_what_it_rests_on(computed: Pipeline) -> None:
+    before = computed.briefing(WEEK)
+    computed.validate(computed.config_dir.parent / "filings")
+    after = computed.briefing(WEEK)
+
+    assert "ZELMS: no figure was checked against a printed statement." in before.markdown
+    assert after.revision == before.revision + 1  # a new conclusion is new content
+    top, _, rest = after.markdown.partition("## 1.")
+    assert "Incomplete evidence" in top
+    assert "1 stored report(s) could not be used (ZELMS)" in top
+    basis = rest.partition("## What this briefing rests on")[2]
+    assert "Elm Systems (synthetic): the 10-Q for the period ended 2026-07-31 is not read" in basis
+    assert "Birch Silicon (synthetic): the 10-Q for the period ended 2026-05-02 was read" in basis
+    assert "ZALDR: 16 figure(s) agreeing with invented statements." in basis
+    assert "validated against" not in basis
+
+
+def test_quarters_companies_and_contradictions_are_disclosed() -> None:
+    basis: dict[str, Any] = {
+        "without_filings": ["AAA"],
+        "unread": [],
+        "partial": [],
+        "missing_quarters": [{"ticker": "BBB", "quarters": ["Q2 FY2026"]}],
+        "validation": [
+            {"ticker": "BBB", "figures": {"validated": ["revenue"], "contradicted": ["net income"]}}
+        ],
+    }
+    assert [w.split(".")[0] for w in warnings(basis)] == [
+        "Reports are missing between others already stored (BBB)",
+        "Printed statements contradict these figures: BBB net income",
+    ]
+    assert describe(basis) == [
+        "BBB: no report is stored for Q2 FY2026.",
+        "BBB: 1 figure(s) contradicted by the printed statement (net income); "
+        "1 figure(s) validated against printed statements.",
+        "Nothing is stored for AAA.",
+    ]
+
+
+def test_a_quarter_nobody_filed_is_named(fresh: Pipeline) -> None:
+    root = fresh.config_dir.parent / "filings"
+    for company in root.iterdir():
+        for package in company.iterdir():
+            keep = company.name == "9999999901" and not package.name.endswith("-000006")
+            if not keep:
+                shutil.rmtree(package)
+    fresh.ingest(root, today=date(2026, 12, 21))
+    fresh.extract()
+    fresh.compute()
+
+    markdown = fresh.briefing(WEEK).markdown
+    assert "Reports are missing between others already stored (ZALDR)" in markdown
+    assert "ZALDR: no report is stored for Q2 FY2025." in markdown
+    assert "Nothing is stored for ZBRCH, ZCEDR, ZDOGW, ZELMS, ZFIRB." in markdown
 
 
 def test_a_week_starts_on_a_monday(computed: Pipeline) -> None:
@@ -159,7 +217,7 @@ def test_supported_claims_are_stored_and_the_rest_dropped(computed: Pipeline) ->
             ),
             {"b": briefing.id},
         ).one()
-    assert tuple(call) == ("claude-opus-5-6", "test-double", "synthesis/1", True, 100, 1)
+    assert tuple(call) == ("claude-opus-5-6", "test-double", "synthesis/2", True, 100, 1)
 
     again = computed.briefing(WEEK, gateway=gateway)
     assert again.id == briefing.id

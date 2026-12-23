@@ -9,6 +9,7 @@ import argparse
 import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -183,7 +184,9 @@ def cmd_synthetic_write(args: argparse.Namespace) -> int:
     out = Path(args.out)
     count = write_dataset(out, settings.config_dir / "metrics.yaml")
     print(f"ok: {count} SYNTHETIC filings written to {out}")
-    print(f"next: WI_CONFIG_DIR={out / 'config'} wi synthetic load --data {out}")
+    print(f"next: export WI_CONFIG_DIR={out / 'config'} WI_TAXONOMIES_DIR={out / 'taxonomies'}")
+    print(f"      wi synthetic load --data {out}")
+    print(f"      wi validate --evidence {out / 'filings'}")
     return 0
 
 
@@ -191,7 +194,9 @@ def cmd_synthetic_load(args: argparse.Namespace) -> int:
     """Replay the dataset week by week, so each briefing knows only what had been filed."""
     filings = Path(args.data) / "filings"
     accepted = [d.package.accepted_at.date() for d in read_packages(filings)]
-    with _pipeline() as (pipeline, _):
+    with _pipeline() as (configured, _):
+        # The dataset brings the taxonomies its filings were written against.
+        pipeline = replace(configured, taxonomies=Path(args.data) / "taxonomies")
         if not all(c.cik.startswith(SYNTHETIC_CIK_PREFIX) for c in pipeline.universe.companies):
             raise MixedDataError("set WI_CONFIG_DIR to the synthetic dataset's config directory")
         for monday in sorted({day - timedelta(days=day.weekday()) for day in accepted}):

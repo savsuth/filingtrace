@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from weekly_intel.analyze.config import MetricsConfig
+from weekly_intel.publish.basis import evidence_basis
 from weekly_intel.publish.format import format_change, format_value
 
 WEEK = timedelta(days=7)
@@ -42,8 +43,9 @@ def build_fact_sheet(
     filings = _rows(
         connection,
         "SELECT f.id, c.id AS company_id, c.ticker, c.name, f.form, f.accession_no, "
-        "f.period_of_report, f.accepted_at, (SELECT e.status FROM fact_extraction e "
-        "  WHERE e.filing_id = f.id ORDER BY e.id DESC LIMIT 1) AS extraction "
+        "f.period_of_report, f.accepted_at, CASE WHEN f.collection_status = 'failed' "
+        "THEN 'failed' ELSE (SELECT e.status FROM fact_extraction e "
+        "  WHERE e.filing_id = f.id ORDER BY e.id DESC LIMIT 1) END AS extraction "
         "FROM filing f JOIN company c ON c.id = f.company_id "
         "WHERE c.enabled AND f.accepted_at >= :start AND f.accepted_at < :end "
         "ORDER BY f.accepted_at, f.accession_no",
@@ -119,6 +121,7 @@ def build_fact_sheet(
         "review": _review(connection, reported),
         "upcoming": _upcoming(connection, week_start + WEEK),
         "hypotheses": _hypotheses(connection),
+        "basis": evidence_basis(connection, end),
     }
 
 

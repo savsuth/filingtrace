@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from sqlalchemy import text
 
 from tests.conftest import REPO_DIR
@@ -43,6 +45,8 @@ from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF
 from weekly_intel.spike_a.runner import RunView, describe_primary, start_run
 from weekly_intel.spike_a.scope import (
     SPIKE_A,
+    Scope,
+    SpikeCompany,
     archive_directory,
     archive_url,
     companyfacts_url,
@@ -60,42 +64,57 @@ SCOPE = small(quarters=5)
 
 @dataclass(frozen=True)
 class Posing(SyntheticCompany):
-    """Dogwood's invented accounts, whose year ends in June, under Microsoft's CIK."""
+    """Invented accounts under the CIK of a real company with the same kind of fiscal year."""
+
+    stands_for: SpikeCompany = MSFT
 
     @property
     def cik(self) -> str:
-        return MSFT.cik
+        return self.stands_for.cik
 
 
-DOGWOOD = Posing(**vars(COMPANIES[3]))
+def posing(ticker: str, synthetic: int, **changes: Any) -> Posing:
+    given: dict[str, Any] = {
+        **vars(COMPANIES[synthetic]),
+        "stands_for": SPIKE_A.company(ticker),
+        **changes,
+    }
+    return Posing(**given)
+
+
+DOGWOOD = posing("MSFT", 3)
+CAST = (
+    posing("NVDA", 1, first_start=date(2024, 1, 28)),  # so that its years end late in January
+    DOGWOOD,
+    posing("AMZN", 2),
+    posing("ORCL", 4, first_start=date(2024, 6, 1), revenue=COMPANIES[4].revenue[:9]),
+    posing("CAT", 0),
+    posing("JPM", 5),
+)
 WRITTEN: Callable[..., Any] = dataset._write_filing  # pyright: ignore[reportPrivateUsage]
 
 
-@pytest.fixture(scope="module")
-def corpus(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
-    """The mock SEC's answers: Dogwood's filings with listings and a filing index."""
-    root = tmp_path_factory.mktemp("dogwood")
+def published(company: Posing, root: Path) -> dict[str, bytes]:
+    """The mock SEC's answers for one company: its filings, their listings, the filing index."""
+    cik = company.cik
     rows: list[Mapping[str, Any]] = []
-    documents: dict[str, bytes] = {companyfacts_url(MSFT.cik): CORPUS[companyfacts_url(MSFT.cik)]}
-    for index in range(4, len(DOGWOOD.revenue)):
-        WRITTEN(DOGWOOD, index, root)
-    for manifest in sorted(root.glob("*/*/filing.json")):
+    documents: dict[str, bytes] = {companyfacts_url(cik): CORPUS[companyfacts_url(cik)]}
+    for index in range(4, len(company.revenue)):
+        WRITTEN(company, index, root)
+    for manifest in sorted((root / cik).glob("*/filing.json")):
         package = json.loads(manifest.read_text())
         accession = package["accession_no"]
         names = [f["filename"] for f in package["files"]]
         for name in names:
-            documents[archive_url(MSFT.cik, accession, name)] = (
-                manifest.parent / name
-            ).read_bytes()
-        summary = archive_url(MSFT.cik, accession, "FilingSummary.xml")
-        documents[summary] = b"<FilingSummary/>"
+            documents[archive_url(cik, accession, name)] = (manifest.parent / name).read_bytes()
+        documents[archive_url(cik, accession, "FilingSummary.xml")] = b"<FilingSummary/>"
         listing = {
             "directory": {
-                "name": archive_directory(MSFT.cik, accession),
+                "name": archive_directory(cik, accession),
                 "item": [{"name": n} for n in (*names, "FilingSummary.xml")],
             }
         }
-        documents[archive_url(MSFT.cik, accession, "index.json")] = json.dumps(listing).encode()
+        documents[archive_url(cik, accession, "index.json")] = json.dumps(listing).encode()
         rows.append(package)
     rows.reverse()
     columns = {
@@ -106,10 +125,15 @@ def corpus(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
         "form": [r["form"] for r in rows],
         "primaryDocument": [r["primary_document"] for r in rows],
     }
-    documents[submissions_url(MSFT.cik)] = json.dumps(
-        {"cik": MSFT.cik, "filings": {"recent": columns, "files": []}}
+    documents[submissions_url(cik)] = json.dumps(
+        {"cik": cik, "filings": {"recent": columns, "files": []}}
     ).encode()
     return documents
+
+
+@pytest.fixture(scope="module")
+def corpus(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
+    return published(DOGWOOD, tmp_path_factory.mktemp("dogwood"))
 
 
 @dataclass(frozen=True)
@@ -118,14 +142,16 @@ class Collector:
     ledger: Path
     files: Path
 
-    def collect(self, documents: Mapping[str, bytes], run_id: str = "one") -> RunView:
+    def collect(
+        self, documents: Mapping[str, bytes], run_id: str = "one", scope: Scope = SCOPE
+    ) -> RunView:
         real = OfflineReal(sec(documents=documents), self.ledger)
         campaign = f"bridge-test-{run_id}"  # a campaign has one primary run
-        plan = describe_primary(real, SecLedger(self.ledger), campaign, CORPUS_AS_OF, SCOPE)
+        plan = describe_primary(real, SecLedger(self.ledger), campaign, CORPUS_AS_OF, scope)
         return start_run(
             self.root,
             real,
-            scope=SCOPE,
+            scope=scope,
             as_of=CORPUS_AS_OF,
             identity=REAL_IDENTITY,
             run_id=run_id,
@@ -357,3 +383,87 @@ def test_the_inspection_says_whether_each_filing_could_be_read(
     assert "missing_linkbase" in answers[QUARTERS[0]]
     bare = assess(collection, collection.filings[-1], TaxonomyLibrary.open(real.taxonomies / "x"))
     assert "missing_schema" in bare
+
+
+# --- The six companies of the mission, with the product's own configuration --------------------
+
+
+def test_six_companies_from_one_collection_to_validated_figures(
+    collector: Collector, real: Pipeline, tmp_path: Path
+) -> None:
+    """The whole chain at once: collect, package, ingest, extract, compute, validate.
+
+    The numbers are invented and are called manual evidence here only because the database
+    cannot tell; that is the point of keeping them in this test.
+    """
+    pages = tmp_path / "pages"
+    documents: dict[str, bytes] = {}
+    for company in CAST:
+        documents |= published(company, pages)
+    view = collector.collect(documents, scope=replace(SCOPE, companies=SPIKE_A.companies))
+    assert view.state == "completed"
+    write_packages(read_collection(view.run_dir), tmp_path / "packages")
+    assert real.ingest(tmp_path / "packages", today=TODAY) == 30
+    read = real.extract()
+    real.compute()
+
+    # Only the latest 10-K and 10-Q of each company come with their linkbases.
+    assert (read.extracted, read.failed) == (12, 18)
+
+    report, rules = real.validate(pages)
+    assert [c.ticker for c in report.companies] == [c.stands_for.ticker for c in CAST]
+    assert report.contradictions == []
+    for found in report.companies:
+        assert found.content["calendar"]["state"] == "agrees", found.ticker
+        assert found.content["taxonomy"] == {"resolved": 2, "unresolved": 3}, found.ticker
+        assert {c.status for c in found.conclusions} <= {"awaiting_evidence", "unsupported"}
+
+    # A person transcribes the two reports that could be read, and approves the mappings.
+    figures = {f.key for f in rules.figures if f.concept is not None}
+    config = tmp_path / "config"
+    shutil.copytree(real.config_dir, config)
+    (config / "validation").mkdir(exist_ok=True)
+    readable = {period for period, (_, status) in filing_periods(real).items() if status}
+    for company in CAST:
+        ticker = company.stands_for.ticker
+        filings = [
+            WRITTEN(company, index, tmp_path / "again", figures)
+            for index in range(4, len(company.revenue))
+            if (ticker, company.bounds(index)[1]) in readable
+        ]
+        assert len(filings) == 2, ticker
+        document = {
+            "ticker": ticker,
+            "origin": "manual",
+            "prepared_by": "offline test",
+            "filings": filings,
+        }
+        (config / "validation" / f"{ticker}.yaml").write_text(yaml.safe_dump(document))
+
+    def conclusions(pipeline: Pipeline) -> dict[str, set[str]]:
+        report, _ = pipeline.validate(pages)
+        assert report.contradictions == []
+        return {
+            c.ticker: {x.status for x in c.conclusions if x.figure in ("revenue", "net_income")}
+            for c in report.companies
+        }
+
+    everyone = [c.stands_for.ticker for c in CAST]
+    transcribed = replace(real, config_dir=config)
+    assert conclusions(transcribed) == {t: {"provisional"} for t in everyone}
+    rules_file = config / "validation.yaml"
+    rules_file.write_text(rules_file.read_text().replace("mapping: proposed", "mapping: approved"))
+    assert conclusions(transcribed) == {t: {"validated"} for t in everyone}
+
+
+def filing_periods(pipeline: Pipeline) -> dict[tuple[str, date], tuple[str, bool]]:
+    """Per company and report period: the form, and whether the filing was read."""
+    with pipeline.engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT c.ticker, f.period_of_report, f.form, EXISTS (SELECT 1 FROM "
+                "fact_extraction e WHERE e.filing_id = f.id AND e.status = 'succeeded') "
+                "FROM filing f JOIN company c ON c.id = f.company_id"
+            )
+        ).all()
+    return {(ticker, period): (form, read) for ticker, period, form, read in rows}

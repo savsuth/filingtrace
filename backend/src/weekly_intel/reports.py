@@ -14,7 +14,8 @@ SELECT c.ticker,
      SELECT 1 FROM fact_extraction e WHERE e.filing_id = f.id AND e.status = 'succeeded'
      AND e.ended_change_set_id IS NULL)) AS read,
   (SELECT count(*) FROM filing f WHERE f.company_id = c.id
-     AND EXISTS (SELECT 1 FROM fact_extraction e WHERE e.filing_id = f.id)
+     AND (f.collection_status = 'failed'
+       OR EXISTS (SELECT 1 FROM fact_extraction e WHERE e.filing_id = f.id))
      AND NOT EXISTS (SELECT 1 FROM fact_extraction e WHERE e.filing_id = f.id
        AND e.status = 'succeeded' AND e.ended_change_set_id IS NULL)) AS unreadable,
   (SELECT coalesce(jsonb_object_agg(state, n), '{}') FROM (

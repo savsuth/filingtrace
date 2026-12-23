@@ -40,6 +40,16 @@ export default async function Briefing({ params }: Props) {
           filings, or the build was not verified.
         </p>
       )}
+      {briefing.warnings.length > 0 && (
+        <div role="note" className="rounded border border-amber-500 bg-amber-100 p-3 text-sm text-amber-950">
+          <strong>Incomplete evidence.</strong>
+          <ul className="list-disc pl-5">
+            {briefing.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {briefing.sections.map((section) => (
         <section key={section.number} className="flex flex-col gap-3">
           <h2 className="border-b pb-1 text-lg font-semibold">
@@ -52,6 +62,20 @@ export default async function Briefing({ params }: Props) {
           )}
         </section>
       ))}
+      {briefing.basis.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="border-b pb-1 text-lg font-semibold">What this briefing rests on</h2>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+            {briefing.basis.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <p className="text-sm text-muted-foreground">
+            A fact is stated by a filing. A calculated value is computed by code from filed values.
+            An interpretation or hypothesis is a model&apos;s reading that no filing states.
+          </p>
+        </section>
+      )}
     </>
   );
 }

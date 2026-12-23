@@ -3,6 +3,13 @@
     "schemas": {
       "Briefing": {
         "properties": {
+          "basis": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Basis",
+            "type": "array"
+          },
           "claims": {
             "title": "Claims",
             "type": "integer"
@@ -57,6 +64,13 @@
             "title": "Sections",
             "type": "array"
           },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
           "week_start": {
             "format": "date",
             "title": "Week Start",
@@ -74,6 +88,8 @@
           "knowledge_seq",
           "dropped_claims",
           "model_call",
+          "warnings",
+          "basis",
           "sections"
         ],
         "title": "Briefing",

@@ -16,11 +16,13 @@ from sqlalchemy.sql import bindparam
 from weekly_intel.analyze.config import MetricsConfig
 from weekly_intel.db.knowledge import knowledge_point
 from weekly_intel.llm.gateway import ModelGateway
+from weekly_intel.publish.basis import describe, warnings
 from weekly_intel.publish.claims import EMPTY, SECTIONS, Statement, write_statements
 from weekly_intel.publish.factsheet import build_fact_sheet
 from weekly_intel.reason.synthesis import synthesize
 
-BRIEFING_VERSION = "briefing/1"
+BRIEFING_VERSION = "briefing/2"
+BASIS_TITLE = "What this briefing rests on"
 _EVIDENCE = {"M": "metric_value_id", "F": "filing_id", "H": "hypothesis_event_id"}
 
 
@@ -171,6 +173,8 @@ def render_markdown(
             "filings, or the build was not verified.",
             "",
         ]
+    for warning in warnings(sheet["basis"]):
+        lines += [f"> **Incomplete evidence.** {warning}", ""]
     for section, title in SECTIONS.items():
         lines += [f"## {section}. {title}", ""]
         found = [s for s in statements if s.section == section]
@@ -180,7 +184,13 @@ def render_markdown(
         if not found:
             lines.append(EMPTY[section])
         lines.append("")
+    lines += [f"## {BASIS_TITLE}", ""]
+    lines += [f"- {line}" for line in describe(sheet["basis"])]
     lines += [
+        "",
+        "Labels: a fact is stated by a filing, a calculated value is computed by code from filed "
+        "values, and an interpretation or hypothesis is a model's reading that no filing states.",
+        "",
         "---",
         "",
         f"Revision {revision}, knowledge point {known_seq}. "

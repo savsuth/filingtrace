@@ -123,12 +123,12 @@ def write_statements(sheet: Mapping[str, Any]) -> list[Statement]:
         out += [_signal_statement(3, s) for s in signals if s["ticker"] == ticker]
     out += [_peer_statement(table) for table in sheet["peers"]]
     for filing in filings:
-        if filing["extraction"] == "failed":
+        if filing["extraction"] != "succeeded":
             out.append(
                 Statement(
                     6,
                     "fact",
-                    f"The {filing['form']} of {filing['name']} could not be read. Its quarter is "
+                    f"The {filing['form']} of {filing['name']} was not read. Its quarter is "
                     "missing, not zero.",
                     (filing["evidence"],),
                     filing["ticker"],

@@ -38,6 +38,15 @@ test("simulated interpretations are labelled as such", async ({ page }) => {
   await expect(page.getByText("written by a model")).toHaveCount(1);
 });
 
+test("a briefing says what it rests on and what could change it", async ({ page }) => {
+  await page.goto("/briefings/2026-12-14");
+  await expect(page.getByRole("note").filter({ hasText: "Incomplete evidence." })).toContainText(
+    "1 stored report(s) could not be used (ZELMS)",
+  );
+  await expect(page.getByRole("heading", { name: "What this briefing rests on" })).toBeVisible();
+  await expect(page.getByText("agreeing with invented statements").first()).toBeVisible();
+});
+
 test("the briefing downloads as the stored Markdown", async ({ request }) => {
   const response = await request.get("/briefings/2026-12-14/download");
 

@@ -21,7 +21,7 @@ from weekly_intel.llm.gateway import ModelGateway, ModelOutputError, ModelReques
 from weekly_intel.publish.claims import Confidence, Label, Statement
 
 SYNTHESIS_MODEL = "claude-opus-5-6"
-PROMPT_VERSION = "synthesis/1"
+PROMPT_VERSION = "synthesis/2"
 MODEL_SECTIONS = (1, 4, 6, 8)
 
 SYSTEM = """\
@@ -50,6 +50,9 @@ that later filings could show to be wrong.
 - Say what may or could be so. State no cause as known and no future as certain.
 - If the sheet does not support a claim for a section, write none. Few good claims are better \
 than many.
+- "basis" lists reports that could not be read, missing quarters and figures that were not \
+validated. Where they bear on a claim, say that the evidence is incomplete and use low \
+confidence. Draw nothing from a figure listed as contradicted.
 - Give no investment advice, and no opinion on a share price.
 """
 

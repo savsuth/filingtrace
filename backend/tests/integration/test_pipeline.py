@@ -18,10 +18,12 @@ from sqlalchemy import text
 from tests.conftest import REPO_DIR
 from tests.integration.conftest import TODAY
 from tests.integration.helpers import scalar
+from weekly_intel.api import queries
 from weekly_intel.db.facts import claims_as_of
 from weekly_intel.db.knowledge import knowledge_point
 from weekly_intel.ingest.filings import FilingPackageError
 from weekly_intel.pipeline import MixedDataError, Pipeline
+from weekly_intel.reports import coverage_report
 from weekly_intel.synthetic.dataset import COMPANIES
 
 pytestmark = pytest.mark.db
@@ -285,6 +287,11 @@ def test_a_filing_that_was_never_collected_marks_its_quarter(fresh: Pipeline) ->
         return states(fresh, "ZALDR", "total_assets")
 
     assert run()[(2025, 2)] == "failed"
+    with fresh.engine.connect() as connection:
+        row = next(r for r in queries.coverage(connection) if r.ticker == "ZALDR")
+    assert row.unreadable_filings == 1
+    [line] = [x for x in coverage_report(fresh.engine, fresh.universe).splitlines() if "ZALDR" in x]
+    assert line.split()[1:4] == ["3", "2", "1"]
     manifest.write_text(json.dumps({**content, "files": files}))
     assert run()[(2025, 2)] == "present"
 

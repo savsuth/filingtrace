@@ -265,6 +265,8 @@ export interface components {
     schemas: {
         /** Briefing */
         Briefing: {
+            /** Basis */
+            basis: string[];
             /** Claims */
             claims: number;
             /** Dropped Claims */
@@ -290,6 +292,8 @@ export interface components {
             revision: number;
             /** Sections */
             sections: components["schemas"]["Section"][];
+            /** Warnings */
+            warnings: string[];
             /**
              * Week Start
              * Format: date

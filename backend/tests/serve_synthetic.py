@@ -57,6 +57,7 @@ def main() -> None:
         pipeline.extract()
         pipeline.compute()
         pipeline.review_hypotheses()
+        pipeline.validate(Path(root) / "synthetic" / "filings")
         gateway = ModelGateway(pipeline.engine, double, simulated=True)
         pipeline.briefing(date(2026, 11, 2), gateway=gateway)
         pipeline.briefing(date(2026, 12, 14))

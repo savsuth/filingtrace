@@ -171,6 +171,9 @@ class Briefing(BriefingSummary):
     knowledge_seq: int
     dropped_claims: int
     model_call: ModelCall | None
+    warnings: list[str]
+    """What could change the conclusions. Empty for briefings written before briefing/2."""
+    basis: list[str]
     sections: list[Section]
 
 

@@ -10,6 +10,7 @@ from sqlalchemy import Connection, text
 
 from weekly_intel.analyze.config import Metric, MetricsConfig, parse_metrics
 from weekly_intel.api import schemas
+from weekly_intel.publish.basis import describe, warnings
 from weekly_intel.publish.claims import EMPTY, SECTIONS
 from weekly_intel.publish.factsheet import median
 from weekly_intel.publish.format import format_value
@@ -244,8 +245,9 @@ def coverage(connection: Connection) -> list[schemas.CoverageRow]:
         "SELECT c.ticker, c.name, "
         "(SELECT count(*) FROM filing f WHERE f.company_id = c.id) AS filings, "
         "(SELECT count(*) FROM filing f WHERE f.company_id = c.id AND "
-        "  (SELECT e.status FROM fact_extraction e WHERE e.filing_id = f.id "
-        "   ORDER BY e.id DESC LIMIT 1) = 'failed') AS unreadable_filings, "
+        "  (f.collection_status = 'failed' OR (SELECT e.status FROM fact_extraction e "
+        "   WHERE e.filing_id = f.id "
+        "   ORDER BY e.id DESC LIMIT 1) = 'failed')) AS unreadable_filings, "
         "(SELECT coalesce(jsonb_object_agg(state, n), '{}') FROM (SELECT state, count(*) AS n "
         "  FROM coverage_current v WHERE v.company_id = c.id GROUP BY state) s) AS cells "
         "FROM company c WHERE c.enabled ORDER BY c.ticker",
@@ -256,6 +258,7 @@ def coverage(connection: Connection) -> list[schemas.CoverageRow]:
 _BRIEFINGS = """
 SELECT DISTINCT ON (b.week_start) b.id, b.week_start, b.revision, b.mode, b.is_synthetic,
   b.is_provisional, b.published_at, b.knowledge_seq, b.dropped_claims, b.llm_call_id, b.markdown,
+  b.fact_sheet->'basis' AS basis,
   (SELECT count(*) FROM claim c WHERE c.briefing_id = b.id) AS claims
 FROM briefing b
 """
@@ -304,6 +307,8 @@ def briefing(connection: Connection, week: object) -> schemas.Briefing | None:
     return schemas.Briefing.model_validate(
         {
             **row,
+            "warnings": warnings(row["basis"]) if row["basis"] else [],
+            "basis": describe(row["basis"]) if row["basis"] else [],
             "model_call": calls[0] if calls else None,
             "sections": [
                 {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,7 @@ def test_a_weekly_cycle_from_the_command_line(
         main(["weekly"])
 
     monkeypatch.setenv("WI_CONFIG_DIR", str(data / "config"))
+    monkeypatch.setenv("WI_TAXONOMIES_DIR", str(data / "taxonomies"))
     assert main(["ingest", "--from", str(data / "filings"), "--until", "2026-03-01"]) == 0
     weekly = ["weekly", "--week", "2026-02-23", "--out", str(tmp_path / "briefing.md")]
     assert main(weekly) == 0
@@ -45,11 +47,28 @@ def test_a_weekly_cycle_from_the_command_line(
     assert "revision 1: unchanged" in capsys.readouterr().out
     assert "SYNTHETIC DATA" in (tmp_path / "briefing.md").read_text("utf-8")
     assert scalar(engine, "SELECT count(*) FROM briefing") == 1
+    assert scalar(engine, "SELECT count(*) FROM fact_extraction WHERE status = 'failed'") == 0
     assert scalar(engine, "SELECT count(*) FROM run WHERE status <> 'succeeded'") == 0
 
     monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
     with pytest.raises(MixedDataError):  # the real universe over synthetic rows
         main(["weekly"])
+
+
+def test_the_dataset_is_replayed_with_its_own_taxonomies(
+    migrated_database: str, engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "synthetic"
+    monkeypatch.setenv("WI_DATABASE_URL", migrated_database)
+    monkeypatch.setenv("WI_DOCUMENTS_DIR", str(tmp_path / "documents"))
+    monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
+    assert main(["synthetic", "write", "--out", str(data)]) == 0
+    for package in sorted((data / "filings").glob("*/*"))[2:]:
+        shutil.rmtree(package)  # two filings are enough here
+
+    monkeypatch.setenv("WI_CONFIG_DIR", str(data / "config"))
+    assert main(["synthetic", "load", "--data", str(data)]) == 0
+    assert scalar(engine, "SELECT count(*) FROM fact_extraction WHERE status = 'succeeded'") == 2
 
 
 def test_a_week_must_be_a_monday(capsys: pytest.CaptureFixture[str]) -> None:
