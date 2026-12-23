@@ -437,6 +437,7 @@ evidence about SEC filings.**
 | Module | Does |
 |---|---|
 | `scope.py` | The approved companies, forms and limits. A scope may be narrower, never wider |
+| `pilot.py` | The scopes a run can be asked for by name: the six companies, and the smaller NVIDIA pilot |
 | `plan.py`, `walk.py` | The requests, derived only from downloaded documents. A dry run uses the same walk |
 | `budget.py`, `dependencies.py` | What a plan costs; what each filing needs and what is held |
 | `fetch.py` | One request to one verified document, under every stop condition |

@@ -187,7 +187,10 @@ time zone. Nothing has been installed anywhere.
 - **A new basis can go unseen once.** An annual report that leaves out a sold business shows it by
   restating the year before. If that year was never collected, nothing in the data tells, and the
   fourth quarter worked out from it mixes two bases. It is marked as calculated; compare it with
-  the company's own statement.
+  the company's own statement. The same can happen in the first year of a collection that opens with an
+  annual report: its nine months are then known only from a report made a year later, which may have
+  restated them. In the 16-quarter plan of 2026-12-23 that would be so for NVIDIA, Amazon, Caterpillar
+  and JPMorgan Chase, if they filed as expected. The NVIDIA pilot collects the 10-Q before the 10-K for this reason.
 - Quarterly growth is as reported: it is not adjusted for quarters of 90 to 92 days, currencies or
   acquisitions.
 - A bank's efficiency ratio is right only if its revenue tag means revenue net of interest expense.

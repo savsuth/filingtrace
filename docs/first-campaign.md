@@ -22,13 +22,66 @@ exists is in [real-execution.md](spikes/real-execution.md).
 | Whether to authorize the plan | Step 5 | Only after reading it. Valid for one run and at most seven days |
 | Which mappings to approve | After step 10 | None before two people have checked real pages |
 
+## Start smaller: the NVIDIA pilot
+
+One company, five reports, 30 requests. It takes the same steps as the six companies and uses the
+same contact, database, directories and ledger. The six-company campaign keeps its own plan and
+its own authorization, and can follow later in the same database.
+
+| | NVIDIA pilot | Six companies |
+|---|---|---|
+| Reports | The latest five quarters: the 10-K, the 10-Q before it and the 10-Qs after it | 16 quarters each, about 96 |
+| Requests | 30 expected, 39 if no schema says what its linkbases hold, 40 at most | 444 expected, 600 at most |
+| One file | At most 50 MB | At most 200 MB |
+| Downloads | At most 2 GB (40 files of 50 MB). Estimated: under 0.2 GB | At most 120 GB. Estimated: a few GB at most |
+| Free disk that must remain | 20 GiB | 20 GiB |
+
+The estimates of size are guesses until a real filing has been read. The program keeps three
+copies of a document (run, packages, store), so plan for three times the downloads, and about 1 GB
+for the taxonomies and the database.
+
+**Differences from the steps below:**
+
+- Steps 4 and 6: add `--scope nvda-pilot` to `plan`, `describe-plan` and `run`. `resume` needs nothing.
+- Step 4: name the campaign `nvda-pilot-1`.
+- Step 5: `max_requests` is at most 40. Give the file its own name, such as `authorization-nvda.json`, and
+  use that name in steps 5 and 6. An authorization for the six companies does not fit.
+- Step 10: one company is there already. Choose its 10-K and one 10-Q.
+
+```bash
+wi spike-a plan --scope nvda-pilot
+```
+
+```bash
+wi spike-a describe-plan --scope nvda-pilot --campaign nvda-pilot-1 --as-of DATE
+```
+
+```bash
+wi spike-a run --real --scope nvda-pilot --authorization "$WI_DATA/authorization-nvda.json" --campaign nvda-pilot-1 --as-of DATE
+```
+
+**One window cannot test everything.** Reports made after a split already count the new shares, and
+a quarter of 14 weeks comes about every six years. An earlier `DATE` moves the same five-quarter
+window to where these happened. Each date is a campaign of its own, with a new name, a new
+authorization and the same limits:
+
+| To test | `DATE` | Reports it should find |
+|---|---|---|
+| Margins, inventory, cash flow, capital expenditure, segments, comparatives | The day of the run | 10-Q October 2025, 10-K January 2026, 10-Qs April, July and October 2026 |
+| The ten-for-one split of June 2024 | `2024-09-15` | 10-Qs July and October 2023, 10-K January 2024, 10-Qs April and July 2024 |
+| A 53-week year with a 14-week quarter (fiscal 2021) | `2021-03-20` | 10-K January 2020, 10-Qs April, July and October 2020, 10-K January 2021 |
+
+The reports are expectations; SEC's list decides. An old date can need one or two more requests, for
+older pages of that list. Whether NVIDIA restated anything in these windows is not known beforehand.
+
 ## 1. Contact and machine
 
 Runs on this Mac itself, not in a container: containers are not supported for real requests.
 
 1. In `.env`, replace the placeholder in `WI_SEC_USER_AGENT` by `<name> <contact email>`. A placeholder, an example
    domain or a missing address is refused.
-2. Have at least 25 GiB of free disk. Below 20 GiB the run does not start, or stops.
+2. Have more than 20 GiB of free disk: below that the run does not start, or stops. The 20 GiB are a
+   reserve for the Mac and Docker, not what the campaign uses. For six companies have 25 GiB.
 3. Turn on Docker. Keep the Mac awake and plugged in during step 6.
 4. Commit or set aside code changes, and **change no code from step 4 until the run is
    complete**: the plan's hash covers the planning code.

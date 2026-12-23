@@ -84,7 +84,7 @@ BANK = replace(COMPANIES[5])
 HOLE = 8
 
 
-def _filing_facts(original: Callable[..., list[Any]]) -> Callable[..., list[Any]]:
+def filing_facts(original: Callable[..., list[Any]]) -> Callable[..., list[Any]]:
     """The generator's facts, with the split applied as filings do: to every period shown."""
 
     def facts(company: SyntheticCompany, index: int) -> list[Any]:
@@ -108,7 +108,7 @@ def challenged(admin_url: str, tmp_path_factory: pytest.TempPathFactory) -> Iter
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(dataset, "COMPANIES", (*CHALLENGES, BANK))
         patch.setattr(dataset, "HYPOTHESES", [])
-        patch.setattr(dataset, "_filing_facts", _filing_facts(dataset._filing_facts))  # pyright: ignore[reportPrivateUsage]
+        patch.setattr(dataset, "_filing_facts", filing_facts(dataset._filing_facts))  # pyright: ignore[reportPrivateUsage]
         with synthetic_pipeline(admin_url, root) as pipeline:
             hole = next(c for c in CHALLENGES if c.ticker == "ZHOLE")
             for package in (root / "synthetic" / "filings" / hole.cik).glob("*/filing.json"):

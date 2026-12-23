@@ -23,7 +23,7 @@ from typing import NoReturn
 
 from pydantic import ValidationError
 
-from weekly_intel.collect.campaign import POLICY_LIMIT, SecLedger
+from weekly_intel.collect.campaign import SecLedger
 from weekly_intel.collect.refusal import SecRefusalError
 from weekly_intel.collect.sec import IdentityError
 from weekly_intel.collect.sec_state import check_new_state_dir
@@ -38,6 +38,7 @@ from weekly_intel.spike_a.mock_sec import (
     MockSec,
     synthetic_corpus,
 )
+from weekly_intel.spike_a.pilot import SCOPES, SIX_COMPANIES
 from weekly_intel.spike_a.real_sec import RealSec
 from weekly_intel.spike_a.report import BANNER, banner, latest_summary, result, summary, verdict
 from weekly_intel.spike_a.runner import (
@@ -102,12 +103,14 @@ def _evidence(view: RunView) -> None:
         print(f"evidence:   {completion}: {', '.join(found) or 'none'}")
 
 
-def _limits(scope: Scope = SPIKE_A) -> None:
+def _limits(scope: Scope) -> None:
     print(
-        f"request limit:    {scope.max_requests} in the run, {POLICY_LIMIT} in its campaign over "
-        "all runs (every redirect and retry counts)"
+        f"request limit:    {scope.max_requests} for the run and for all runs of its campaign "
+        "together (every redirect and retry counts)"
     )
     print(f"file limit:       {scope.max_file_bytes} bytes")
+    most = scope.max_requests * scope.max_file_bytes / 1e9
+    print(f"download limit:   {most:g} GB, if every request brought the largest file allowed")
     print(f"free disk needed: {scope.min_free_bytes} bytes, checked throughout")
     print("real execution:   only with --real and an authorization for the exact plan")
 
@@ -145,37 +148,43 @@ def _run_dir(args: argparse.Namespace) -> Path:
     return _root(args) / "runs" / check_run_id(args.run)
 
 
-def cmd_plan(_: argparse.Namespace) -> int:
-    print(f"companies: {', '.join(c.ticker for c in SPIKE_A.companies)}")
-    print(f"filings:   {', '.join(FORMS)} of the last {SPIKE_A.quarters} quarters per company")
+def cmd_plan(args: argparse.Namespace) -> int:
+    scope = SCOPES[args.scope]
+    print(f"companies: {', '.join(c.ticker for c in scope.companies)}")
+    print(f"filings:   {', '.join(FORMS)} of the last {scope.quarters} quarters per company")
     print("fixed requests:")
-    for company in SPIKE_A.companies:
+    for company in scope.companies:
         print(f"  R1 {submissions_url(company.cik)}")
         print(f"  R2 {companyfacts_url(company.cik)}")
-    t = O18_TARGET
-    print(f"stage 2:   {t.observation} waits for {t.ticker}'s {t.form} for fiscal {t.fiscal_year}")
-    print(f"           (year end expected {t.expected_year_end}; only the filing can confirm it)")
+    if scope == SPIKE_A:
+        t = O18_TARGET
+        year = f"fiscal {t.fiscal_year}"
+        print(f"stage 2:   {t.observation} waits for {t.ticker}'s {t.form} for {year}")
+        print(
+            f"           (year end expected {t.expected_year_end}; only the filing can confirm it)"
+        )
     print("derived from the documents (see dry-run): older submissions pages, then for each")
     print("filing its listing, instance, schemas and definition linkbase, any other linkbase its")
     print("schemas need for facts, and every linkbase of the latest reports")
-    filings = SPIKE_A.quarters * len(SPIKE_A.companies)
+    filings = scope.quarters * len(scope.companies)
     print(f"estimate for {filings} filings without amendments or older submissions pages:")
-    print("\n".join(expected(filings, pages=0).lines()))
-    worst = expected(filings, pages=0, unstated=True)
+    print("\n".join(expected(filings, pages=0, scope=scope).lines()))
+    worst = expected(filings, pages=0, unstated=True, scope=scope)
     print(f"if no schema said what its linkbases hold: {worst.planned} requests in stage 1. A run")
     print("reads every listing and schema first, about two requests a filing, and stops before the")
     print("large files only if what is certain by then no longer fits")
-    _limits()
+    _limits(scope)
     return 0
 
 
 def cmd_dry_run(args: argparse.Namespace) -> int:
     if not args.mock:
         return _refuse("only the mock's documents are available; use --mock")
-    plan = DryRun(SPIKE_A, CORPUS_AS_OF, synthetic_corpus())
+    scope = SCOPES[args.scope]
+    plan = DryRun(scope, CORPUS_AS_OF, synthetic_corpus())
     print(BANNER)
     kinds = Counter((r.ticker, r.kind) for r in plan.requests)
-    for company in SPIKE_A.companies:
+    for company in scope.companies:
         window = plan.windows[company.ticker]
         own = ", ".join(f"{k} {n}" for (t, k), n in kinds.items() if t == company.ticker)
         print(f"{company.ticker}: {len(window.filings)} filings ({own})")
@@ -187,8 +196,8 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
             print(f"  {request.id} {request.url}")
     print(f"planned requests: {len(plan.requests)}, gaps: {len(plan.gaps)}, sent: 0")
     print("exact for these documents, if nothing is repeated:")
-    print("\n".join(budget(plan.requests).lines()))
-    _limits()
+    print("\n".join(budget(plan.requests, scope).lines()))
+    _limits(scope)
     return 0
 
 
@@ -292,10 +301,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     mode = _mode(args)
     if mode is None:
         return _refuse(REAL_EXECUTION_DISABLED)
-    root = _root(args)
+    root, scope = _root(args), SCOPES[args.scope]
     if mode == "mock":
         sec = MockSec(synthetic_corpus())
-        return _execute(lambda: start_run(root, sec, run_id=args.run_id, campaign=args.campaign))
+        return _execute(
+            lambda: start_run(root, sec, scope=scope, run_id=args.run_id, campaign=args.campaign)
+        )
     real, identity = _real(args)
     if args.campaign is None or args.as_of is None:
         return _refuse("--real needs --campaign and --as-of")
@@ -303,6 +314,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         lambda: start_run(
             root,
             real,
+            scope=scope,
             as_of=args.as_of,
             identity=identity,
             run_id=args.run_id,
@@ -370,7 +382,9 @@ def cmd_describe_plan(args: argparse.Namespace) -> int:
     if args.parent is None:
         if args.campaign is None:
             return _refuse("a primary plan needs --campaign")
-        plan = describe_primary(real, ledger, check_campaign(args.campaign), args.as_of)
+        plan = describe_primary(
+            real, ledger, check_campaign(args.campaign), args.as_of, SCOPES[args.scope]
+        )
     else:
         plan = describe_supplement(_root(args, real=True), real, ledger, args.parent, args.as_of)
     print(json.dumps({"plan": plan, "plan_hash": plan_hash(plan)}, indent=2, sort_keys=True))
@@ -501,6 +515,14 @@ def add_spike_a_actions(spike: argparse.ArgumentParser, config_dir: Callable[[],
     def add_root(parser: argparse.ArgumentParser) -> None:
         parser.add_argument("--root", help="directory for runs and documents")
 
+    def add_scope(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            "--scope",
+            choices=sorted(SCOPES),
+            default=SIX_COMPANIES,
+            help="what a primary run collects (default: %(default)s)",
+        )
+
     def add_mode(parser: argparse.ArgumentParser) -> None:
         parser.add_argument("--mock", action="store_true", help="the synthetic SEC (default)")
         parser.add_argument(
@@ -510,11 +532,13 @@ def add_spike_a_actions(spike: argparse.ArgumentParser, config_dir: Callable[[],
             "--authorization", type=Path, help="the authorization file for this exact plan"
         )
 
-    add("plan", cmd_plan, "show the approved scope and limits")
+    add_scope(add("plan", cmd_plan, "show a scope and its limits"))
     dry = add("dry-run", cmd_dry_run, "list the requests a run would make, sending none")
     dry.add_argument("--mock", action="store_true", help="plan from the synthetic documents")
     dry.add_argument("--list", action="store_true", help="list every filing and request")
+    add_scope(dry)
     run = add("run", cmd_run, "stage 1: execute a primary run")
+    add_scope(run)
     add_mode(run)
     run.add_argument("--run-id", help="name of the run (default: the time)")
     run.add_argument("--campaign", help="the campaign the run opens (required with --real)")
@@ -539,6 +563,7 @@ def add_spike_a_actions(spike: argparse.ArgumentParser, config_dir: Callable[[],
     describe = add(
         "describe-plan", cmd_describe_plan, "show a real plan and its hash; sends nothing"
     )
+    add_scope(describe)
     describe.add_argument("--campaign", help="the campaign a primary run would open")
     describe.add_argument("--parent", help="stage 1's run id, for a supplemental plan")
     describe.add_argument("--as-of", type=date.fromisoformat, required=True, help="cutoff")

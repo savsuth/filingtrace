@@ -121,7 +121,7 @@ def execution_plan(
         "hosts": sorted(SEC_HOSTS),
         "methods": ["GET"],
         "limits": {
-            "campaign_requests": POLICY_LIMIT,
+            "campaign_requests": scope.max_requests,  # the ledger holds the campaign to it
             "run_requests": scope.max_requests,
             "file_bytes": scope.max_file_bytes,
             "free_bytes": scope.min_free_bytes,
@@ -328,7 +328,7 @@ def template(plan: dict[str, Any]) -> dict[str, Any]:
         "target": plan["target"],
         "hosts": plan["hosts"],
         "methods": plan["methods"],
-        "max_requests": "REPLACE: at most 600",
+        "max_requests": f"REPLACE: at most {plan['limits']['campaign_requests']}",
         "created_at": "REPLACE: an ISO 8601 time with a time zone",
         "expires_at": "REPLACE: at most seven days after created_at",
     }

@@ -156,15 +156,16 @@ class Collector:
         run_id: str = "one",
         scope: Scope = SCOPE,
         intercept: Handler | None = None,
+        as_of: date = CORPUS_AS_OF,
     ) -> RunView:
         real = OfflineReal(MockSec(documents, intercept), self.ledger)
         campaign = f"bridge-test-{run_id}"  # a campaign has one primary run
-        plan = describe_primary(real, SecLedger(self.ledger), campaign, CORPUS_AS_OF, scope)
+        plan = describe_primary(real, SecLedger(self.ledger), campaign, as_of, scope)
         return start_run(
             self.root,
             real,
             scope=scope,
-            as_of=CORPUS_AS_OF,
+            as_of=as_of,
             identity=REAL_IDENTITY,
             run_id=run_id,
             host=host(),

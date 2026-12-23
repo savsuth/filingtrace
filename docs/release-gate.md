@@ -41,12 +41,13 @@ Works on invented documents, which were written by the same hand as the program.
 | S6 | Every claim of the briefing and the web pages leads to its filing | `integration/test_briefing.py`, `integration/test_api_product.py::test_every_claim_leads_to_filings` |
 | S7 | The campaign fits the budget: 451 attempts for 97 invented filings | `unit/test_spike_a_budget.py::test_a_campaign_that_fits_is_not_closed_by_its_dearest_filings` |
 | S8 | Model answers are checked against the fact sheet. No model was called | `unit/test_reasoning.py`, `integration/test_briefing.py::test_supported_claims_are_stored_and_the_rest_dropped` |
+| S9 | The NVIDIA pilot: 30 requests, limits of 40 and 50 MB, and its figures over a split, a 14-week quarter and a restated comparative | `unit/test_spike_a_pilot.py`, `integration/test_nvda_pilot.py` |
 
 ## Awaiting real source data
 
 | Id | What | Settled by |
 |---|---|---|
-| D1 | Real filings of six companies, their exact number of requests, and how schemas name linkbases | The campaign: [first-campaign.md](first-campaign.md), step 6 |
+| D1 | Real filings, first of the NVIDIA pilot and then of six companies, their exact number of requests, and how schemas name linkbases | The campaign: [first-campaign.md](first-campaign.md), step 6 |
 | D2 | Open extraction decisions: namespaces (D7, D9), dimension defaults (C7, D35), item types (D2). Every result stays provisional until then | The campaign's observations, then a reviewed code change |
 | D3 | Whether each company uses the mapped tags, signs and calendar | The first `wi compute`, `wi coverage` and `wi validate` |
 | D4 | Standard taxonomies of each year. A person downloads them; the program never does | [first-campaign.md](first-campaign.md), step 7 |
