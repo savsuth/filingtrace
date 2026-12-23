@@ -1,7 +1,17 @@
 import type { Metadata } from "next";
 
 import { HypothesisCard } from "@/components/hypothesis";
-import { PageHeader, Tag, TextLink, formatDate, stateLabel } from "@/components/page";
+import {
+  CitedBy,
+  EvidenceLink,
+  Limitations,
+  PageHeader,
+  Tag,
+  TextLink,
+  ValidationTag,
+  formatDate,
+  stateLabel,
+} from "@/components/page";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { type Schemas, apiGetOr404 } from "@/lib/api/client";
 
@@ -14,7 +24,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 function FilingLine({ filing }: { filing: Schemas["Filing"] }) {
   return (
     <span>
-      {filing.form} {filing.accession_no}, accepted {formatDate(filing.accepted_at)}.{" "}
+      {filing.form} {filing.accession_no}, accepted {formatDate(filing.accepted_at)}{" "}
+      <EvidenceLink id={filing.evidence_id} />.{" "}
       {filing.url ? (
         <a href={filing.url} rel="noreferrer" className="underline underline-offset-4">
           Open at SEC
@@ -46,6 +57,12 @@ function Fact({ fact }: { fact: Schemas["SourceFact"] }) {
       <p>
         <FilingLine filing={fact.filing} />
       </p>
+      {fact.original && (
+        <p data-testid="restated">
+          <strong>Restated.</strong> First reported as {fact.original.shown} in{" "}
+          <FilingLine filing={fact.original.filing} />
+        </p>
+      )}
     </li>
   );
 }
@@ -55,18 +72,39 @@ function MetricView({ evidence }: { evidence: Schemas["MetricEvidence"] }) {
   return (
     <>
       <PageHeader title={`${metric.name}, ${evidence.ticker}, ${point.quarter}`}>
-        <TextLink href={`/companies/${evidence.ticker}`}>{evidence.ticker}</TextLink>
+        <TextLink href={`/companies/${evidence.ticker}#${metric.key}`}>
+          {evidence.ticker} over time
+        </TextLink>
+        {evidence.peer_groups.map((group) => (
+          <span key={group}>
+            {" "}
+            &middot;{" "}
+            <TextLink
+              href={`/peers?group=${group}&metric=${metric.key}&quarter=${point.calendar_quarter}`}
+            >
+              compare with {group.replaceAll("_", " ")}
+            </TextLink>
+          </span>
+        ))}
       </PageHeader>
       <p className="text-3xl font-semibold tabular-nums" data-testid="value">
         {point.shown ?? stateLabel(point.state)}
       </p>
       {point.reason && <p>{point.reason}</p>}
-      {!evidence.is_current && (
-        <p role="note" className="rounded border p-3 text-sm">
-          This value has been replaced since: an input was restated or its rule changed.
-        </p>
-      )}
+      <Limitations items={evidence.limitations} />
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-muted-foreground">Period</dt>
+        <dd>
+          Fiscal {point.quarter}, ended {formatDate(point.period_end)}
+        </dd>
+        {evidence.validation && (
+          <>
+            <dt className="text-muted-foreground">Checked by a person</dt>
+            <dd>
+              <ValidationTag validation={evidence.validation} /> {evidence.validation.reason}
+            </dd>
+          </>
+        )}
         <dt className="text-muted-foreground">Calculated as</dt>
         <dd className="font-mono">{metric.formula}</dd>
         {point.value !== null && (
@@ -90,7 +128,8 @@ function MetricView({ evidence }: { evidence: Schemas["MetricEvidence"] }) {
             </CardTitle>
             <CardDescription>
               <code>{input.alias}</code>{" "}
-              <Tag>{input.source === "reported" ? "reported" : "calculated from two reports"}</Tag>
+              <Tag>{input.source === "reported" ? "reported" : "calculated from two reports"}</Tag>{" "}
+              <ValidationTag validation={input.validation} />
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -102,6 +141,27 @@ function MetricView({ evidence }: { evidence: Schemas["MetricEvidence"] }) {
           </CardContent>
         </Card>
       ))}
+      <CitedBy citations={evidence.cited_by} />
+    </>
+  );
+}
+
+function FactView({ evidence }: { evidence: Schemas["FactEvidence"] }) {
+  const { fact, segment, ticker } = evidence;
+  return (
+    <>
+      <PageHeader title={`${fact.concept}, ${ticker}`}>
+        <TextLink href={`/companies/${ticker}`}>{ticker}</TextLink>
+        {segment && `. Segment: ${segment}`}
+      </PageHeader>
+      <p className="text-3xl font-semibold tabular-nums" data-testid="value">
+        {fact.shown}
+      </p>
+      <Limitations items={evidence.limitations} />
+      <ul>
+        <Fact fact={fact} />
+      </ul>
+      <CitedBy citations={evidence.cited_by} />
     </>
   );
 }
@@ -116,10 +176,11 @@ export default async function Evidence({ params }: Props) {
     return (
       <>
         <PageHeader title={`Hypothesis event ${id}`} />
-        <HypothesisCard hypothesis={evidence.hypothesis} />
+        <HypothesisCard hypothesis={evidence.hypothesis} open />
       </>
     );
   }
+  if (evidence.fact) return <FactView evidence={evidence.fact} />;
   const filing = evidence.filing!;
   return (
     <>

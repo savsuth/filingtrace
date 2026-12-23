@@ -74,6 +74,76 @@ export function PointValue({ point }: { point: Schemas["MetricPoint"] | null }) 
   );
 }
 
+const VALIDATION: Record<string, string> = {
+  validated: "validated against a real filing",
+  provisional: "provisional: not validated",
+  reconciled_synthetic: "agrees with invented statements only",
+  contradicted: "contradicted by a printed statement",
+  awaiting_evidence: "awaiting evidence",
+  unsupported: "not supported for this company",
+};
+
+export function validationLabel(status: string) {
+  return VALIDATION[status] ?? status.replaceAll("_", " ");
+}
+
+/** Whether a person checked the figure. Only "validated" ever looks like a confirmation. */
+export function ValidationTag({
+  validation,
+}: {
+  validation: Schemas["FigureValidation"] | null;
+}) {
+  if (validation?.status === "validated") {
+    return (
+      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs whitespace-nowrap text-emerald-950">
+        {validationLabel(validation.status)}
+      </span>
+    );
+  }
+  return (
+    <span
+      title={validation?.reason}
+      className="rounded border border-dashed px-1.5 py-0.5 text-xs whitespace-nowrap"
+    >
+      {validation ? validationLabel(validation.status) : "never checked"}
+    </span>
+  );
+}
+
+export function Limitations({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div role="note" className="rounded border p-3 text-sm">
+      <strong>Before relying on this</strong>
+      <ul className="list-disc pl-5">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The way back: the briefing sentences that rest on this. */
+export function CitedBy({ citations }: { citations: Schemas["Citation"][] }) {
+  if (citations.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-lg font-semibold">Used in briefings</h2>
+      <ul className="flex flex-col gap-2 text-sm">
+        {citations.map((citation) => (
+          <li key={`${citation.week_start}/${citation.section}/${citation.text}`}>
+            <TextLink href={`/briefings/${citation.week_start}#section-${citation.section}`}>
+              Week of {formatDate(citation.week_start)}, section {citation.section}
+            </TextLink>
+            : {citation.text}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", {
     day: "numeric",

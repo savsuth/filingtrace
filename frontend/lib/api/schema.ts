@@ -106,6 +106,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/companies/{ticker}/segments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Revenue growth by segment, from each report's own figures */
+        get: operations["get_company_segments_api_v1_companies__ticker__segments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{ticker}/validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which figures were checked against printed statements, and with what result */
+        get: operations["get_company_validation_api_v1_companies__ticker__validation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/coverage": {
         parameters: {
             query?: never;
@@ -326,6 +360,21 @@ export interface components {
              */
             week_start: string;
         };
+        /**
+         * Citation
+         * @description A claim of a briefing's latest revision that cites something.
+         */
+        Citation: {
+            /** Section */
+            section: number;
+            /** Text */
+            text: string;
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+        };
         /** Claim */
         Claim: {
             /**
@@ -407,12 +456,17 @@ export interface components {
             ticker: string;
             /** Unreadable Filings */
             unreadable_filings: number;
+            /** Validation */
+            validation: {
+                [key: string]: number;
+            };
         };
         /**
          * Evidence
-         * @description What one evidence id stands for: exactly one of the three is set.
+         * @description What one evidence id stands for: exactly one of the four is set.
          */
         Evidence: {
+            fact?: components["schemas"]["FactEvidence"] | null;
             filing?: components["schemas"]["Filing"] | null;
             hypothesis?: components["schemas"]["Hypothesis"] | null;
             /** Id */
@@ -420,6 +474,40 @@ export interface components {
             /** Is Synthetic */
             is_synthetic: boolean;
             metric?: components["schemas"]["MetricEvidence"] | null;
+        };
+        /** FactEvidence */
+        FactEvidence: {
+            /** Cited By */
+            cited_by: components["schemas"]["Citation"][];
+            fact: components["schemas"]["SourceFact"];
+            /** Limitations */
+            limitations: string[];
+            /** Segment */
+            segment: string | null;
+            /** Ticker */
+            ticker: string;
+        };
+        /**
+         * FigureValidation
+         * @description What `wi validate` last concluded about one figure of the company.
+         */
+        FigureValidation: {
+            /** Figure */
+            figure: string;
+            /** Origin */
+            origin: ("manual" | "synthetic") | null;
+            /** Reason */
+            reason: string;
+            /** Status */
+            status: string;
+        };
+        /** FiledValue */
+        FiledValue: {
+            filing: components["schemas"]["Filing"];
+            /** Shown */
+            shown: string;
+            /** Value */
+            value: string;
         };
         /** Filing */
         Filing: {
@@ -465,31 +553,71 @@ export interface components {
         };
         /** Hypothesis */
         Hypothesis: {
+            /** Cited By */
+            cited_by: components["schemas"]["Citation"][];
+            /** Confidence */
+            confidence: ("low" | "medium" | "high") | null;
+            /** Confirm After */
+            confirm_after: number | null;
             /** Events */
             events: components["schemas"]["HypothesisEvent"][];
+            /** Identified On */
+            identified_on: string | null;
+            /** Indicators */
+            indicators: string[];
             /** Mechanism */
             mechanism: string;
+            /** Metric Key */
+            metric_key: string;
+            /** Reject After */
+            reject_after: number | null;
+            /** Resolve By */
+            resolve_by: string | null;
             /** Slug */
             slug: string;
             /** Statement */
             statement: string;
             /** Status */
             status: string;
+            /** Test */
+            test: string;
             /** Ticker */
             ticker: string;
         };
-        /** HypothesisEvent */
+        /**
+         * HypothesisEvent
+         * @description One observation and the evaluation it left behind. The kind and the evaluation are None
+         *     for events stored before revision 0007.
+         */
         HypothesisEvent: {
+            /** Confidence */
+            confidence: ("low" | "medium" | "high") | null;
+            /** Contradicting */
+            contradicting: number | null;
             /** Evidence Id */
             evidence_id: string;
             /** Explanation */
             explanation: string;
+            /** Filing Ids */
+            filing_ids: string[];
+            /** From Status */
+            from_status: string | null;
             /** Judgment */
             judgment: ("supports" | "contradicts" | "neutral") | null;
+            /** Kind */
+            kind: ("opened" | "test" | "background" | "indicator" | "withdrawn" | "deadline") | null;
             /** Metric Evidence Id */
             metric_evidence_id: string | null;
+            /** Neutral */
+            neutral: number | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Reason */
+            reason: string | null;
             /** Status */
             status: string;
+            /** Supporting */
+            supporting: number | null;
         };
         /** MetricDefinition */
         MetricDefinition: {
@@ -505,20 +633,27 @@ export interface components {
              * Unit
              * @enum {string}
              */
-            unit: "ratio" | "USD";
+            unit: "ratio" | "multiple" | "USD";
         };
         /** MetricEvidence */
         MetricEvidence: {
+            /** Cited By */
+            cited_by: components["schemas"]["Citation"][];
             /** Engine Version */
             engine_version: string;
             /** Inputs */
             inputs: components["schemas"]["MetricInput"][];
             /** Is Current */
             is_current: boolean;
+            /** Limitations */
+            limitations: string[];
             metric: components["schemas"]["MetricDefinition"];
+            /** Peer Groups */
+            peer_groups: string[];
             point: components["schemas"]["MetricPoint"];
             /** Ticker */
             ticker: string;
+            validation: components["schemas"]["FigureValidation"] | null;
         };
         /** MetricInput */
         MetricInput: {
@@ -537,6 +672,7 @@ export interface components {
              * @enum {string}
              */
             source: "reported" | "calculated";
+            validation: components["schemas"]["FigureValidation"] | null;
             /** Value */
             value: string;
         };
@@ -661,6 +797,46 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SegmentGrowth */
+        SegmentGrowth: {
+            /** Evidence */
+            evidence: string[];
+            /** Growth */
+            growth: string | null;
+            /** Growth High */
+            growth_high: string | null;
+            /** Growth Low */
+            growth_low: string | null;
+            /** Revenue */
+            revenue: string;
+            /** Segment */
+            segment: string;
+            /** Shown Growth */
+            shown_growth: string | null;
+            /** Shown Revenue */
+            shown_revenue: string;
+        };
+        /**
+         * SegmentReport
+         * @description Revenue growth by segment, both years from one filing, or why it is withheld.
+         */
+        SegmentReport: {
+            filing: components["schemas"]["Filing"];
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /** Segments */
+            segments: components["schemas"]["SegmentGrowth"][];
+            /** Withheld */
+            withheld: string | null;
+        };
         /**
          * SourceFact
          * @description A value exactly as a filing states it.
@@ -671,6 +847,7 @@ export interface components {
             /** Decimals */
             decimals: string;
             filing: components["schemas"]["Filing"];
+            original: components["schemas"]["FiledValue"] | null;
             /**
              * Period End
              * Format: date
@@ -718,6 +895,14 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * ValidationReport
+         * @description Every checked figure of a company. Empty if `wi validate` never ran.
+         */
+        ValidationReport: {
+            /** Figures */
+            figures: components["schemas"]["FigureValidation"][];
         };
     };
     responses: never;
@@ -906,6 +1091,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricSeries"][];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_company_segments_api_v1_companies__ticker__segments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SegmentReport"][];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_company_validation_api_v1_companies__ticker__validation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationReport"];
                 };
             };
             /** @description Not found */

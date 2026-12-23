@@ -51,7 +51,7 @@ export default async function Briefing({ params }: Props) {
         </div>
       )}
       {briefing.sections.map((section) => (
-        <section key={section.number} className="flex flex-col gap-3">
+        <section key={section.number} id={`section-${section.number}`} className="flex flex-col gap-3">
           <h2 className="border-b pb-1 text-lg font-semibold">
             {section.number}. {section.title}
           </h2>

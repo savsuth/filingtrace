@@ -21,7 +21,8 @@ export default async function Coverage() {
     <>
       <PageHeader title="Coverage">
         For every company, how many quarterly inputs are known and why the others are not. An
-        input that is missing is never treated as zero.
+        input that is missing is never treated as zero. A figure is validated only when a person
+        read it from the printed statements of real filings and every value agreed.
       </PageHeader>
       {rows.length === 0 ? (
         <p>No companies are loaded.</p>
@@ -37,6 +38,7 @@ export default async function Coverage() {
                   {name}
                 </TableHead>
               ))}
+              <TableHead className="text-right">Figures validated</TableHead>
             </TableRow>
           </thead>
           <tbody>
@@ -61,6 +63,15 @@ export default async function Coverage() {
                     ),
                   )
                 )}
+                <TableCell className="text-right tabular-nums">
+                  <TextLink href={`/companies/${row.ticker}#validation`}>
+                    {Object.keys(row.validation).length === 0
+                      ? "never checked"
+                      : `${row.validation.validated ?? 0} of ${Object.entries(row.validation)
+                          .filter(([status]) => status !== "unsupported")
+                          .reduce((sum, [, count]) => sum + count, 0)}`}
+                  </TextLink>
+                </TableCell>
               </TableRow>
             ))}
           </tbody>

@@ -5,7 +5,9 @@ import {
   EvidenceLink,
   PageHeader,
   PointValue,
+  Tag,
   TextLink,
+  ValidationTag,
   formatDate,
 } from "@/components/page";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 function Series({ series }: { series: Schemas["MetricSeries"] }) {
   return (
-    <Card size="sm" data-testid="metric">
+    <Card size="sm" data-testid="metric" id={series.metric.key}>
       <CardHeader>
         <CardTitle>{series.metric.name}</CardTitle>
         <CardDescription className="font-mono text-xs">{series.metric.formula}</CardDescription>
@@ -60,11 +62,96 @@ function Series({ series }: { series: Schemas["MetricSeries"] }) {
   );
 }
 
+/** Growth by segment, one report at a time: both years are the same filing's own figures. */
+function Segments({ reports }: { reports: Schemas["SegmentReport"][] }) {
+  if (reports.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-3" data-testid="segments">
+      <h2 className="text-lg font-semibold">Revenue by segment</h2>
+      {reports.map((report, index) => (
+        <details key={report.filing.evidence_id} open={index === 0}>
+          <summary className="cursor-pointer text-sm">
+            {report.filing.form}, {formatDate(report.period_start)} to{" "}
+            {formatDate(report.period_end)} <EvidenceLink id={report.filing.evidence_id} />
+          </summary>
+          {report.withheld ? (
+            <p className="text-sm">
+              <Tag>withheld</Tag> {report.withheld}
+            </p>
+          ) : (
+            <Table>
+              <thead>
+                <TableRow>
+                  <TableHead>Segment</TableHead>
+                  <TableHead>Revenue</TableHead>
+                  <TableHead>Growth on the year before</TableHead>
+                  <TableHead>Evidence</TableHead>
+                </TableRow>
+              </thead>
+              <tbody>
+                {report.segments.map((segment) => (
+                  <TableRow key={segment.segment}>
+                    <TableCell>{segment.segment}</TableCell>
+                    <TableCell className="tabular-nums">{segment.shown_revenue}</TableCell>
+                    <TableCell className="tabular-nums">{segment.shown_growth ?? "none"}</TableCell>
+                    <TableCell className="flex gap-1">
+                      {segment.evidence.map((id) => (
+                        <EvidenceLink key={id} id={id} />
+                      ))}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </details>
+      ))}
+    </section>
+  );
+}
+
+function Validation({ report }: { report: Schemas["ValidationReport"] }) {
+  const checked = report.figures.filter((figure) => figure.status !== "unsupported");
+  const validated = checked.filter((figure) => figure.status === "validated").length;
+  return (
+    <section className="flex flex-col gap-3" id="validation" data-testid="validation">
+      <h2 className="text-lg font-semibold">Validation</h2>
+      {report.figures.length === 0 ? (
+        <p>No figure was ever checked against a printed statement. Treat all as provisional.</p>
+      ) : (
+        <details>
+          <summary className="cursor-pointer">
+            {validated} of {checked.length} figures are validated against printed statements of real
+            filings.
+          </summary>
+          <Table>
+            <tbody>
+              {report.figures.map((figure) => (
+                <TableRow key={figure.figure}>
+                  <TableCell>{figure.figure.replaceAll("_", " ")}</TableCell>
+                  <TableCell>
+                    <ValidationTag validation={figure} />
+                  </TableCell>
+                  <TableCell className="text-xs whitespace-normal text-muted-foreground">
+                    {figure.reason}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </tbody>
+          </Table>
+        </details>
+      )}
+    </section>
+  );
+}
+
 export default async function Company({ params }: Props) {
   const { ticker } = await params;
-  const [company, metrics] = await Promise.all([
+  const [company, metrics, segments, validation] = await Promise.all([
     apiGetOr404("/api/v1/companies/{ticker}", { path: { ticker } }),
     apiGetOr404("/api/v1/companies/{ticker}/metrics", { path: { ticker } }),
+    apiGetOr404("/api/v1/companies/{ticker}/segments", { path: { ticker } }),
+    apiGetOr404("/api/v1/companies/{ticker}/validation", { path: { ticker } }),
   ]);
   return (
     <>
@@ -92,6 +179,8 @@ export default async function Company({ params }: Props) {
           </section>
         );
       })}
+      <Segments reports={segments} />
+      <Validation report={validation} />
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">Filings</h2>
         {company.filing_list.length === 0 ? (

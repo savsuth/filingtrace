@@ -54,9 +54,11 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
   const largest = groups.reduce((a, b) => (b.tickers.length > a.tickers.length ? b : a));
   const slug = first(query.group) ?? largest.slug;
   const metric = first(query.metric) ?? metrics[0].key;
+  const asked = first(query.quarter);
+  const quarter = asked && /^\d{4}Q[1-4]$/.test(asked) ? asked : undefined;
   const comparison = await apiGetOr404("/api/v1/peer-groups/{slug}/compare", {
     path: { slug },
-    query: { metric },
+    query: { metric, quarter },
   });
   return (
     <>
@@ -76,6 +78,12 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
           {comparison.metric.name}
           {comparison.calendar_quarter && `, quarters nearest ${comparison.calendar_quarter}`}
         </h2>
+        {quarter && (
+          <p className="text-sm text-muted-foreground">
+            An earlier quarter was asked for.{" "}
+            <TextLink href={`/peers?group=${slug}&metric=${metric}`}>Show the latest</TextLink>
+          </p>
+        )}
         <PeerBarChart comparison={comparison} />
         <Table>
           <thead>
