@@ -3,7 +3,7 @@
 How the product part works and how to run it. The design is in [PLAN.md](../PLAN.md); the
 data model is in [ADR 0001](adr/0001-m1-data-model.md).
 
-**State on 2026-12-22.** Everything here has run on synthetic data only. No real filing has
+**State on 2026-12-23.** Everything here has run on synthetic data only. No real filing has
 been collected, and the XBRL tags in `config/metrics.yaml` are expectations that Spike A has
 to confirm. Until then every briefing says it is provisional.
 
@@ -11,10 +11,15 @@ to confirm. Until then every briefing says it is provisional.
 
 Six invented companies, 40 invented filings in real XBRL form, with a restatement, a 52-week
 year, a missing concept and an unreadable filing built in. Synthetic and real companies cannot
-share a database, so give it its own Compose project:
+share a database, so give it its own Compose project. Pipeline commands refuse an image without
+a git commit, so build it with the script, not with `up --build`:
 
 ```bash
-docker compose -p weekly-intel-synthetic --env-file .env -f deploy/compose.yaml up -d --build db migrate
+deploy/build.sh
+```
+
+```bash
+docker compose -p weekly-intel-synthetic --env-file .env -f deploy/compose.yaml up -d db migrate
 ```
 
 ```bash
@@ -25,19 +30,23 @@ docker compose -p weekly-intel-synthetic --env-file .env -f deploy/compose.yaml 
 WI_HTTP_PORT=18080 docker compose -p weekly-intel-synthetic --env-file .env -f deploy/compose.yaml up -d
 ```
 
-Open http://localhost:18080. Every page carries a synthetic-data banner. Pipeline commands
-refuse an image without a git commit: build it with `deploy/build.sh`.
+The second command loads the dataset with its own taxonomies. A later `wi extract-facts` or
+`wi weekly` needs `WI_TAXONOMIES_DIR=/tmp/data/taxonomies` as well.
+
+Open http://localhost:18080. Every page carries a synthetic-data banner.
 
 ## Stages
 
 | Command | Does |
 |---|---|
 | `wi ingest --from DIR` | Records filing packages (`<cik>/<accession>/filing.json` and its files) |
-| `wi extract-facts` | Reads each new filing's XBRL instance into facts; a filing it cannot trust is recorded as failed, whole |
+| `wi bridge package` | Turns a completed real collection run into those packages ([validation.md](validation.md)) |
+| `wi extract-facts` | Resolves each new filing's taxonomy from local files and reads its instance into facts; a filing it cannot trust is recorded as failed, whole |
 | `wi compute` | Derives the quarters no filing states on its own, records coverage, computes metrics |
 | `wi review-hypotheses` | Judges tracked hypotheses on new metric values |
 | `wi briefing [--week MONDAY]` | Publishes a week's briefing |
 | `wi weekly` | The last four in order, for the last full week |
+| `wi validate` | Holds figures, calendars and coverage against printed statements and expectations |
 | `wi coverage` | What is known and what is missing, for every company of the universe |
 
 Each stage can be repeated: with nothing new it writes nothing. An interrupted stage goes on
@@ -59,6 +68,12 @@ where it stopped. None of them contacts SEC.
 
 Code writes every fact and every number from a fact sheet that is stored with the briefing.
 Sections 4 and 8 need interpretation and stay empty, saying so, unless a model is used.
+
+Every statement is labelled as a fact, a calculated value, an interpretation or a hypothesis. The
+last part, "What this briefing rests on", lists the reports that could not be read, were read
+with incomplete definitions or are missing, the companies without data, and how far each
+company's figures were validated. What could change a conclusion is also said at the top. Run
+`wi validate` before `wi briefing` to have its conclusions included.
 
 `--ai` adds interpretation. It sends the fact sheet, and nothing else, to the Anthropic API,
 which bills for it. Sign in with `ant auth login` or set `ANTHROPIC_API_KEY`; for a container
@@ -92,8 +107,8 @@ time zone. Nothing has been installed anywhere.
 
 ## Limits
 
-- Collection does not feed `wi ingest` yet. Spike B's output has to be approved first, and
-  then written as filing packages.
+- No real run has been bridged yet, and no figure is validated: [validation.md](validation.md)
+  lists what is missing.
 - Quarterly metrics only. A quarter known only from another tag than its comparison quarter is
   `needs_review`.
 - Segments, guidance, filing text, search and macro data are not built.

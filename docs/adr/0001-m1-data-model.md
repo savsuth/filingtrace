@@ -7,6 +7,9 @@ on (section 17); it changes no implemented schema. The three-layer architecture
 (reported fact, canonical concept, calculation) is approved in principle. Section 15 gives
 the approval status of every other decision. Nothing here has been migrated.
 
+*2026-12-23:* the paragraph above is history. Migrations 0003 to 0006 are implemented and tested on
+synthetic data. That approves no decision in section 15: those that wait for real filings still do.
+
 Context: PLAN.md sections 2.4, 5.2 to 5.4 and 13 (M1), the M0 review, and the reviews of
 revisions 2 to 7. Revisions 5 to 8 are focused revisions. Revision 7 settles how a run
 records the configuration snapshot it captures (section 11.2). Revision 8 records the
@@ -2490,6 +2493,16 @@ Spike B part 2:
    definition linkbases with zero network? (D35, D2)
 2. Do the five companies' calculation linkbases use the 2003 or the 2023 summation-item
    arcrole? This is informational only, because D39 does not use them.
+
+*2026-12-23, implemented offline, not decided:* our own reader gives the `dimension-default` arcs
+with zero network use, and edgartools is not needed for it (D2, D35, answer 1, on synthetic
+filings). C7 is enforced for the whole filing: one context that names a declared default makes
+its taxonomy invalid, and the filing is refused. A filing whose definition linkbase is absent is unresolved, because its defaults are
+unknown. Weights and arcroles of calculation linkbases are checked for conflicts and never used
+for values (D39). Imports, includes and embedded linkbases are read; redefines and chameleon includes are refused as
+unsupported. The states and the
+table `taxonomy_resolution` (migration 0006) are described in `docs/validation.md`. Real filings
+must confirm this before D2 and D35 are decided.
 
 ### 17.5 Disagreements and ambiguities in the sources
 

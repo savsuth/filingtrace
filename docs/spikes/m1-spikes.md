@@ -25,6 +25,12 @@ bound to its lock's database, real runs need an explicit checked root (shared wi
 container by bind mount) and a PostgreSQL run lock, and clocks are checked against the
 database server.
 
+2026-12-23: the offline half of spike B is implemented (`docs/validation.md` section 2).
+`extract/filing_taxonomy.py` resolves a filing's schemas, linkbases, relationships and dimension
+defaults from local files only, and extraction refuses a filing whose taxonomy is unresolved,
+unsupported or invalid. It has run on synthetic filings only, so D2 and D35 stay open until part 2
+runs on real ones. No SEC request has been made.
+
 ## Spike B: edgartools and the shared SEC budget
 
 ### Part 1: source inspection and a synthetic offline parse (done)

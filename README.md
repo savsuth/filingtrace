@@ -3,7 +3,7 @@
 <p align="center">
 Evidence-backed weekly company and industry intelligence from public filings.
 <br>
-Status: works end to end on synthetic data. No real financial data is collected yet.
+Status: works end to end on synthetic data. No real filing has been read or validated yet.
 </p>
 
 ---
@@ -39,7 +39,7 @@ Repository layout:
 |---|---|
 | `backend/` | Python package `weekly_intel`: pipeline, FastAPI API, Alembic migrations, tests |
 | `frontend/` | Next.js App Router frontend (TypeScript, Tailwind CSS, shadcn/ui, Recharts) |
-| `config/` | The 20 companies, peer groups, metric definitions and tracked hypotheses |
+| `config/` | The 20 companies, peer groups, metric definitions, tracked hypotheses and validation rules |
 | `contracts/openapi.json` | The API contract; frontend types are generated from it |
 | `deploy/` | Docker Compose files, Caddy configuration, PostgreSQL role setup, weekly timer |
 
@@ -154,7 +154,9 @@ cd frontend && npm run gen:api
 ## Usage
 
 The pipeline from stored filings to the weekly briefing, and a synthetic dataset to try
-it with, are described in [docs/product.md](docs/product.md). Basic checks:
+it with, are described in [docs/product.md](docs/product.md). How a filing is
+turned into a figure and the figure checked against a printed statement is in
+[docs/validation.md](docs/validation.md). Basic checks:
 
 ```bash
 cd backend

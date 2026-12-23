@@ -253,8 +253,8 @@ Peak memory for all of them in one process: 686 MB.
 **Standards questions found while hardening (open):**
 - Are `http://` and `https://` locations of the same taxonomy file one document in SEC filings?
   They are kept as two; identical bytes are flagged (`identical_documents`).
-- Do SEC taxonomies use embedded linkbases, `xs:redefine` or chameleon includes? Each is a
-  blocking finding today.
+- Do SEC taxonomies use embedded linkbases, `xs:redefine` or chameleon includes? Embedded
+  linkbases are read since 2026-12-23; the other two are still blocking findings.
 - Does a cycle that exists only through `xbrldt:targetRole` matter? It is reported apart.
 
 **Depends on unresolved decisions:**

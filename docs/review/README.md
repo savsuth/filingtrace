@@ -27,6 +27,11 @@ release.
 The implementation is `00566fe` plus the files listed in `release-manifest.sha256`, with
 exactly those contents. The manifest's own SHA-256 is recorded outside it (in the handoff
 that accompanies this package), because a file cannot contain its own hash.
+
+Those contents are commit `8beea83`; check the manifest against that commit. It is deliberately
+not regenerated for later work, which this package does not cover. `git diff --stat 8beea83`
+shows what changed since.
+
 `reviewer-guide.md` section 1 shows how to check all three: the base commit, every file's
 hash, and that no other file differs.
 
