@@ -351,6 +351,41 @@ def test_a_schema_that_refers_to_nothing_needs_nothing_more() -> None:
     assert found == ((), ())
 
 
+@pytest.mark.parametrize(
+    ("href", "requested", "gap"),
+    [
+        ("odd.xml", ["odd.xml"], None),
+        ("./odd.xml", ["odd.xml"], None),
+        ("  odd.xml#x  ", ["odd.xml"], None),
+        ("UPPER_DEF.XML", ["UPPER_DEF.XML"], None),
+        ("a_def.xml", [], None),  # its name was enough
+        ("odd%2Exml", [], "needed_linkbase_not_listed"),  # names are compared as written
+        ("sub/odd.xml", [], "needed_linkbase_not_listed"),
+        ("../odd.xml", [], "linkbase_reference_invalid"),
+        ("/odd.xml", [], "linkbase_reference_invalid"),
+        ("a\\odd.xml", [], "linkbase_reference_invalid"),
+        (archive_url(NVDA.cik, ACCESSION, "odd.xml"), [], "needed_linkbase_by_url"),
+        ("https://standard.example/s_def.xml", [], None),  # supplied by a person
+    ],
+)
+def test_no_needed_linkbase_is_left_out_silently(
+    href: str, requested: list[str], gap: str | None
+) -> None:
+    """Whatever a reference looks like: it is requested, supplied by a person, or a gap."""
+    names = ["a_htm.xml", "a.xsd", "a_def.xml", "odd.xml", "UPPER_DEF.XML"]
+    schemas = {"a.xsd": schema_with(reference(href), reference(href, "definition"))}  # twice
+    planned = frozenset({"a_htm.xml", "a.xsd", "a_def.xml"})
+    more, gaps = dependency_requests(NVDA, ACCESSION, names, schemas, planned)
+    assert [r.filename for r in more] == requested
+    assert {g.code for g in gaps} == ({gap} if gap else set())
+
+
+def test_a_reference_without_an_href_is_a_gap() -> None:
+    schemas = {"a.xsd": schema_with("")}
+    _, gaps = dependency_requests(NVDA, ACCESSION, ["a.xsd"], schemas, frozenset())
+    assert [g.code for g in gaps] == ["linkbase_reference_invalid"]
+
+
 # The budget ---------------------------------------------------------------------------------
 
 
@@ -366,3 +401,8 @@ def test_the_estimate_is_the_plan_of_ordinary_filings() -> None:
 
 def test_the_budget_says_when_a_plan_does_not_fit() -> None:
     assert expected(131, pages=6).spare >= 0 > expected(132, pages=6).spare
+
+
+def test_the_estimate_shows_what_unstated_linkbases_would_cost() -> None:
+    assert expected(96, pages=0, unstated=True).planned == expected(96, pages=0).planned + 3 * 84
+    assert expected(96, pages=0, unstated=True).spare < 0 < expected(96, pages=0).spare

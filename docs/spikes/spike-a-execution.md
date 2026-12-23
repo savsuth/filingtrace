@@ -81,11 +81,17 @@ unknown (C7), so about 12 of 100 filings could have been used.
 - **Not every filing needs the same.** One may hold its definitions inside its schema and need no
   linkbase; one may name them unusually, or give no roles and need all four. So a listed
   `*_def.xml` is requested by name, and whatever else the schemas show is added after they are
-  read. A needed file missing from the listing is the gap `needed_linkbase_not_listed`.
+  read. What cannot be requested is a gap, never left out silently: a needed file missing from
+  the listing (`needed_linkbase_not_listed`), one of the filing's own files named by a URL
+  (`needed_linkbase_by_url`), or a reference that leads nowhere (`linkbase_reference_invalid`).
+  Ingestion refuses the facts in all three cases.
 - **Standard taxonomies are never requested.** A schema refers to them by URL; a person supplies
   them (`docs/validation.md`, section 2).
-- **Schemas come before instances**, so the whole plan is known, and checked against the
-  limit, before the large files are asked for.
+- **Schemas come before instances**, one company at a time. What each company's schemas ask for
+  is planned at once and checked against the limit before the next download. So the whole plan
+  is known before the large files are asked for, and a plan that does not fit stops as soon as
+  that is certain.
+- **A few filings come before the rest** (`spike_a/probe.py`; next section).
 
 **The budget** (`spike_a/budget.py`, shown by `wi spike-a plan` and `dry-run`):
 
@@ -99,15 +105,51 @@ unknown (C7), so about 12 of 100 filings could have been used.
 
 - Without any retry, 131 filings fit. The window is expected to hold about 100.
 - With a quarter of all requests repeated once, the synthetic run needs 563 attempts.
-- If real schemas gave no roles at all, every filing would need all four linkbases, about 255
-  requests more. The run would stop at the limit after about 210 requests, before any
-  instance. That stop closes the campaign.
+- If real schemas gave no roles at all, every filing would need all four linkbases, about 250
+  requests more, and the plan would not fit. The probe below finds that out after 49 attempts
+  instead of about 210 (synthetic run). The stop closes the campaign.
 - If a plan does not fit, reduce it in this order, which loses the least: the labels,
   presentation and `FilingSummary.xml` of the latest reports (36, read by no observation); their
   calculation linkbases (12, O14); then quarters of history. Never the limit, and never the
   definition linkbases. Each reduction is a new plan and needs a new authorization.
 
+**The probe (added 2026-12-23).** Whether schemas state roles is not known before one is read.
+So the run first takes, for each company, the listing and the schemas of its newest and its
+oldest 10-K or 10-Q (amendments are no samples). These are planned requests, only made earlier;
+none is made twice, also after an interruption.
+
+1. From each company's samples it estimates the attempts of the whole plan: the least, if every
+   other filing needs what the cheapest sample needs, and the most, by the dearest.
+2. If the least fits the limit, the run goes on. If the most does not fit, the forecast says so
+   (`uncertain`), and the exact check decides later.
+3. If the least does not fit, the middle report of each company is read too. If it still does
+   not fit, the run stops with `projected_budget`. Like `request_budget`, it cannot be resumed.
+
+- The estimate is written to the journal (event `forecast`) with each sample's need, and shown
+  by `inspect`, `dependencies`, `summary.json` and `report.md`.
+- What is not known never counts towards a stop: a company with an unreadable sample, and every
+  amendment, count as needing no further file.
+- **It is a judgement, not a proof.** A run would be stopped wrongly if all three samples of the
+  companies were dear and most filings between them cheap. The certain stop would come only
+  after about 110 to 210 attempts. If `dependencies` shows such a mixture is likely, narrow or
+  change the plan; a new plan needs a new authorization.
+
+**Looking at the dependencies.** `wi spike-a dependencies RUN [--json]` sends nothing and changes
+nothing. It works on a stopped or interrupted run too. For each filing it says what the schemas
+refer to, with or without a role, embedded linkbases, repeated references, and:
+
+| Shown | Means | What helps |
+|---|---|---|
+| `not listed` | The filing's directory does not have it: genuinely missing | Nothing to collect. The facts stay unresolved |
+| `missing` | SEC answered that it does not exist | As above |
+| `planned, not requested yet`, `failed`, `listing not collected` | The run did not get there | Resume, if the run may |
+| `invalid` | It arrived and is malformed, or of another kind | Look at the stored bytes; a resume asks again |
+| `named by a URL` | Needed, and a file of this filing, but the resolution matches names exactly | A code change, reviewed |
+| `unsupported` | A construct the resolution refuses with every document at hand: a redefine, an include without a namespace, a malformed or contradictory schema | A code change, reviewed. Not more collecting |
+| standard documents | Named by the schemas, never requested | A person supplies them |
+
 **Stop conditions:**
+- a plan that cannot fit the limit, by the exact count or by the probe: stop;
 - any 403: the shared 600 s pause starts, and the spike stops and reports. Wait 10 minutes
   before starting it again: a new process does not know of the pause (section 9);
 - any refusal by the gateway: stop;
@@ -152,8 +194,9 @@ there.
 ## 6. Outputs
 
 - `dependencies.json` in each primary run's outputs: per filing, its instance, its schemas, each
-  linkbase its facts need and whether it was collected, and the standard documents its schemas
-  import. The summary counts the filings that have everything.
+  linkbase its facts need and whether it was collected, the standard documents its schemas
+  import, and constructs that are not supported (section 4). The summary counts the filings that
+  have everything that can be collected; some of these may still hold unsupported constructs.
 - `docs/spikes/results/spike-a-<date>.md`: one table per observation and company. It holds
   counts, accession numbers and short identifiers only. No filing text is copied beyond
   element names.
@@ -377,6 +420,7 @@ evidence about SEC filings.**
 |---|---|
 | `scope.py` | The approved companies, forms and limits. A scope may be narrower, never wider |
 | `plan.py`, `walk.py` | The requests, derived only from downloaded documents. A dry run uses the same walk |
+| `probe.py`, `dependencies.py` | The look at a few filings first; what each filing needs and what is held |
 | `fetch.py` | One request to one verified document, under every stop condition |
 | `journal.py`, `stops.py` | The run manifest, the states, and what may resume |
 | `validate.py` | Whether a complete response is the document asked for |
@@ -389,13 +433,14 @@ evidence about SEC filings.**
 - `wi spike-a dry-run --mock [--list]`: every request a run would make, sending none;
 - `wi spike-a run --mock`: a run against the synthetic SEC. Without `--mock` it refuses;
 - `wi spike-a supplement RUN --mock`: stage 2 for a completed run (section 11);
-- `wi spike-a inspect [RUN]`, `resume RUN`, `report RUN`.
+- `wi spike-a inspect [RUN]`, `resume RUN`, `report RUN`;
+- `wi spike-a dependencies RUN [--json]`: what each filing needs and what is held (section 4).
 
 **States.** `planned`, then `running`, then one of `completed`, `stopped`, `failed` (some
 downloads failed) or `interrupted`. A run whose process died shows as `interrupted`.
 - May resume: `interrupted`, `failed`, and stops for disk space, a refusal by the gateway,
   a lasting 429 or repeated failures.
-- May not: `completed`, any 403, the request limit, the file limit, a redirect out of scope,
+- May not: `completed`, any 403, the request limit (reached or forecast), the file limit, a redirect out of scope,
   a damaged stored document, or a plan that no longer matches. These need a person.
 
 **Requests.** Each attempt is written to the manifest before it is sent, redirects and

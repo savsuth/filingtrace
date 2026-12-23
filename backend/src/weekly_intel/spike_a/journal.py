@@ -206,6 +206,7 @@ class RunRecord:
     )
     planned: dict[str, PlannedRequest] = field(default_factory=dict[str, PlannedRequest])
     outcomes: dict[str, Outcome] = field(default_factory=dict[str, Outcome])
+    forecast: dict[str, Any] | None = None  # the latest, what the sampled filings say
     lost: dict[str, str] = field(default_factory=dict[str, str])  # request -> first sha256
     attempts: int = 0  # recorded before sending, so never fewer than were sent
     refused: int = 0  # of those, refused by the gate before sending
@@ -276,6 +277,14 @@ class RunRecord:
             self.planned[request.id] = request
             urls.add(request.url)
         self.phases[phase] = (requests, tuple(Gap(**g) for g in data["gaps"]))
+
+    def _on_forecast(self, data: dict[str, Any]) -> None:
+        """An estimate of the whole plan, in attempts. It plans nothing."""
+        if self.state != "running":
+            raise ValueError("no session is running")
+        if not 0 <= int(data["least"]) <= int(data["most"]) or int(data["limit"]) < 0:
+            raise ValueError("a forecast needs its least, its most and the limit")
+        self.forecast = dict(data)
 
     def _on_attempt(self, data: dict[str, Any]) -> None:
         self._require_open(data)

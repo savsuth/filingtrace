@@ -4,7 +4,7 @@
 ``--real`` also needs ``--authorization FILE``, which a person writes for exactly one plan,
 and the settings of a real run (database, SEC identity, SEC ledger). Nothing here writes an
 authorization or sends a request without one. ``plan``, ``dry-run``, ``describe-plan``,
-``inspect``, ``report``, ``ledger`` and ``revoke`` never send anything.
+``inspect``, ``dependencies``, ``report``, ``ledger`` and ``revoke`` never send anything.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from weekly_intel.collect.sec_state import check_new_state_dir
 from weekly_intel.settings import load_settings
 from weekly_intel.spike_a.authorization import AuthorizationError, plan_hash, template
 from weekly_intel.spike_a.budget import budget, expected
+from weekly_intel.spike_a.dependencies import forecast_line, lines, totals
 from weekly_intel.spike_a.journal import ManifestError, RunLockedError, read_events, replay
 from weekly_intel.spike_a.mock_sec import (
     CORPUS_AS_OF,
@@ -47,6 +48,7 @@ from weekly_intel.spike_a.runner import (
     check_run_id,
     describe_primary,
     describe_supplement,
+    inspect_dependencies,
     inspect_run,
     list_runs,
     report_run,
@@ -156,6 +158,9 @@ def cmd_plan(_: argparse.Namespace) -> int:
     filings = SPIKE_A.quarters * len(SPIKE_A.companies)
     print(f"estimate for {filings} filings without amendments or older submissions pages:")
     print("\n".join(expected(filings, pages=0).lines()))
+    worst = expected(filings, pages=0, unstated=True)
+    print(f"if no schema said what its linkbases hold: {worst.planned} requests in stage 1. A run")
+    print("looks at two or three filings per company first, and stops if the plan cannot fit")
     _limits()
     return 0
 
@@ -201,6 +206,8 @@ def _show(view: RunView) -> int:
         print(f"stopped by: {view.record.stop_reason}")
     if view.record.detail:
         print(f"detail:     {view.record.detail}")
+    if view.record.forecast:
+        print(f"forecast:   {forecast_line(view.record.forecast)}")
     print(f"companies:  {', '.join(info['companies'])}")
     print(f"filings:    {info['filings']}")
     print(
@@ -429,6 +436,34 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_dependencies(args: argparse.Namespace) -> int:
+    """Whether the filings' dependencies are held, from a run in any state. Sends nothing."""
+    run_dir = _run_dir(args)
+    view = inspect_run(run_dir, sec=_inspector()(run_dir))
+    found = inspect_dependencies(view)
+    if args.json:
+        print(json.dumps(found, indent=2, sort_keys=True))
+        return 0
+    count, filings = totals(found["filings"]), found["filings"]
+    print(banner(found["mode"]))
+    print(f"run:        {view.run_dir}")
+    print(f"state:      {view.state}" + (f" ({view.record.detail})" if view.record.detail else ""))
+    if found["forecast"]:
+        print(f"forecast:   {forecast_line(found['forecast'])}")
+    print(
+        f"filings:    {len(filings)}: {count['complete']} complete, "
+        f"{len(count['incomplete'])} incomplete, {len(count['unsupported'])} with constructs "
+        "that are not supported"
+    )
+    for line in lines(filings):
+        print(line)
+    standard = sorted({d for f in filings for d in f["standard_documents"]})
+    print(f"standard documents the schemas name, for a person to supply: {len(standard)}")
+    for name in standard:
+        print(f"  {name}")
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     run_dir = _run_dir(args)
     real = inspect_run(run_dir).record.header.get("mode") == "real"
@@ -505,6 +540,10 @@ def add_spike_a_actions(spike: argparse.ArgumentParser, config_dir: Callable[[],
     inspect = add("inspect", cmd_inspect, "show a run, or list them all")
     inspect.add_argument("run", nargs="?", help="run id")
     add_root(inspect)
+    needs = add("dependencies", cmd_dependencies, "show what each filing needs and what is held")
+    needs.add_argument("run", help="run id")
+    needs.add_argument("--json", action="store_true", help="everything, as in dependencies.json")
+    add_root(needs)
     report = add("report", cmd_report, "write new outputs from a run's stored documents")
     report.add_argument("run", help="run id")
     add_root(report)

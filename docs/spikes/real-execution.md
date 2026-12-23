@@ -74,12 +74,14 @@ plan, a broader scope, another role or another campaign. Stage 1's authorization
 authorize stage 2, whose plan names its parent.
 
 **The amendment of 2026-12-23** (definition linkbases for every filing, `spike-a-execution.md`
-section 4) changed the resources, the runner version (`spike-a-runner/4`) and the hash of the
-planning code, which now also covers the code in `extract/` that decides what a filing needs.
+section 4) changed the resources, the runner version and the hash of the planning code, which now
+also covers the code in `extract/` that decides what a filing needs. The probe, added the same
+day, changed the order of the requests and added a stop (`projected_budget`). It changed no
+resource and no limit, but the runner version (now `spike-a-runner/5`) and the hash again.
 - **Authorizations that became invalid: none, because none had been created.** One written for
-  the earlier plan is refused with `plan_hash differs`, before any request (tested).
+  either earlier plan is refused with `plan_hash differs`, before any request (tested).
 - The amended plan needs its own `describe-plan`, review and authorization by the user.
-- A run started by runner 3 cannot be resumed. Only mock runs of it can exist.
+- A run started by runner 3 or 4 cannot be resumed. Only mock runs of it can exist.
 - No check of the authorization, the ledger or the limits changed.
 
 **Other rules:**
@@ -440,6 +442,7 @@ this stack); measured: both sides report `weekly_intel@7719591096049467435`.
 | Event | Result | Next step |
 |---|---|---|
 | Authorization expired mid-run | Next request refused; run stops (`authorization_invalid`) | Resume with a new authorization |
+| The plan cannot fit the budget | Run stops before asking for instances (`request_budget`, or `projected_budget` from the first filings) | `wi spike-a dependencies RUN` shows why. A changed plan needs a new campaign and authorization |
 | Budget used up | Refused before sending; run stops (`request_budget`) | A new campaign needs a new authorization |
 | 403 | Run stops; pause recorded | A person reviews; at least 10 minutes |
 | Lock lost or database silent | Request refused; run stops (`gateway_refused`) | Resume |

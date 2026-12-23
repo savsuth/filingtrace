@@ -79,9 +79,11 @@ from weekly_intel.spike_a.journal import (
 )
 from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF, MOCK_IDENTITY
 from weekly_intel.spike_a.plan import Gap, PlannedRequest, is_target
+from weekly_intel.spike_a.probe import Forecast
 from weekly_intel.spike_a.report import (
     Basis,
     basis_of,
+    dependency_report,
     primary_documents,
     write_primary_outputs,
     write_supplemental_outputs,
@@ -98,7 +100,7 @@ from weekly_intel.spike_a.stops import RunState, StopExecution
 from weekly_intel.spike_a.validate import validate_document
 from weekly_intel.spike_a.walk import walk
 
-RUNNER_VERSION = "spike-a-runner/4"
+RUNNER_VERSION = "spike-a-runner/5"
 # This many failed downloads in a row mean something is wrong beyond one document.
 MAX_CONSECUTIVE_FAILURES = 3
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}$")
@@ -663,6 +665,16 @@ def inspect_run(run_dir: Path, *, sec: Backend | None = None) -> RunView:
     return RunView(run_dir, record, state)
 
 
+def inspect_dependencies(view: RunView) -> dict[str, Any]:
+    """What each filing of a primary run needs, and what the run holds of it, whatever its
+    state. It reads the journal and the stored documents, and writes nothing."""
+    if view.record.supplemental:
+        raise RunRefusedError("stage 2 collects no schemas; look at its stage 1")
+    store = _store(view.run_dir)
+    documents, _ = primary_documents(view.record, view.scope, store)
+    return dependency_report(documents, view.record, store)
+
+
 def _live_state(
     run_dir: Path, header: dict[str, Any], sec: Backend | None
 ) -> Literal["running", "interrupted", "unknown"]:
@@ -889,15 +901,48 @@ class _Execution:
             gaps=[g.as_json() for g in gaps],
         )
 
-    def _require_budget(self) -> None:
-        """Stop before spending requests on a plan that cannot fit the limit."""
+    def _pending(self) -> int:
         done = ("downloaded", "missing")
-        pending = sum(
+        return sum(
             1
             for rid in self._record.planned
             if (o := self._record.outcomes.get(rid)) is None or o.status not in done
         )
-        allowed = min(self._scope.max_requests - self._record.attempts, self._remaining())
+
+    def _allowed(self) -> int:
+        """Attempts this run may still make, by its own limit and by the campaign's."""
+        return min(self._scope.max_requests - self._record.attempts, self._remaining())
+
+    def weigh(self, forecast: Forecast, *, last: bool) -> bool:
+        """Record what the sampled filings say, and stop if the plan cannot fit even if every
+        other filing needs no more than the cheapest sample of its company."""
+        phases, attempts = self._record.phases, self._record.attempts
+        others = [n for a, n in forecast.others.items() if f"files:{a}" not in phases]
+        if not others:
+            return True  # nothing is left to guess: the exact check decides
+        known = attempts + self._pending()
+        least = known + sum(low for low, _ in others)
+        most = known + sum(high for _, high in others)
+        limit = max(attempts + self._allowed(), 0)
+        samples = forecast.evidence()
+        found = {"samples": samples, "least": least, "most": most, "limit": limit}
+        if found != self._record.forecast:
+            self._journal.append("forecast", **found)
+        if least <= limit:
+            return True
+        if last:
+            unstated = sum(1 for s in samples if s["need"] == "unstated")
+            detail = (
+                f"by {len(samples)} sampled filings the plan needs at least {least} attempts, "
+                f"and {limit} are allowed; the schemas of {unstated} do not say what each "
+                "linkbase holds, so every one is needed"
+            )
+            raise StopExecution("projected_budget", detail)
+        return False
+
+    def _require_budget(self) -> None:
+        """Stop before spending requests on a plan that cannot fit the limit."""
+        pending, allowed = self._pending(), self._allowed()
         if pending > allowed:
             detail = f"{pending} more requests needed, {max(allowed, 0)} left in run and campaign"
             raise StopExecution("request_budget", detail)

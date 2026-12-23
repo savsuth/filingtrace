@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from weekly_intel.extract.linkbase_needs import needed_linkbases
+from weekly_intel.extract.linkbase_needs import linkbase_references, needed_linkbases
 from weekly_intel.extract.locations import is_url
 from weekly_intel.spike_a.scope import (
     AMENDED_FORMS,
@@ -494,6 +494,12 @@ def filing_requests(
     return tuple(requests), tuple(gaps)
 
 
+def in_filing(url: str, company: SpikeCompany, accession: str) -> bool:
+    """Whether a URL leads into this filing's own directory. The resolution matches names
+    exactly, so such a file is not found among the filing's files."""
+    return f"{archive_directory(company.cik, accession)}/" in url
+
+
 def dependency_requests(
     company: SpikeCompany,
     accession: str,
@@ -505,12 +511,22 @@ def dependency_requests(
 
     A definition linkbase usually ends in ``_def.xml`` and is in ``planned`` already. One with
     another name, or a reference without a role, is only known from the schema. Standard
-    documents are elsewhere and are supplied by a person, never requested.
+    documents are elsewhere and are supplied by a person, never requested. A reference the
+    taxonomy resolution will refuse, whatever is collected, is a gap too.
     """
     requests: list[PlannedRequest] = []
     gaps: list[Gap] = []
+    for ref in linkbase_references(schemas):
+        if ref.target is None:
+            detail = f"{ref.schema} refers to {ref.href!r}, which is no document"
+            gaps.append(Gap(company.ticker, accession, "linkbase_reference_invalid", detail))
     for name in needed_linkbases(schemas):
-        if name in planned or is_url(name):
+        if name in planned:
+            continue
+        if is_url(name):
+            if in_filing(name, company, accession):
+                detail = f"{name}: a file of this filing, needed, but named by a URL"
+                gaps.append(Gap(company.ticker, accession, "needed_linkbase_by_url", detail))
             continue
         if name not in names:
             detail = f"{name}, which the schema needs, is not in the directory listing"

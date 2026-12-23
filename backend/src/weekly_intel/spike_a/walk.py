@@ -7,9 +7,8 @@ a dry run lists exactly the requests a run would make for the same documents.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Protocol
 
@@ -34,6 +33,7 @@ from weekly_intel.spike_a.plan import (
     select_window,
     submissions_request,
 )
+from weekly_intel.spike_a.probe import Forecast, Sample, forecast, rounds
 from weekly_intel.spike_a.scope import SPIKE_A, Scope, SpikeCompany, SupplementTarget
 
 
@@ -50,6 +50,11 @@ class Source(Protocol):
 
     def missing(self, request: PlannedRequest) -> bool:
         """Whether SEC answered that the document does not exist."""
+        ...
+
+    def weigh(self, forecast: Forecast, *, last: bool) -> bool:
+        """Whether the whole plan can still fit, by the filings sampled so far. If it cannot,
+        a run looks at more of them, and stops once there are none (``last``)."""
         ...
 
 
@@ -77,28 +82,111 @@ def walk(scope: Scope, as_of: date, source: Source) -> dict[str, Window]:
     facts = [companyfacts_request(c) for c in scope.companies]
     for request in facts:
         source.plan(f"R2:{request.ticker}", [request], [])
-    listings: dict[str, tuple[PlannedRequest, ...]] = {}
-    for ticker, window in windows.items():
-        company = scope.company(ticker)
-        listings[ticker] = tuple(index_request(company, f) for f in window.filings)
-        source.plan(f"R3:{ticker}", listings[ticker], window.gaps)
+    collection = _Collection(scope, windows, source)
     source.obtain(facts)
-    source.obtain([r for requests in listings.values() for r in requests])
-
-    files: list[PlannedRequest] = []
-    for ticker, window in windows.items():
-        latest = latest_reports(window)
-        for filing, listing in zip(window.filings, listings[ticker], strict=True):
-            linkbases = filing.accession in latest
-            files += _plan_files(
-                scope.company(ticker), filing, listing, source, linkbases=linkbases
-            )
-    # Schemas first: they say what else is needed, so the whole plan meets the budget check
-    # before the large files are asked for.
-    source.obtain([r for r in files if r.kind == "schema"])
-    files += _plan_dependencies(scope, windows, listings, files, source)
-    source.obtain([r for r in files if r.kind != "schema"])
+    _probe(collection)
+    collection.collect({t: w.filings for t, w in windows.items()})
     return windows
+
+
+@dataclass
+class _Collection:
+    """The filings of the windows, and the files planned for each. A filing is looked at once
+    per session, by the probe or with the rest, so nothing is asked for twice."""
+
+    scope: Scope
+    windows: Mapping[str, Window]
+    source: Source
+    listings: dict[str, PlannedRequest] = field(default_factory=dict[str, PlannedRequest])
+    files: dict[str, tuple[PlannedRequest, ...]] = field(
+        default_factory=dict[str, tuple[PlannedRequest, ...]]
+    )
+
+    def __post_init__(self) -> None:
+        for ticker, window in self.windows.items():
+            company = self.scope.company(ticker)
+            requests = [index_request(company, f) for f in window.filings]
+            self.source.plan(f"R3:{ticker}", requests, window.gaps)
+            self.listings |= {str(r.accession): r for r in requests}
+
+    def look_at(self, chosen: Mapping[str, Sequence[Filing]]) -> None:
+        """Obtain the listings and schemas of these filings, and plan all their files.
+
+        The schemas come one company at a time, and what they ask for is planned at once. So
+        the budget check, which precedes every download, knows it as early as possible.
+        """
+        new = {t: [f for f in own if f.accession not in self.files] for t, own in chosen.items()}
+        self.source.obtain([self.listings[f.accession] for own in new.values() for f in own])
+        for ticker, filings in new.items():
+            latest = latest_reports(self.windows[ticker])
+            for filing in filings:
+                self.files[filing.accession] = _plan_files(
+                    self.scope.company(ticker),
+                    filing,
+                    self.listings[filing.accession],
+                    self.source,
+                    linkbases=filing.accession in latest,
+                )
+        for ticker, filings in new.items():
+            own = [r for f in filings for r in self.files[f.accession]]
+            self.source.obtain([r for r in own if r.kind == "schema"])
+            for filing in filings:
+                self._plan_dependencies(self.scope.company(ticker), filing)
+
+    def collect(self, chosen: Mapping[str, Sequence[Filing]]) -> None:
+        """Look at what the probe left. Then the whole plan is known, and it meets the budget
+        check once more before the large files are asked for."""
+        self.look_at(chosen)
+        planned = [r for own in chosen.values() for f in own for r in self.files[f.accession]]
+        self.source.obtain([r for r in planned if r.kind != "schema"])
+
+    def sample(self, ticker: str, filing: Filing) -> Sample | None:
+        """The filing as a sample, unless its listing or one of its schemas is not at hand."""
+        company = self.scope.company(ticker)
+        listing = self.source.document(self.listings[filing.accession])
+        schemas = self._schemas(filing)
+        if listing is None or None in schemas.values():
+            return None
+        names = parse_index(listing, company, filing.accession)
+        held = {str(r.filename): d for r, d in schemas.items() if d is not None}
+        return Sample(company, filing, names, held)
+
+    def _schemas(self, filing: Filing) -> dict[PlannedRequest, bytes | None]:
+        asked = [r for r in self.files[filing.accession] if r.kind == "schema"]
+        return {r: self.source.document(r) for r in asked}
+
+    def _plan_dependencies(self, company: SpikeCompany, filing: Filing) -> None:
+        """What the schemas ask for beyond the names. Most filings ask for nothing more."""
+        data = self.source.document(self.listings[filing.accession])
+        schemas, files = self._schemas(filing), self.files[filing.accession]
+        if data is None or any(
+            d is None and not self.source.missing(r) for r, d in schemas.items()
+        ):
+            return  # a later session has them all, and plans this once
+        requests, gaps = dependency_requests(
+            company,
+            filing.accession,
+            parse_index(data, company, filing.accession),
+            {str(r.filename): d for r, d in schemas.items() if d is not None},
+            frozenset(str(r.filename) for r in files),
+        )
+        if requests or gaps:
+            self.source.plan(f"dependencies:{filing.accession}", requests, gaps)
+            self.files[filing.accession] = (*files, *requests)
+
+
+def _probe(collection: _Collection) -> None:
+    """Look at a few filings of each company first, and let the source weigh what they say
+    about the rest (``probe``). They are ordinary filings of the plan, only taken earlier."""
+    picked = {t: rounds(w) for t, w in collection.windows.items()}
+    looked_at: dict[str, list[Sample | None]] = {t: [] for t in picked}
+    for number in (0, 1):
+        chosen = {t: own[number] for t, own in picked.items()}
+        collection.look_at(chosen)
+        for ticker, filings in chosen.items():
+            looked_at[ticker] += [collection.sample(ticker, f) for f in filings]
+        if collection.source.weigh(forecast(collection.windows, looked_at), last=number == 1):
+            return
 
 
 def walk_supplement(
@@ -191,39 +279,6 @@ def _plan_files(
     return requests
 
 
-def _plan_dependencies(
-    scope: Scope,
-    windows: Mapping[str, Window],
-    listings: Mapping[str, tuple[PlannedRequest, ...]],
-    files: Sequence[PlannedRequest],
-    source: Source,
-) -> list[PlannedRequest]:
-    """What the schemas ask for beyond ``files``. Most filings ask for nothing more."""
-    own: dict[str | None, list[PlannedRequest]] = defaultdict(list)
-    for request in files:
-        own[request.accession].append(request)
-    found: list[PlannedRequest] = []
-    for ticker, window in windows.items():
-        company = scope.company(ticker)
-        for filing, listing in zip(window.filings, listings[ticker], strict=True):
-            data = source.document(listing)
-            asked = [r for r in own[filing.accession] if r.kind == "schema"]
-            schemas = {r: source.document(r) for r in asked}
-            if data is None or any(d is None and not source.missing(r) for r, d in schemas.items()):
-                continue  # a later session has them all, and plans this once
-            requests, gaps = dependency_requests(
-                company,
-                filing.accession,
-                parse_index(data, company, filing.accession),
-                {str(r.filename): d for r, d in schemas.items() if d is not None},
-                frozenset(str(r.filename) for r in own[filing.accession]),
-            )
-            if requests or gaps:
-                source.plan(f"dependencies:{filing.accession}", requests, gaps)
-                found += requests
-    return found
-
-
 class AtHand:
     """A ``Source`` of documents already at hand, by URL. It has no way to send anything."""
 
@@ -243,6 +298,9 @@ class AtHand:
 
     def missing(self, request: PlannedRequest) -> bool:
         return request.url not in self._documents
+
+    def weigh(self, forecast: Forecast, *, last: bool) -> bool:
+        return True  # nothing is sent, so nothing can be saved by stopping
 
 
 class DryRun(AtHand):

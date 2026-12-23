@@ -11,7 +11,6 @@ import gzip
 import hashlib
 import json
 import random
-import re
 import subprocess
 import sys
 import textwrap
@@ -165,17 +164,6 @@ def test_the_full_scope_fits_when_every_fourth_request_has_to_be_repeated(tmp_pa
     assert view.record.attempts + STAGE_2 <= SPIKE_A.max_requests
 
 
-def test_a_need_that_only_schemas_show_is_counted_before_the_instances(tmp_path: Path) -> None:
-    """References without roles make every linkbase necessary, and then the plan is too big."""
-    roles = re.compile(rb'xlink:role="[^"]*LinkbaseRef" ')
-    unclear = {u: roles.sub(b"", d) if u.endswith(".xsd") else d for u, d in CORPUS.items()}
-    offline = sec(documents=unclear)
-    view = start(tmp_path, offline, SPIKE_A)
-    assert stop(view) == ("stopped", "request_budget")
-    assert view.record.attempts == 13 + 97 + 97  # lists, listings and schemas
-    assert not any(url.endswith("_htm.xml") for url in offline.seen)
-
-
 def test_what_a_schema_needs_is_planned_once_even_if_the_schema_came_late(tmp_path: Path) -> None:
     """Caterpillar's filing without roles needs three linkbases that no name announced."""
     scope = replace(SPIKE_A, companies=(SPIKE_A.company("CAT"),))
@@ -205,7 +193,11 @@ def test_the_inventory_says_what_each_filing_depends_on(tmp_path: Path) -> None:
     [incomplete] = [f for f in filings if not f["complete"]]
     assert incomplete["linkbases"] == {"cat-20260930_def.xml": "missing"}
     overview = json.loads((outputs / "summary.json").read_text())
-    assert overview["dependencies"] == {"complete": 31, "incomplete": [incomplete["accession"]]}
+    assert overview["dependencies"] == {
+        "complete": 31,
+        "incomplete": [incomplete["accession"]],
+        "unsupported": [],
+    }
 
 
 def test_a_run_that_needs_exactly_the_limit_completes(tmp_path: Path) -> None:

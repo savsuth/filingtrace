@@ -262,10 +262,11 @@ def _documents(taxonomy: TaxonomySet, files: Mapping[str, bytes], found: _Findin
         if severity := _SET_FINDINGS.get(finding.code):
             detail = f"{finding.location}: {finding.detail}" if finding.location else finding.detail
             found.add(severity, finding.code, finding.subject, detail)
-    linkbase_roles: dict[tuple[str, str | None], str | None] = {
-        (location, ref.href): ref.role
+    needed_refs = {  # one href may be referred to twice, with a role and without
+        (location, ref.href)
         for location, schema in taxonomy.schemas.items()
         for ref in schema.linkbase_refs
+        if facts_depend_on(ref.role)
     }
     for ref in taxonomy.references:
         if ref.status in ("resolved", "no_location"):
@@ -274,7 +275,7 @@ def _documents(taxonomy: TaxonomySet, files: Mapping[str, bytes], found: _Findin
         if ref.status != "missing":  # it leaves the filing, or is no href at all
             found.add("invalid", "reference_invalid", subject, f"{detail}: {ref.status}")
         elif ref.kind == "linkbaseRef":
-            needed = facts_depend_on(linkbase_roles.get((ref.source, ref.raw)))
+            needed = (ref.source, ref.raw) in needed_refs
             found.add("unresolved" if needed else "partial", "missing_linkbase", subject, detail)
         elif ref.kind in ("roleRef", "arcroleRef"):
             found.add("partial", "missing_role_definition", subject, detail)

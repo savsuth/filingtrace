@@ -29,7 +29,7 @@ from weekly_intel.spike_a.assess import (
     combine,
     timeline,
 )
-from weekly_intel.spike_a.dependencies import filing_dependencies
+from weekly_intel.spike_a.dependencies import filing_dependencies, forecast_line, totals
 from weekly_intel.spike_a.journal import Outcome, RunRecord
 from weekly_intel.spike_a.observe import (
     QUESTIONS,
@@ -264,6 +264,7 @@ def summary(run_id: str, record: RunRecord, scope: Scope) -> dict[str, Any]:
             "max_file_bytes": scope.max_file_bytes,
             "min_free_bytes": scope.min_free_bytes,
         },
+        "forecast": record.forecast,
         "gaps": [g.as_json() for g in record.gaps],
         "not_downloaded": [
             {"request": rid, "status": o.status, "reason": o.reason}
@@ -320,8 +321,16 @@ def _markdown(
                 ),
                 ("Documents", json.dumps(overview["documents"])),
                 *(
-                    [("Filings with every collectable dependency", found["complete"])]
+                    [
+                        ("Filings with every collectable dependency", found["complete"]),
+                        ("Filings with unsupported constructs", len(found["unsupported"])),
+                    ]
                     if (found := overview.get("dependencies"))
+                    else []
+                ),
+                *(
+                    [("Forecast before most listings", forecast_line(overview["forecast"]))]
+                    if overview["forecast"]
                     else []
                 ),
                 ("Gaps", len(overview["gaps"])),
@@ -469,20 +478,28 @@ def _primary_stage(
     return Stage(run_id, record, filings, observations), documents, unreadable
 
 
+def dependency_report(
+    documents: Iterable[CompanyDocuments], record: RunRecord, store: DocumentStore
+) -> dict[str, Any]:
+    """What dependencies.json holds. It can be made at any time, whatever the run's state."""
+    return {
+        "mode": record.header["mode"],
+        "forecast": record.forecast,
+        "filings": filing_dependencies(documents, record, store),
+    }
+
+
 def write_primary_outputs(
     directory: Path, run_id: str, record: RunRecord, scope: Scope, store: DocumentStore
 ) -> dict[str, str]:
     """A primary run's four files, from this run's documents alone."""
     stage, documents, unreadable = _primary_stage(run_id, record, scope, store)
     assessment = assess(stage.observations, record, scope)
-    dependencies = filing_dependencies(documents, record, store)
+    dependencies = dependency_report(documents, record, store)
     overview = {
         **summary(run_id, record, scope),
         "unreadable_in_store": unreadable,
-        "dependencies": {
-            "complete": sum(1 for f in dependencies if f["complete"]),
-            "incomplete": [f["accession"] for f in dependencies if not f["complete"]],
-        },
+        "dependencies": totals(dependencies["filings"]),
         "timeline": timeline(stage, None, None),
         "observations": {oid: asdict(a) for oid, a in assessment.items()},
     }
@@ -491,7 +508,7 @@ def write_primary_outputs(
         {
             "summary.json": _json(overview),
             "observations.jsonl": _jsonl(stage.observations, record.header["mode"]),
-            "dependencies.json": _json({"mode": record.header["mode"], "filings": dependencies}),
+            "dependencies.json": _json(dependencies),
             "report.md": _markdown(overview, stage.observations, assessment),
         },
     )

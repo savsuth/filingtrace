@@ -687,6 +687,14 @@ def test_a_changed_stage_1_history_invalidates_the_stage_2_authorization(setup: 
 # The amended collection scope (2026-12-23) ------------------------------------------------------
 
 
+def test_an_authorization_for_the_plan_before_the_probe_is_refused(setup: Setup) -> None:
+    """The same requests, in another order and with another way to stop: another plan."""
+    before = {**setup.plan(), "runner_version": "spike-a-runner/4", "planner_sha256": "0" * 64}
+    with pytest.raises(AuthorizationError, match="plan_hash differs"):
+        setup.start(setup.authorize(before))
+    setup.nothing_happened()
+
+
 def test_an_authorization_for_the_plan_before_the_amendment_is_refused(setup: Setup) -> None:
     """It allowed the linkbases of the latest reports only. The amended plan needs its own."""
     now = setup.plan()

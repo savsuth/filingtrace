@@ -17,6 +17,9 @@ from weekly_intel.spike_a.scope import SPIKE_A
 STAGE_2 = 2 + 4 * 2
 # A company's latest 10-K and 10-Q: three more linkbases and FilingSummary.xml, each.
 LATEST = 2 * 4
+# A filing whose schema does not say what its linkbases hold: the calculation, label and
+# presentation linkbases too. The latest reports have them already.
+UNSTATED = 3
 
 
 @dataclass(frozen=True)
@@ -49,9 +52,10 @@ def budget(requests: Iterable[PlannedRequest]) -> Budget:
     return Budget(dict(sorted(counts.items())))
 
 
-def expected(filings: int, pages: int) -> Budget:
+def expected(filings: int, pages: int, *, unstated: bool = False) -> Budget:
     """The cost before anything is known: every filing with one schema and one definition
-    linkbase, and ``pages`` older submissions pages in all."""
+    linkbase, and ``pages`` older submissions pages in all. ``unstated``: as if no schema said
+    what its linkbases hold."""
     companies = len(SPIKE_A.companies)
     return Budget(
         {
@@ -60,6 +64,8 @@ def expected(filings: int, pages: int) -> Budget:
             "R3": filings,
             "R4": filings,
             "R5": filings,
-            "R6": filings + companies * LATEST,
+            "R6": filings
+            + companies * LATEST
+            + (UNSTATED * (filings - 2 * companies) if unstated else 0),
         }
     )

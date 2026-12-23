@@ -6,6 +6,7 @@ here. Expected findings are worked out from the defect, by hand.
 
 from __future__ import annotations
 
+import random
 import socket
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -22,6 +23,8 @@ from weekly_intel.extract.taxonomy_library import (
     TaxonomyLibraryError,
     add_documents,
 )
+from weekly_intel.spike_a.plan import dependency_requests, filing_requests
+from weekly_intel.spike_a.scope import SPIKE_A
 from weekly_intel.synthetic.taxonomy import (
     ARCROLE,
     CORE,
@@ -483,9 +486,9 @@ def test_official_documents_are_not_added_to_an_invented_library(tmp_path: Path)
 
 # What the collection must bring ---------------------------------------------------------------
 
-UNCLEAR = schema(NS, "f", OWN, imports=IMPORTS, linkbases=LINKBASES).replace(
-    b'xlink:role="http://www.xbrl.org/2003/role/calculationLinkbaseRef" ', b""
-)
+SCHEMA = schema(NS, "f", OWN, imports=IMPORTS, linkbases=LINKBASES)
+CALCULATION = b'xlink:role="http://www.xbrl.org/2003/role/calculationLinkbaseRef" '
+UNCLEAR = SCHEMA.replace(CALCULATION, b"")
 
 
 @pytest.mark.parametrize(
@@ -510,3 +513,51 @@ def test_the_needed_linkbases_are_exactly_those_without_which_facts_are_refused(
         filing, without=filing.without | (documents.keys() - {"f.xsd", *needed})
     ).resolve()
     assert only.usable
+
+
+def test_a_linkbase_referred_to_with_and_without_a_role_is_needed() -> None:
+    """The reference without a role counts, wherever it stands: it may hold definitions."""
+    [stated] = [line for line in SCHEMA.splitlines() if b"f_cal.xml" in line]
+    unstated = stated.replace(CALCULATION, b"")
+    for pair in ([stated, unstated], [unstated, stated]):
+        data = SCHEMA.replace(stated, b"\n".join(pair))
+        assert needed_linkbases({"f.xsd": data}) == ("f_cal.xml", "f_def.xml")
+        filing = Filing(files={"f.xsd": data}, without=frozenset({"f_cal.xml"}))
+        assert filing.resolve().status == "unresolved"
+
+
+HREFS = ("{}", "{}", "{}", "./{}", "{}#part", " {} ", "sub/{}", "../{}", "f%5F{}")
+ROLES = ("definition", "label", "presentation", "calculation", "reference", "other", None, None)
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_the_planner_and_the_resolver_never_disagree(seed: int) -> None:
+    """Random references. What the planner collects without a gap can always be used, and a gap
+    it records always refuses the facts: neither side is laxer than the other."""
+    rnd = random.Random(seed)  # noqa: S311 - a reproducible choice, not a secret
+    references = ""
+    for name, _ in LINKBASES:
+        for href in ["{}", *rnd.choices(HREFS, k=rnd.choice([0, 0, 1]))]:
+            role = rnd.choice(ROLES)
+            stated = f'xlink:role="http://www.xbrl.org/2003/role/{role}LinkbaseRef" '
+            references += (
+                f'<link:linkbaseRef xlink:type="simple" xlink:href="{href.format(name)}" '
+                f"{stated if role else ''}"
+                'xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>'
+            )
+    annotation = f"<xs:annotation><xs:appinfo>{references}</xs:appinfo></xs:annotation>"
+    filing = Filing(files={"f.xsd": schema(NS, "f", OWN, imports=IMPORTS, extra=annotation)})
+    documents = filing.documents()
+    company, accession = SPIKE_A.companies[0], "0009999001-26-000001"
+    names = sorted([*documents, "f_htm.xml"])
+    requests, _ = filing_requests(company, accession, names, linkbases=False)
+    planned = frozenset(str(r.filename) for r in requests)
+    schemas = {"f.xsd": documents["f.xsd"]}
+    more, gaps = dependency_requests(company, accession, names, schemas, planned)
+    collected = planned | {str(r.filename) for r in more}
+
+    found = replace(filing, without=frozenset(documents) - collected).resolve()
+    assert found.usable == (not gaps), (gaps, found.explanation)
+    for name in needed_linkbases(schemas):
+        without = replace(filing, without=frozenset({name})).resolve()
+        assert not without.usable, name
