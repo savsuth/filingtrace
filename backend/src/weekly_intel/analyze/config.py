@@ -31,6 +31,8 @@ class CanonicalConcept(_Model):
     period_type: Literal["duration", "instant"]
     unit_kind: Literal["monetary", "per_share", "shares", "pure"]
     applies_to: tuple[Archetype, ...] = Field(min_length=1)
+    never_negative: bool = False
+    """An amount below zero is a sign or tagging error, not a figure to calculate with."""
 
 
 class Metric(_Model):

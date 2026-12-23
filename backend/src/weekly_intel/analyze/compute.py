@@ -7,7 +7,8 @@ changed, so a second run writes nothing.
 2. ``coverage``: per company, quarter and canonical concept, the fact or derived quarter
    that answers it, or why none does (ADR 0001, 9).
 3. ``metrics``: the formulas of ``config/metrics.yaml`` over the present cells. A metric whose
-   inputs belong to different versions of restated accounts is withheld (``db/vintage``).
+   inputs belong to different versions of restated accounts is withheld (``db/vintage``), and
+   so is growth between quarters of different length.
 """
 
 from __future__ import annotations
@@ -15,28 +16,45 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, replace
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Connection, Engine, text
 
-from weekly_intel.analyze.config import MetricsConfig, concept_ref
-from weekly_intel.analyze.formula import FORMULA_ENGINE_VERSION, Input, NotMeaningfulError
+from weekly_intel.analyze.config import Metric, MetricsConfig, concept_ref
+from weekly_intel.analyze.formula import (
+    FORMULA_ENGINE_VERSION,
+    Formula,
+    Input,
+    NotMeaningfulError,
+)
 from weekly_intel.db.facts import claims_as_of, company_calendar, concept_ids, period_ids
 from weekly_intel.db.knowledge import ChangeSet, knowledge_transaction
-from weekly_intel.db.vintage import Basis, basis, mixed, vintages
+from weekly_intel.db.vintage import (
+    Basis,
+    basis,
+    divided,
+    histories,
+    mixed,
+    restatement_dates,
+    vintage,
+)
 from weekly_intel.extract.intervals import Derived, Reported, difference
 from weekly_intel.extract.periods import FiscalCalendar, discrete_quarter_inputs
 from weekly_intel.universe import Archetype
 
 FORMULA_VERSION = "formulas/1"
-COVERAGE_RULES_VERSION = "coverage-rules/2"
+COVERAGE_RULES_VERSION = "coverage-rules/3"
 _ALL_SEQ = 2**62
+_ZERO = Decimal(0)
+_WEEK = 7
 
 Dates = tuple[date | None, date]
 Claim = Mapping[str, Any]
+_Restated = Mapping[tuple[int, str], set[datetime]]
 
 _UNITS = {
     "monetary": re.compile(r"^iso4217:[A-Z]{3}$"),
@@ -422,38 +440,33 @@ def _filed_quarters(connection: Connection, company_id: int) -> dict[date, str]:
     return states
 
 
-def _mixed_vintages(connection: Connection, company_id: int) -> set[int]:
-    """Derived quarters that subtract a restated value from one filed before the restatement.
+def _divided_quarters(connection: Connection, company_id: int) -> set[int]:
+    """Derived quarters that subtract an amount of one version of the accounts from another.
 
-    A later 10-Q can restate last year's nine months while the full year still has its old
-    value. Their difference then mixes two versions of the accounts, and no reported fourth
-    quarter exists to reveal it.
+    An annual report can leave a sold business out of the year while the nine months, last
+    filed before it, still contain it. The difference looks like a weak fourth quarter, and no
+    reported one exists to reveal it.
     """
+    filed = histories(connection, company_id)
+    restated = restatement_dates(filed)
     rows = connection.execute(
         text(
-            "WITH claim AS (SELECT f.* FROM fact f "
-            "  JOIN fact_extraction e ON e.id = f.extraction_id "
-            "  WHERE f.company_id = :c AND e.ended_change_set_id IS NULL) "
-            "SELECT DISTINCT i.calculation_id FROM calculation_input i "
-            "JOIN calculation k ON k.id = i.calculation_id AND k.ended_change_set_id IS NULL "
-            "JOIN calculation_input j ON j.calculation_id = i.calculation_id AND j.role <> i.role "
-            "CROSS JOIN LATERAL (SELECT max(o.filed_at) AS at FROM claim o "
-            "  WHERE (o.period_id, o.concept_id, o.dimension_set_id, o.unit) "
-            "      = (i.input_period_id, i.concept_id, i.dimension_set_id, i.unit) "
-            "  AND o.value <> i.value) old "
-            "CROSS JOIN LATERAL (SELECT min(o.filed_at) AS at FROM claim o "
-            "  WHERE (o.period_id, o.concept_id, o.dimension_set_id, o.unit) "
-            "      = (i.input_period_id, i.concept_id, i.dimension_set_id, i.unit) "
-            "  AND o.filed_at > old.at) restated "
-            "WHERE i.company_id = :c AND restated.at IS NOT NULL "
-            "AND NOT EXISTS (SELECT 1 FROM claim b "
-            "  WHERE (b.period_id, b.concept_id, b.dimension_set_id, b.unit) "
-            "      = (j.input_period_id, j.concept_id, j.dimension_set_id, j.unit) "
-            "  AND b.filed_at >= restated.at)"
+            "SELECT i.calculation_id, i.role, i.concept_id, i.input_period_id, i.unit "
+            "FROM calculation_input i JOIN calculation k ON k.id = i.calculation_id "
+            "AND k.ended_change_set_id IS NULL WHERE i.company_id = :c"
         ),
         {"c": company_id},
-    ).scalars()
-    return {int(i) for i in rows}
+    )
+    inputs: dict[tuple[int, int, str], dict[str, Basis]] = {}
+    for calculation, role, concept, period, unit in rows:
+        found = basis([vintage(filed[concept, period, unit])])
+        if found is not None:
+            inputs.setdefault((int(calculation), concept, unit), {})[role] = found
+    return {
+        calculation
+        for (calculation, concept, unit), bases in inputs.items()
+        if divided(bases, restated[concept, unit]) is not None
+    }
 
 
 def _company_cells(
@@ -475,7 +488,20 @@ def _company_cells(
             {"c": company.id},
         )
     }
-    mixed = _mixed_vintages(connection, company.id)
+    divided_quarters = _divided_quarters(connection, company.id)
+    reported = {
+        int(c["claim_id"]): (c["value_low"], c["value_high"])
+        for claims in data.claims.values()
+        for c in claims
+        if c["claim_kind"] != "rejection"
+    }
+    derived = {i: (v.low, v.high) for i, v in calculations.values()}
+
+    def interval(cell: _Cell) -> tuple[Decimal, Decimal]:
+        if cell.fact_id is not None:
+            return reported[cell.fact_id]
+        return derived[cell.calculation_id] if cell.calculation_id is not None else (_ZERO, _ZERO)
+
     filed = _filed_quarters(connection, company.id)
     cells: dict[tuple[Dates, str], _Cell] = {}
     for year in data.calendar.years:
@@ -497,16 +523,38 @@ def _company_cells(
                     data,
                     mapping,
                     calculations,
+                    divided_quarters,
                     filed.get(end),
                 )
-                if cell is not None and cell.state == "present" and cell.calculation_id in mixed:
+                if (
+                    cell is not None
+                    and cell.state == "present"
+                    and cell.calculation_id in divided_quarters
+                ):
                     cell = _Cell(
                         "needs_review",
                         calculation_id=cell.calculation_id,
-                        reason="one input was restated after the other was last filed",
+                        reason="the accounts were restated after one input was last filed",
+                    )
+                if cell is not None and concept.never_negative and interval(cell)[1] < 0:
+                    cell = replace(
+                        cell, state="needs_review", reason="negative, which this amount never is"
                     )
                 if cell is not None:
                     cells[dates, concept.key] = cell
+            whole, cost, profit = (
+                cells.get(((start, end), key), _Cell("not_reported"))
+                for key in ("revenue", "cost_of_revenue", "gross_profit")
+            )
+            if whole.state == cost.state == profit.state == "present":
+                (w, c, p) = (interval(whole), interval(cost), interval(profit))
+                if w[1] - c[0] < p[0] or p[1] < w[0] - c[1]:
+                    # The tag does not hold all of the cost the company deducts, or more.
+                    cells[(start, end), "cost_of_revenue"] = replace(
+                        cost,
+                        state="needs_review",
+                        reason="revenue less this amount is not the reported gross profit",
+                    )
     return cells
 
 
@@ -518,6 +566,7 @@ def _resolve_cell(
     data: _CompanyData,
     mapping: CompanyMap,
     calculations: Mapping[tuple[int, Dates, str], tuple[int, Derived]],
+    divided_quarters: Collection[int],
     filed: str | None,
 ) -> _Cell | None:
     """None: no filing covers the quarter and nothing in later filings mentions it."""
@@ -540,9 +589,14 @@ def _resolve_cell(
             if claims:
                 claim = claims[0]
                 fact_id = int(claim["claim_id"])
-                if derived and not (
-                    claim["value_low"] <= derived[0][1].high
-                    and derived[0][1].low <= claim["value_high"]
+                # A difference between two versions of the accounts disproves nothing.
+                if (
+                    derived
+                    and derived[0][0] not in divided_quarters
+                    and not (
+                        claim["value_low"] <= derived[0][1].high
+                        and derived[0][1].low <= claim["value_high"]
+                    )
                 ):
                     return _Cell(
                         "needs_review",
@@ -636,6 +690,7 @@ class _Source:
     value: Derived | None
     decimals: object
     period_type: str
+    days: int  # 1 for a balance
     basis: Basis | None  # of present cells
 
 
@@ -644,7 +699,7 @@ def compute_metrics(engine: Engine, config: MetricsConfig, *, run_id: int) -> in
     written = 0
     for company in enabled_companies(engine):
         with knowledge_transaction(engine, run_id=run_id, stage="metrics") as change_set:
-            quarters, sources = _metric_sources(change_set.connection, company.id)
+            quarters, sources, restated = _metric_sources(change_set.connection, company.id)
             for index, period_id in quarters.items():
                 for metric in config.metrics:
                     applies = company.archetype in metric.applies_to
@@ -653,7 +708,7 @@ def compute_metrics(engine: Engine, config: MetricsConfig, *, run_id: int) -> in
                         for item in metric.parsed.inputs
                     }
                     state, reason, value = (
-                        _outcome(metric.unit, metric.parsed.evaluate, inputs)
+                        _outcome(metric, inputs, restated)
                         if applies
                         else ("not_applicable", f"not used for {company.archetype} companies", None)
                     )
@@ -670,8 +725,9 @@ def compute_metrics(engine: Engine, config: MetricsConfig, *, run_id: int) -> in
 
 def _metric_sources(
     connection: Connection, company_id: int
-) -> tuple[dict[int, int], dict[tuple[int, str], _Source]]:
-    """Quarter period ids, and cells, by quarter number (fiscal year * 4 + quarter)."""
+) -> tuple[dict[int, int], dict[tuple[int, str], _Source], _Restated]:
+    """Quarter period ids, and cells, by quarter number (fiscal year * 4 + quarter), and when
+    each concept was restated."""
     rows = connection.execute(
         text(
             "SELECT p.fiscal_year * 4 + p.fiscal_quarter AS index, p.kind, k.key, v.state, "
@@ -679,6 +735,7 @@ def _metric_sources(
             "coalesce(f.concept_id, s.concept_id) AS concept_id, coalesce(f.unit, s.unit) AS unit, "
             "coalesce(f.value, c.value) AS value, coalesce(f.value_low, c.value_low) AS low, "
             "coalesce(f.value_high, c.value_high) AS high, f.decimals, k.period_type, "
+            "coalesce(p.end_date - p.start_date, 0) + 1 AS days, "
             "CASE WHEN f.id IS NOT NULL THEN ARRAY[f.period_id] ELSE ARRAY("
             "  SELECT i.input_period_id FROM calculation_input i WHERE i.calculation_id = c.id) "
             "END AS stated_periods "
@@ -691,7 +748,7 @@ def _metric_sources(
         ),
         {"c": company_id},
     ).mappings()
-    filed = vintages(connection, company_id)
+    filed = histories(connection, company_id)
     quarters: dict[int, int] = {}
     sources: dict[tuple[int, str], _Source] = {}
     for row in rows:
@@ -708,15 +765,17 @@ def _metric_sources(
             value=None if row["value"] is None else Derived(row["value"], row["low"], row["high"]),
             decimals=row["decimals"],
             period_type=row["period_type"],
+            days=row["days"],
             basis=basis(
-                filed[row["concept_id"], period, row["unit"]] for period in row["stated_periods"]
+                vintage(filed[row["concept_id"], period, row["unit"]])
+                for period in row["stated_periods"]
             ),
         )
-    return dict(sorted(quarters.items())), sources
+    return dict(sorted(quarters.items())), sources, restatement_dates(filed)
 
 
 def _outcome(
-    unit: str, evaluate: Any, inputs: Mapping[Input, _Source | None]
+    metric: Metric, inputs: Mapping[Input, _Source | None], restated: _Restated
 ) -> tuple[str, str | None, Derived | None]:
     review = [i.alias for i, s in inputs.items() if s is not None and s.state == "needs_review"]
     if review:
@@ -730,7 +789,7 @@ def _outcome(
         return "missing_input", "missing: " + ", ".join(missing), None
     values = {i: s.value for i, s in inputs.items() if s is not None and s.value is not None}
     units = {s.unit for s in inputs.values() if s is not None}
-    if len(units) != 1 or (unit == "USD" and units != {"iso4217:USD"}):
+    if len(units) != 1 or (metric.unit == "USD" and units != {"iso4217:USD"}):
         return "needs_review", f"inputs in different units: {sorted(map(str, units))}", None
     concepts: dict[str, set[int | None]] = {}
     for item, source in inputs.items():
@@ -747,18 +806,72 @@ def _outcome(
             if s is not None and s.period_type == kind and s.basis is not None
         }
         if (pair := mixed(found)) is not None:
-            restated, older = pair
-            on = found[restated].restated_at
+            changed_one, older = pair
+            on = found[changed_one].restated_at
             return (
                 "needs_review",
-                f"different versions of the accounts: {restated} was restated on {on:%Y-%m-%d}, "
+                f"different versions of the accounts: {changed_one} was restated on {on:%Y-%m-%d}, "
                 f"and {older} was last filed before that",
                 None,
             )
+    known = {i: s for i, s in inputs.items() if s is not None}
+    if (problem := _one_concept(known, restated)) is not None:
+        return "needs_review", problem, None
+    if (problem := _unequal_quarters(metric.parsed, known)) is not None:
+        return "not_meaningful", problem, None
     try:
-        return "present", None, evaluate(values)
+        return "present", None, metric.parsed.evaluate(values)
     except NotMeaningfulError as exc:
         return "not_meaningful", str(exc), None
+
+
+def _one_concept(inputs: Mapping[Input, _Source], restated: _Restated) -> str | None:
+    """Why quarters of one concept cannot be set side by side, if they cannot."""
+    for concept in sorted({i.concept for i in inputs}):
+        found = {i.alias: s for i, s in inputs.items() if i.concept == concept}
+        bases = {alias: s.basis for alias, s in found.items() if s.basis is not None}
+        source = next(iter(found.values()))
+        if len(bases) < 2 or source.concept_id is None or source.unit is None:
+            continue
+        older = divided(bases, restated[source.concept_id, source.unit])
+        if older is not None:
+            return (
+                f"different versions of the accounts: earlier amounts of {concept} were restated "
+                f"on {older[1]:%Y-%m-%d}, and {older[0]} was last filed before that"
+            )
+        newest = max(b.since for b in bases.values())
+        if not source.unit.startswith("iso4217:") or "/" in source.unit:
+            for alias, b in sorted(bases.items()):
+                if b.last_filed < newest:
+                    return (
+                        f"no report repeats {alias} beside the later figure, so a share split "
+                        "between them would not show"
+                    )
+    return None
+
+
+def _unequal_quarters(formula: Formula, inputs: Mapping[Input, _Source]) -> str | None:
+    """Growth between quarters of 13 and 14 weeks is mostly the extra week. Averages, such as
+    the share count, and ratios within the same quarters are not affected."""
+    for sides in formula.ratios:
+        above, below = (
+            {
+                i.offset: i
+                for i in side
+                if inputs[i].period_type == "duration" and inputs[i].unit != "xbrli:shares"
+            }
+            for side in sides
+        )
+        if not above or not below or set(above) == set(below):
+            continue
+        spans = [sum(inputs[i].days for i in side.values()) for side in (above, below)]
+        if abs(spans[0] - spans[1]) >= _WEEK:
+            names = [" + ".join(i.alias for i in side.values()) for side in (above, below)]
+            return (
+                f"quarters of different length: {names[0]} covers {spans[0] // _WEEK} weeks and "
+                f"{names[1]} {spans[1] // _WEEK} weeks"
+            )
+    return None
 
 
 def _write_metric(

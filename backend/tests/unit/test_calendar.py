@@ -94,3 +94,14 @@ def test_contradicting_labels_and_dates_are_refused() -> None:
 
     with pytest.raises(InvalidCalendarError, match="ends on"):
         build_calendar([cover(2025, None, year), cover(2025, None, (year[0], date(2025, 12, 27)))])
+
+
+def test_a_change_of_year_end_is_refused_and_never_bridged() -> None:
+    """Six months lie between the two years. Quarter arithmetic must never reach across them."""
+    with pytest.raises(InvalidCalendarError, match="fiscal year 2023 ends on"):
+        build_calendar(
+            [
+                cover(2023, None, (date(2022, 7, 1), date(2023, 6, 30))),
+                cover(2024, None, (date(2024, 1, 1), date(2024, 12, 31))),
+            ]
+        )

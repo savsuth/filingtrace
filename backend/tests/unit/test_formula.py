@@ -89,3 +89,11 @@ def test_the_interval_holds_every_value_the_inputs_allow() -> None:
             true = (a + w - b - x) / (c + y) - (a + w) * 2 / (d + z)
             assert Fraction(result.low) <= true <= Fraction(result.high)
         assert result.low <= result.value <= result.high
+
+
+def test_a_ratio_knows_which_quarters_stand_on_each_side() -> None:
+    growth = parse_formula("(a + b[-1]) / a[-4] - c / d")
+    offsets = [({i.offset for i in above}, {i.offset for i in below})
+               for above, below in growth.ratios]  # fmt: skip
+    assert sorted(map(str, offsets)) == ["({0, -1}, {-4})", "({0}, {0})"]
+    assert parse_formula("a - b").ratios == ()

@@ -79,6 +79,8 @@ def segment_growth(connection: Connection, filing_id: int) -> dict[str, Any] | N
     earlier = _earlier(segments, start, end)
     if earlier is None:
         return {**result, "withheld": "the report shows no segment figures for a year earlier"}
+    if abs((end - start) - (earlier[1] - earlier[0])) >= timedelta(days=7):
+        return {**result, "withheld": "one of the two periods is a week longer than the other"}
     concepts = {(r["concept"], r["unit"]) for r in segments if r["end_date"] == end}
     if len(concepts) != 1:
         return {**result, "withheld": "segment revenue is reported under more than one tag"}

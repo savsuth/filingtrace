@@ -10,7 +10,7 @@ import pytest
 
 from tests.conftest import REPO_DIR
 from weekly_intel.analyze.config import SignalRule, load_metrics
-from weekly_intel.db.vintage import Basis, Filed, basis, mixed, vintage
+from weekly_intel.db.vintage import Basis, Filed, basis, divided, mixed, vintage
 from weekly_intel.publish.trends import breadth, group_trends, movement
 
 METRICS = {m.key: m for m in load_metrics(REPO_DIR / "config").metrics}
@@ -70,8 +70,8 @@ def test_a_rounder_statement_of_the_same_amount_is_not_a_restatement() -> None:
 
 
 def test_inputs_of_two_versions_are_found() -> None:
-    restated = Basis(day(8), day(8))
-    old, repeated = Basis(None, day(5)), Basis(None, day(9))
+    restated = Basis(day(8), day(8), day(8))
+    old, repeated = Basis(None, day(5), day(5)), Basis(None, day(5), day(9))
 
     assert mixed({"revenue": restated, "revenue[-4]": old}) == ("revenue", "revenue[-4]")
     assert mixed({"revenue": restated, "revenue[-4]": repeated}) is None
@@ -82,7 +82,17 @@ def test_inputs_of_two_versions_are_found() -> None:
 def test_a_derived_quarter_is_as_old_as_its_older_half() -> None:
     year = vintage([filed(400, day(2), 1)])
     nine_months = vintage([filed(300, day(1), 0), filed(290, day(11), 5)])
-    assert basis([year, nine_months]) == Basis(day(11), day(2))
+    assert basis([year, nine_months]) == Basis(day(11), day(11), day(2))
+
+
+def test_a_restatement_of_any_period_divides_the_quarters_of_a_concept() -> None:
+    older, newer = Basis(None, day(5), day(5)), Basis(None, day(8), day(8))
+    unchanged = Basis(None, day(5), day(9))  # repeated after the restatement as it was
+
+    assert divided({"revenue": newer, "revenue[-1]": older}, {day(8)}) == ("revenue[-1]", day(8))
+    assert divided({"revenue": newer, "revenue[-1]": older}, {day(4), day(9)}) is None
+    assert divided({"revenue": newer, "revenue[-1]": unchanged}, {day(8)}) is None
+    assert divided({"revenue": unchanged, "revenue[-1]": older}, {day(8)}) is None
 
 
 # --- Trends -----------------------------------------------------------------------------------

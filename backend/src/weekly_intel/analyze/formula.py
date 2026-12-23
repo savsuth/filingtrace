@@ -27,7 +27,7 @@ from decimal import (
 
 from weekly_intel.extract.intervals import Derived
 
-FORMULA_ENGINE_VERSION = "metrics/2"
+FORMULA_ENGINE_VERSION = "metrics/3"
 
 _DIGITS = 40
 _TRAPS = [InvalidOperation, DivisionByZero, Overflow]
@@ -58,6 +58,8 @@ class Input:
 class Formula:
     text: str
     inputs: tuple[Input, ...]
+    ratios: tuple[tuple[frozenset[Input], frozenset[Input]], ...]
+    """The inputs above and below the line of each division."""
     _tree: ast.expr
 
     def evaluate(self, values: Mapping[Input, Derived]) -> Derived:
@@ -73,7 +75,19 @@ def parse_formula(text: str) -> Formula:
     _check(tree, text, found)
     if not found:
         raise FormulaError(f"{text!r} uses no input")
-    return Formula(text, tuple(sorted(found, key=lambda i: (i.concept, -i.offset))), tree)
+    ratios = tuple(
+        (_inputs(node.left), _inputs(node.right))
+        for node in ast.walk(tree)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)
+    )
+    return Formula(text, tuple(sorted(found, key=lambda i: (i.concept, -i.offset))), ratios, tree)
+
+
+def _inputs(node: ast.expr) -> frozenset[Input]:
+    if isinstance(node, ast.BinOp):
+        return _inputs(node.left) | _inputs(node.right)
+    found = _input(node)
+    return frozenset() if found is None else frozenset({found})
 
 
 def _check(node: ast.expr, text: str, found: set[Input]) -> None:

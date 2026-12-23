@@ -569,8 +569,8 @@ def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvi
         f"m.ended_change_set_id IS NULL AS is_current, {_POINT}, "
         "coalesce((SELECT array_agg(g.slug ORDER BY g.slug) FROM company_peer_group n "
         "  JOIN peer_group g ON g.id = n.peer_group_id "
-        "  WHERE n.company_id = c.id AND n.valid_to IS NULL), '{}') AS peer_groups "
-        "FROM metric_value m "
+        "  WHERE n.company_id = c.id AND n.valid_to IS NULL), '{}') AS peer_groups, "
+        "'captive_finance' = ANY(c.flags) AS captive_finance FROM metric_value m "
         "JOIN company c ON c.id = m.company_id JOIN fiscal_period p ON p.id = m.period_id "
         "WHERE m.id = :m",
         m=identity,
@@ -643,6 +643,11 @@ def _limitations(
     found: list[str] = []
     if not row["is_current"]:
         found.append("Replaced since: an input was restated or its rule changed.")
+    if row["captive_finance"]:
+        found.append(
+            "The consolidated accounts include a financing business, which distorts comparisons "
+            "of debt, cash flow and margins with other companies."
+        )
     unchecked = sorted(
         {
             i["concept"].replace("_", " ")

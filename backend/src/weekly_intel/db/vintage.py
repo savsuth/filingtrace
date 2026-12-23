@@ -5,6 +5,10 @@ rounding explains, the accounts of that period were restated on the day of that 
 growth rate or a margin is only meaningful if its inputs belong to one version, so an amount
 restated on day T must not be set against one that was last filed before T: nobody has said
 what that one would be on the new basis.
+
+The same holds for the amounts first filed on day T. A report that restates one earlier period
+of a concept states its own period on the new basis too, although nothing marks it as restated.
+``divided`` therefore looks at every restatement of the concept, whichever period showed it.
 """
 
 from __future__ import annotations
@@ -80,6 +84,16 @@ def vintages(connection: Connection, company_id: int) -> dict[Key, Vintage]:
     return {key: vintage(filed) for key, filed in histories(connection, company_id).items()}
 
 
+def restatement_dates(
+    filed: Mapping[Key, Iterable[Filed]],
+) -> dict[tuple[int, str], set[datetime]]:
+    """When any period of a concept, in a unit, was restated."""
+    found: dict[tuple[int, str], set[datetime]] = {}
+    for (concept, _, unit), history in filed.items():
+        found.setdefault((concept, unit), set()).update(after.at for _, after in changes(history))
+    return found
+
+
 def published(connection: Connection, company_id: int) -> dict[int, tuple[datetime, datetime]]:
     """Per current metric value: when its inputs were all first filed, and when the versions
     it uses were (later, if one was restated)."""
@@ -106,9 +120,11 @@ def published(connection: Connection, company_id: int) -> dict[int, tuple[dateti
 
 @dataclass(frozen=True)
 class Basis:
-    """The version of the accounts that one input of a metric belongs to."""
+    """The version of the accounts that one input of a metric belongs to: its amount was filed
+    from ``since`` to ``last_filed``."""
 
     restated_at: datetime | None
+    since: datetime
     last_filed: datetime
 
 
@@ -118,7 +134,23 @@ def basis(amounts: Iterable[Vintage]) -> Basis | None:
     if not known:
         return None
     restated = [v.restated.at for v in known if v.restated is not None]
-    return Basis(max(restated, default=None), min(v.latest.at for v in known))
+    return Basis(
+        max(restated, default=None),
+        max((v.restated or v.first).at for v in known),
+        min(v.latest.at for v in known),
+    )
+
+
+def divided(
+    inputs: Mapping[str, Basis], restated: Iterable[datetime]
+) -> tuple[str, datetime] | None:
+    """Amounts of one concept that no single version of the accounts holds: the older one, and
+    the day of the restatement between them. An amount repeated unchanged after a restatement
+    belongs to both versions."""
+    older = min(inputs, key=lambda name: (inputs[name].last_filed, name))
+    newest = max(b.since for b in inputs.values())
+    day = max((at for at in restated if inputs[older].last_filed < at <= newest), default=None)
+    return None if day is None else (older, day)
 
 
 def mixed(inputs: Mapping[str, Basis]) -> tuple[str, str] | None:

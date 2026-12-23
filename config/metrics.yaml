@@ -7,32 +7,35 @@
 # A formula works on discrete fiscal quarters. "revenue[-4]" is the same quarter one year
 # earlier; balance sheet items are read at the end of the quarter. Only + - * / and whole
 # numbers are allowed, and code computes every value exactly (analyze/formula.py).
+#
+# never_negative: a value below zero is a sign or tagging error. It is withheld for review, so
+# that, for example, an outflow filed as a negative number never adds to free cash flow.
 canonical_concepts:
-  - {key: revenue, name: Revenue, period_type: duration, unit_kind: monetary, applies_to: [standard, bank]}
-  - {key: cost_of_revenue, name: Cost of revenue, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: revenue, name: Revenue, period_type: duration, unit_kind: monetary, applies_to: [standard, bank], never_negative: true}
+  - {key: cost_of_revenue, name: Cost of revenue, period_type: duration, unit_kind: monetary, applies_to: [standard], never_negative: true}
   - {key: gross_profit, name: Gross profit as reported, period_type: duration, unit_kind: monetary, applies_to: [standard]}
-  - {key: operating_expenses, name: Operating expenses, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: operating_expenses, name: Operating expenses, period_type: duration, unit_kind: monetary, applies_to: [standard], never_negative: true}
   - {key: operating_income, name: Operating income, period_type: duration, unit_kind: monetary, applies_to: [standard]}
   - {key: net_income, name: Net income, period_type: duration, unit_kind: monetary, applies_to: [standard, bank]}
   - {key: eps_diluted, name: Diluted earnings per share, period_type: duration, unit_kind: per_share, applies_to: [standard, bank]}
-  - {key: research_and_development, name: Research and development, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: research_and_development, name: Research and development, period_type: duration, unit_kind: monetary, applies_to: [standard], never_negative: true}
   - {key: operating_cash_flow, name: Operating cash flow, period_type: duration, unit_kind: monetary, applies_to: [standard]}
-  - {key: capital_expenditure, name: Capital expenditure, period_type: duration, unit_kind: monetary, applies_to: [standard]}
-  - {key: total_assets, name: Total assets, period_type: instant, unit_kind: monetary, applies_to: [standard, bank]}
-  - {key: cash_and_equivalents, name: Cash and equivalents, period_type: instant, unit_kind: monetary, applies_to: [standard]}
-  - {key: debt_current, name: Current debt, period_type: instant, unit_kind: monetary, applies_to: [standard]}
-  - {key: long_term_debt, name: Long-term debt, period_type: instant, unit_kind: monetary, applies_to: [standard]}
-  - {key: current_assets, name: Current assets, period_type: instant, unit_kind: monetary, applies_to: [standard]}
-  - {key: current_liabilities, name: Current liabilities, period_type: instant, unit_kind: monetary, applies_to: [standard]}
-  - {key: receivables, name: Accounts receivable, period_type: instant, unit_kind: monetary, applies_to: [standard]}
-  - {key: inventory, name: Inventory, period_type: instant, unit_kind: monetary, applies_to: [standard]}
+  - {key: capital_expenditure, name: Capital expenditure, period_type: duration, unit_kind: monetary, applies_to: [standard], never_negative: true}
+  - {key: total_assets, name: Total assets, period_type: instant, unit_kind: monetary, applies_to: [standard, bank], never_negative: true}
+  - {key: cash_and_equivalents, name: Cash and equivalents, period_type: instant, unit_kind: monetary, applies_to: [standard], never_negative: true}
+  - {key: debt_current, name: Current debt, period_type: instant, unit_kind: monetary, applies_to: [standard], never_negative: true}
+  - {key: long_term_debt, name: Long-term debt, period_type: instant, unit_kind: monetary, applies_to: [standard], never_negative: true}
+  - {key: current_assets, name: Current assets, period_type: instant, unit_kind: monetary, applies_to: [standard], never_negative: true}
+  - {key: current_liabilities, name: Current liabilities, period_type: instant, unit_kind: monetary, applies_to: [standard], never_negative: true}
+  - {key: receivables, name: Accounts receivable, period_type: instant, unit_kind: monetary, applies_to: [standard], never_negative: true}
+  - {key: inventory, name: Inventory, period_type: instant, unit_kind: monetary, applies_to: [standard], never_negative: true}
   # An average over the period, so quarters do not add up and none is ever derived.
-  - {key: diluted_shares, name: Diluted shares (weighted average), period_type: duration, unit_kind: shares, applies_to: [standard, bank]}
+  - {key: diluted_shares, name: Diluted shares (weighted average), period_type: duration, unit_kind: shares, applies_to: [standard, bank], never_negative: true}
   - {key: stockholders_equity, name: "Stockholders' equity", period_type: instant, unit_kind: monetary, applies_to: [standard, bank]}
   - {key: net_interest_income, name: Net interest income, period_type: duration, unit_kind: monetary, applies_to: [bank]}
-  - {key: noninterest_expense, name: Noninterest expense, period_type: duration, unit_kind: monetary, applies_to: [bank]}
+  - {key: noninterest_expense, name: Noninterest expense, period_type: duration, unit_kind: monetary, applies_to: [bank], never_negative: true}
   - {key: credit_loss_provision, name: Provision for credit losses, period_type: duration, unit_kind: monetary, applies_to: [bank]}
-  - {key: deposits, name: Deposits, period_type: instant, unit_kind: monetary, applies_to: [bank]}
+  - {key: deposits, name: Deposits, period_type: instant, unit_kind: monetary, applies_to: [bank], never_negative: true}
 
 # In priority order, per archetype.
 concept_map:
@@ -93,7 +96,7 @@ metrics:
   - {key: free_cash_flow_margin_ttm, name: Free cash flow margin (four quarters), category: cash_flow, applies_to: [standard], unit: ratio, formula: "(operating_cash_flow + operating_cash_flow[-1] + operating_cash_flow[-2] + operating_cash_flow[-3] - capital_expenditure - capital_expenditure[-1] - capital_expenditure[-2] - capital_expenditure[-3]) / (revenue + revenue[-1] + revenue[-2] + revenue[-3])", direction: up}
   - {key: cash_conversion_ttm, name: Operating cash flow to net income (four quarters), category: cash_flow, applies_to: [standard], unit: multiple, formula: "(operating_cash_flow + operating_cash_flow[-1] + operating_cash_flow[-2] + operating_cash_flow[-3]) / (net_income + net_income[-1] + net_income[-2] + net_income[-3])", direction: up}
   - {key: total_debt, name: Total debt, category: balance_sheet, applies_to: [standard], unit: USD, formula: "long_term_debt + debt_current", direction: none}
-  - {key: net_debt, name: Net debt, category: balance_sheet, applies_to: [standard], unit: USD, formula: "long_term_debt - cash_and_equivalents", direction: none}
+  - {key: net_debt, name: Net debt, category: balance_sheet, applies_to: [standard], unit: USD, formula: "long_term_debt + debt_current - cash_and_equivalents", direction: none}
   - {key: debt_to_equity, name: Long-term debt to equity, category: balance_sheet, applies_to: [standard], unit: ratio, formula: "long_term_debt / stockholders_equity", direction: none}
   - {key: current_ratio, name: Current ratio, category: balance_sheet, applies_to: [standard], unit: multiple, formula: "current_assets / current_liabilities", direction: none}
   - {key: receivables_growth_gap_yoy, name: Receivables growth less revenue growth (YoY), category: balance_sheet, applies_to: [standard], unit: ratio, formula: "receivables / receivables[-4] - revenue / revenue[-4]", direction: down}
