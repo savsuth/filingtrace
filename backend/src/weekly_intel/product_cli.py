@@ -6,6 +6,7 @@ Only ``--ai`` sends anything anywhere: the fact sheet, to the Anthropic API.
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -14,7 +15,9 @@ from pathlib import Path
 from weekly_intel.db.runs import runtime_provenance
 from weekly_intel.db.session import create_db_engine
 from weekly_intel.document_store import DocumentStore
-from weekly_intel.ingest.filings import SYNTHETIC_CIK_PREFIX, read_packages
+from weekly_intel.extract.taxonomy_library import TaxonomyLibrary
+from weekly_intel.ingest.bridge import BridgeError, assess, read_collection, write_packages
+from weekly_intel.ingest.filings import SYNTHETIC_CIK_PREFIX, FilingPackageError, read_packages
 from weekly_intel.llm.gateway import ModelGateway, anthropic_transport
 from weekly_intel.logging_setup import configure_logging
 from weekly_intel.pipeline import MixedDataError, Pipeline, last_full_week
@@ -70,6 +73,44 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     with _pipeline() as (pipeline, _):
         added = pipeline.ingest(Path(args.source), today=args.until or _today())
     print(f"ok: {added} new filings")
+    return 0
+
+
+def cmd_bridge_inspect(args: argparse.Namespace) -> int:
+    """What a run holds for ingestion, and whether each filing could be read. No database."""
+    collection = read_collection(Path(args.run))
+    library = TaxonomyLibrary.open(load_settings().taxonomies_dir)
+    print(f"run {collection.run_id}: {collection.mode}, {collection.state}")
+    print(f"standard taxonomies: {len(library)} documents, {library.origin or 'none supplied'}")
+    for filing in collection.filings:
+        package = filing.package
+        print(
+            f"{filing.ticker:>6}  {package.form:<6} {package.period_of_report}  "
+            f"{package.accession_no}  {assess(collection, filing, library)}"
+        )
+        if filing.not_collected:
+            print(f"{'':>8}listed but not collected: {', '.join(filing.not_collected)}")
+    if collection.refusal is not None:
+        print(f"cannot be packaged: {collection.refusal}")
+    return 0
+
+
+def cmd_bridge_package(args: argparse.Namespace) -> int:
+    collection = read_collection(Path(args.run))
+    try:
+        written = write_packages(collection, Path(args.out))
+    except (BridgeError, FilingPackageError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    for state in ("written", "extended", "unchanged"):
+        print(f"ok: {sum(1 for s in written.values() if s == state)} packages {state}")
+    for filing in collection.filings:
+        if filing.package.unavailable is not None:
+            print(
+                f"unavailable: {filing.ticker} {filing.package.accession_no}: "
+                f"{filing.package.unavailable}"
+            )
+    print(f"next: wi ingest --from {args.out}")
     return 0
 
 
@@ -155,6 +196,16 @@ def add_product_commands(add_parser: AddParser) -> None:
     ingest.add_argument("--from", dest="source", required=True, help="<cik>/<accession>/ packages")
     ingest.add_argument("--until", type=date.fromisoformat, help="ignore later acceptance dates")
     ingest.set_defaults(func=cmd_ingest)
+
+    bridge = add_parser("bridge", help="from a completed collection run to filing packages")
+    steps = bridge.add_subparsers(dest="action", required=True)
+    inspect = steps.add_parser("inspect", help="what a run holds and whether it can be read")
+    inspect.add_argument("--run", required=True, help="the run's directory, <root>/runs/<id>")
+    inspect.set_defaults(func=cmd_bridge_inspect)
+    package = steps.add_parser("package", help="write a real run's packages for wi ingest")
+    package.add_argument("--run", required=True, help="the run's directory, <root>/runs/<id>")
+    package.add_argument("--out", required=True, help="the package directory; kept between runs")
+    package.set_defaults(func=cmd_bridge_package)
 
     extract = add_parser("extract-facts", help="read stored filings into facts")
     extract.add_argument("--retry-failed", action="store_true", help="read failed filings again")

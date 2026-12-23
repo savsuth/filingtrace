@@ -69,7 +69,11 @@ def _pending(engine: Engine, retry_failed: bool) -> list[_Pending]:
                 "FROM filing f JOIN company c ON c.id = f.company_id "
                 "WHERE f.collection_status = 'collected' AND f.is_xbrl AND f.form = ANY(:forms) "
                 "AND NOT EXISTS (SELECT 1 FROM fact_extraction e WHERE e.filing_id = f.id "
-                "  AND e.extraction_version = :v AND e.status = ANY(:statuses)) "
+                "  AND e.extraction_version = :v AND e.status = ANY(:statuses) "
+                # A file that arrived after a failure is a reason to try again.
+                "  AND (e.status = 'succeeded' OR NOT EXISTS (SELECT 1 FROM filing_document d "
+                "    WHERE d.filing_id = f.id "
+                "    AND d.created_change_set_id > e.created_change_set_id))) "
                 "ORDER BY f.accepted_at, f.accession_no"
             ),
             {"forms": list(FORMS), "v": EXTRACTOR_VERSION, "statuses": statuses},
@@ -117,12 +121,12 @@ def _taxonomy_files(store: DocumentStore, filing: _Pending) -> dict[str, bytes]:
     }
 
 
-def _check_library(library: TaxonomyLibrary, filing: _Pending) -> None:
+def check_library(library: TaxonomyLibrary, cik: str) -> None:
     """Stand-in taxonomies say nothing about a real filing, nor real ones about an invented one."""
-    fictional = filing.cik.startswith(SYNTHETIC_CIK_PREFIX)
+    fictional = cik.startswith(SYNTHETIC_CIK_PREFIX)
     if library.origin is not None and fictional != (library.origin == "synthetic"):
         raise ExtractionError(
-            "taxonomy_library_origin", f"{library.origin} taxonomies for CIK {filing.cik}"
+            "taxonomy_library_origin", f"{library.origin} taxonomies for CIK {cik}"
         )
 
 
@@ -141,7 +145,7 @@ def extract_facts(
             started = connection.execute(text("SELECT clock_timestamp()")).scalar_one()
         try:
             source, data = _read(store, filing)
-            _check_library(library, filing)
+            check_library(library, filing.cik)
             instance = extract_instance(
                 data,
                 cik=filing.cik,

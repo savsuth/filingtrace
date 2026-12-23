@@ -399,14 +399,15 @@ def cover(engine: Engine, config: MetricsConfig, *, run_id: int) -> int:
 
 
 def _filed_quarters(connection: Connection, company_id: int) -> dict[date, str]:
-    """Quarter ends a 10-K or 10-Q covers: 'extracted' or 'failed'."""
+    """Quarter ends a 10-K or 10-Q covers: 'extracted', or 'failed' if none was read."""
     rows = connection.execute(
         text(
             "SELECT f.period_of_report, (SELECT e.cover->>'end' FROM fact_extraction e "
             "  WHERE e.filing_id = f.id AND e.status = 'succeeded' "
             "  AND e.ended_change_set_id IS NULL) FROM filing f WHERE f.company_id = :c "
             "AND f.form IN ('10-K', '10-K/A', '10-Q', '10-Q/A') "
-            "AND EXISTS (SELECT 1 FROM fact_extraction e WHERE e.filing_id = f.id)"
+            "AND (f.collection_status = 'failed' "
+            "  OR EXISTS (SELECT 1 FROM fact_extraction e WHERE e.filing_id = f.id))"
         ),
         {"c": company_id},
     ).all()
@@ -558,7 +559,7 @@ def _resolve_cell(
     if filed is None:
         return None
     if filed == "failed":
-        return _Cell("failed", reason="the covering filing could not be read")
+        return _Cell("failed", reason="the covering filing could not be collected or read")
     if key in mapping.archetype and answer(mapping.archetype[key]) is not None:
         return _Cell("needs_review", reason="the company's own tag list matched nothing")
     if dates[0] is not None and any(

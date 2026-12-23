@@ -272,6 +272,23 @@ def test_a_changed_file_is_refused(fresh: Pipeline, tmp_path: Path) -> None:
     assert scalar(fresh.engine, "SELECT count(*) FROM filing") == 0
 
 
+def test_a_filing_that_was_never_collected_marks_its_quarter(fresh: Pipeline) -> None:
+    manifest = next((filings(fresh) / ALDER.cik).glob("*-000006")) / "filing.json"
+    content = json.loads(manifest.read_text())
+    files = content.pop("files")
+    manifest.write_text(json.dumps({**content, "files": [], "unavailable": "HTTP 404"}))
+
+    def run() -> dict[tuple[int, int], str]:
+        fresh.ingest(filings(fresh), today=date(2025, 12, 31))
+        fresh.extract()
+        fresh.compute()
+        return states(fresh, "ZALDR", "total_assets")
+
+    assert run()[(2025, 2)] == "failed"
+    manifest.write_text(json.dumps({**content, "files": files}))
+    assert run()[(2025, 2)] == "present"
+
+
 def test_a_synthetic_filing_cannot_pose_as_collected(fresh: Pipeline, tmp_path: Path) -> None:
     package = one_package(fresh, tmp_path / "posing") / "filing.json"
     content = json.loads(package.read_text())
