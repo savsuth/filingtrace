@@ -165,17 +165,20 @@ report must show no contradiction and name each of these gaps.
 
 The six real companies (NVIDIA, Microsoft, Amazon, Oracle, Caterpillar, JPMorgan Chase) use the
 same code with `config/`. `tests/integration/test_bridge.py` takes all six from an offline
-collection run to a conclusion on invented documents. To add a company, add it to
+collection run to a conclusion and a briefing on invented documents. One of them restates a
+quarter; what depends on both versions is withheld and stays `provisional`. To add a company, add it to
 `config/universe.yaml` and `config/validation.yaml`.
 
 ## 5. What stands between this and a validated figure
 
 1. **Authorization.** Only the user can write it, with their own contact (`docs/spikes/real-execution.md`).
-2. **The collection plan reads too little.** The approved plan fetches linkbases only for each
-   company's latest 10-K and 10-Q. Other filings lack their definition linkbase, so they are
-   unresolved: about 12 of about 100 could be read. Fetching the definition linkbase of every
-   filing needs about 88 more requests, all four linkbases about 350, against a limit of 600 per
-   campaign. Changing the plan needs a new approval.
+2. **Whether real filings are built as expected.** Since 2026-12-23 the plan collects the
+   definition linkbase of every filing, within the limit of 600 (`docs/spikes/spike-a-execution.md`,
+   section 4). This was shown on synthetic filings only. All but the latest two reports of a
+   company come without labels, presentation and calculations, so they are `partial`: their
+   facts are used, and the briefing says so.
+   One document that stays damaged keeps the whole run from being packaged. It can be asked
+   for again with `wi spike-a resume`, within the same limit.
 3. **Standard taxonomies** for each release the filings use, supplied as in section 2.
 4. **Printed statements.** The plan does not collect them. A person saves the pages and
    transcribes the values.

@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from weekly_intel.extract.linkbase_needs import needed_linkbases
+from weekly_intel.extract.locations import is_url
 from weekly_intel.spike_a.scope import (
     AMENDED_FORMS,
     ORIGINAL_FORMS,
@@ -51,6 +53,7 @@ _MAX_QUARTER_STEP = timedelta(days=100)
 _WITHIN_YEAR = timedelta(days=350)
 _LINKBASE = re.compile(r"_(cal|def|lab|pre)\.xml$")
 _LINKBASE_KINDS = ("cal", "def", "lab", "pre")
+DEFINITION = "_def.xml"
 _RENDERED = re.compile(r"^R[0-9]+\.xml$")
 
 
@@ -301,7 +304,7 @@ def select_window(
 
 
 def latest_reports(window: Window) -> frozenset[str]:
-    """Accessions of the latest original 10-K and 10-Q, whose linkbases R6 asks for."""
+    """Accessions of the latest original 10-K and 10-Q, for which R6 asks for every linkbase."""
     latest = {f.form: f.accession for f in window.filings if not f.amended}
     return frozenset(latest.values())
 
@@ -441,7 +444,12 @@ def filing_requests(
     linkbases: bool,
     instance_only: bool = False,
 ) -> tuple[tuple[PlannedRequest, ...], tuple[Gap, ...]]:
-    """R4 to R6 for one filing, from its directory listing."""
+    """R4 to R6 for one filing, from its directory listing.
+
+    Facts cannot be used without the definition linkbase, so R6 asks for it whenever one is
+    listed. ``linkbases`` adds the other kinds and the summary, which only observations read.
+    A filing that lists no definition linkbase may not need one: ``dependency_requests``.
+    """
     requests: list[PlannedRequest] = []
     gaps: list[Gap] = []
 
@@ -479,4 +487,37 @@ def filing_requests(
             add("R6", "filing_summary", "FilingSummary.xml")
         else:
             gap("filing_summary_not_listed", "no FilingSummary.xml in the directory listing")
+    else:
+        for name in names:
+            if name.endswith(DEFINITION):
+                add("R6", "linkbase", name)
+    return tuple(requests), tuple(gaps)
+
+
+def dependency_requests(
+    company: SpikeCompany,
+    accession: str,
+    names: Sequence[str],
+    schemas: Mapping[str, bytes],
+    planned: frozenset[str],
+) -> tuple[tuple[PlannedRequest, ...], tuple[Gap, ...]]:
+    """R6 completed for one filing: the linkbases its schemas need and the names did not show.
+
+    A definition linkbase usually ends in ``_def.xml`` and is in ``planned`` already. One with
+    another name, or a reference without a role, is only known from the schema. Standard
+    documents are elsewhere and are supplied by a person, never requested.
+    """
+    requests: list[PlannedRequest] = []
+    gaps: list[Gap] = []
+    for name in needed_linkbases(schemas):
+        if name in planned or is_url(name):
+            continue
+        if name not in names:
+            detail = f"{name}, which the schema needs, is not in the directory listing"
+            gaps.append(Gap(company.ticker, accession, "needed_linkbase_not_listed", detail))
+            continue
+        try:
+            requests.append(_archive_request("R6", "linkbase", company, accession, name))
+        except ScopeError as exc:
+            gaps.append(Gap(company.ticker, accession, "unusable_file_name", str(exc)))
     return tuple(requests), tuple(gaps)

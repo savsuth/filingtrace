@@ -98,7 +98,7 @@ from weekly_intel.spike_a.stops import RunState, StopExecution
 from weekly_intel.spike_a.validate import validate_document
 from weekly_intel.spike_a.walk import walk
 
-RUNNER_VERSION = "spike-a-runner/3"
+RUNNER_VERSION = "spike-a-runner/4"
 # This many failed downloads in a row mean something is wrong beyond one document.
 MAX_CONSECUTIVE_FAILURES = 3
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}$")

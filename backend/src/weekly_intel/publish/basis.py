@@ -154,17 +154,34 @@ def warnings(basis: Mapping[str, Any]) -> list[str]:
     return found
 
 
+def _partial(filings: Sequence[Mapping[str, Any]]) -> list[str]:
+    """One sentence per company. Most reports are collected without the files that only
+    describe their facts, and a line for each would bury everything else."""
+    by_company: dict[str, list[Mapping[str, Any]]] = {}
+    for filing in filings:
+        by_company.setdefault(filing["name"], []).append(filing)
+    lines: list[str] = []
+    for name, found in by_company.items():
+        ends = sorted(f["period_end"] for f in found)
+        which = (
+            f"the {found[0]['form']} for the period ended {ends[0]} was"
+            if len(found) == 1
+            else f"{len(found)} reports for periods ended {ends[0]} to {ends[-1]} were"
+        )
+        example = "" if len(found) == 1 else "for example: "
+        lines.append(
+            f"{name}: {which} read with incomplete definitions ({example}{found[0]['problem']})."
+        )
+    return lines
+
+
 def describe(basis: Mapping[str, Any]) -> list[str]:
     """The whole basis as sentences. A company that was never checked says so."""
     lines = [
         f"{f['name']}: the {f['form']} for the period ended {f['period_end']} is {f['problem']}."
         for f in basis["unread"]
     ]
-    lines += [
-        f"{f['name']}: the {f['form']} for the period ended {f['period_end']} was read with "
-        f"incomplete definitions ({f['problem']})."
-        for f in basis["partial"]
-    ]
+    lines += _partial(basis["partial"])
     lines += [
         f"{item['ticker']}: no report is stored for {', '.join(item['quarters'])}."
         for item in basis["missing_quarters"]

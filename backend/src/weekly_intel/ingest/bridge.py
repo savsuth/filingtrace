@@ -127,13 +127,15 @@ def _problems(view: RunView, unreadable: list[str]) -> dict[str, dict[str, str]]
     return found
 
 
-def _sec_type(filename: str) -> str:
-    """The document type, from the file name: the directory listing does not give it."""
-    if filename.endswith("_htm.xml"):
-        return "XML"
-    if filename.endswith(".xsd"):
+def _sec_type(kind: str, filename: str) -> str:
+    """The document type. The listing does not give it, so it follows from why the file was
+    requested, and for a linkbase from its name. One with another name was requested because
+    it may hold definitions."""
+    if kind == "instance":
+        return "XML" if filename.endswith("_htm.xml") else "EX-101.INS"
+    if kind == "schema":
         return "EX-101.SCH"
-    return _LINKBASES.get(filename.removesuffix(".xml").rpartition("_")[2], "EX-101.INS")
+    return _LINKBASES.get(filename.removesuffix(".xml").rpartition("_")[2], "EX-101.DEF")
 
 
 def _bridged(
@@ -144,7 +146,11 @@ def _bridged(
     run_id: str,
 ) -> BridgedFiling:
     filing = documents.filing
-    held = [d for d in (documents.instance, *documents.schemas, *documents.linkbases) if d]
+    held = [
+        *(("instance", d) for d in (documents.instance,) if d),
+        *(("schema", d) for d in documents.schemas),
+        *(("linkbase", d) for d in documents.linkbases),
+    ]
     unavailable = None
     if documents.instance is None or not documents.schemas:
         what = "instance" if documents.instance is None else "schema"
@@ -155,13 +161,13 @@ def _bridged(
             or ("ambiguous: " + ", ".join(candidates) if len(candidates) > 1 else "none is listed")
         )
     files: list[PackageFile] = []
-    for document in () if unavailable else held:
+    for kind, document in () if unavailable else held:
         url = archive_url(company.cik, filing.accession, document.name)
         files.append(
             PackageFile(
                 filename=document.name,
-                sec_type=_sec_type(document.name),
-                description=f"collected by run {run_id}; type inferred from the file name",
+                sec_type=_sec_type(kind, document.name),
+                description=f"collected by run {run_id}; type inferred, not stated by SEC",
                 sha256=document.sha256,
                 retrieval=PackageRetrieval.model_validate({"url": url, "fetched_at": fetched[url]}),
             )
@@ -183,7 +189,7 @@ def _bridged(
         unavailable=unavailable,
         files=tuple(files),
     )
-    return BridgedFiling(company.ticker, package, tuple(sorted(listed - {d.name for d in held})))
+    return BridgedFiling(company.ticker, package, tuple(sorted(listed - {d.name for _, d in held})))
 
 
 @dataclass(frozen=True)

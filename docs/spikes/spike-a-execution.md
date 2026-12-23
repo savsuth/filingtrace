@@ -1,6 +1,6 @@
 # Spike A: execution specification
 
-Status, 2026-12-21:
+Status, 2026-12-21 (collection scope amended 2026-12-23, section 4):
 
 | Item | State |
 |---|---|
@@ -64,10 +64,48 @@ the spike. edgartools makes no request; it parses stored files only.
 | R2 | `https://data.sec.gov/api/xbrl/companyfacts/CIK{cik10}.json` | All six | 6 |
 | R3 | `https://www.sec.gov/Archives/edgar/data/{cik}/{accession_no_dashes}/index.json` | Every filing in the window | about 100 |
 | R4 | The instance file chosen from R3 (O1), in the same directory | Every filing | about 100 |
-| R5 | The extension schema (`*.xsd`) from R3 | Every filing | about 100 |
-| R6 | The `_cal`, `_def`, `_lab` and `_pre` linkbases and `FilingSummary.xml` | The latest 10-K and latest 10-Q per company | 60 |
+| R5 | The extension schemas (`*.xsd`) from R3 | Every filing | about 100 |
+| R6 | The definition linkbase (`*_def.xml`), and any other linkbase the filing's schemas need for facts | Every filing | about 100 |
+| R6 | The `_cal`, `_lab` and `_pre` linkbases and `FilingSummary.xml` | The latest 10-K and latest 10-Q per company | 48 |
 
-About 380 requests in all, so about 80 seconds at 5 per second, plus pauses.
+About 466 requests for 100 filings, so about 95 seconds at 5 per second, plus pauses.
+
+**The definition linkbases (amended 2026-12-23).** The first plan asked for linkbases only for
+the 12 latest reports. Ingestion refuses the facts of a filing whose dimension defaults are
+unknown (C7), so about 12 of 100 filings could have been used.
+
+- **What a filing needs** is one rule, `extract/linkbase_needs.py`, used both by this plan and
+  by ingestion: each linkbase its schemas reference as definitions, or without saying what it
+  holds. Labels, presentation, calculations and references describe facts and change none. A
+  filing without them is used and marked `partial`.
+- **Not every filing needs the same.** One may hold its definitions inside its schema and need no
+  linkbase; one may name them unusually, or give no roles and need all four. So a listed
+  `*_def.xml` is requested by name, and whatever else the schemas show is added after they are
+  read. A needed file missing from the listing is the gap `needed_linkbase_not_listed`.
+- **Standard taxonomies are never requested.** A schema refers to them by URL; a person supplies
+  them (`docs/validation.md`, section 2).
+- **Schemas come before instances**, so the whole plan is known, and checked against the
+  limit, before the large files are asked for.
+
+**The budget** (`spike_a/budget.py`, shown by `wi spike-a plan` and `dry-run`):
+
+| Part | Attempts |
+|---|---|
+| Lists and Company Facts, with 6 older submissions pages | 18 |
+| Four documents for each of 100 filings | 400 |
+| The rest for the 12 latest reports | 48 |
+| Stage 2, at most | 10 |
+| **Left for retries and redirects** | **124 of 600** |
+
+- Without any retry, 131 filings fit. The window is expected to hold about 100.
+- With a quarter of all requests repeated once, the synthetic run needs 563 attempts.
+- If real schemas gave no roles at all, every filing would need all four linkbases, about 255
+  requests more. The run would stop at the limit after about 210 requests, before any
+  instance. That stop closes the campaign.
+- If a plan does not fit, reduce it in this order, which loses the least: the labels,
+  presentation and `FilingSummary.xml` of the latest reports (36, read by no observation); their
+  calculation linkbases (12, O14); then quarters of history. Never the limit, and never the
+  definition linkbases. Each reduction is a new plan and needs a new authorization.
 
 **Stop conditions:**
 - any 403: the shared 600 s pause starts, and the spike stops and reports. Wait 10 minutes
@@ -113,6 +151,9 @@ there.
 
 ## 6. Outputs
 
+- `dependencies.json` in each primary run's outputs: per filing, its instance, its schemas, each
+  linkbase its facts need and whether it was collected, and the standard documents its schemas
+  import. The summary counts the filings that have everything.
 - `docs/spikes/results/spike-a-<date>.md`: one table per observation and company. It holds
   counts, accession numbers and short identifiers only. No filing text is copied beyond
   element names.
@@ -370,8 +411,8 @@ document is checked against its SHA-256 before it is reused.
 the spike does not write the database tables. It shows damage and careless edits. It is not
 a signature: someone who can write the files can also recompute the hashes.
 
-**Offline verification.** The synthetic run makes 364 requests for 97 filings and produces
-all 18 observations. 49 safeguards were disabled one at a time, and the tests caught every
+**Offline verification.** The synthetic run makes 451 requests for 97 filings (364 before the
+amendment of 2026-12-23) and produces all 18 observations. 49 safeguards were disabled one at a time, and the tests caught every
 one. 25 random schedules of faults, interrupts and resumes kept every limit.
 
 **Limits of the runner:**

@@ -57,6 +57,7 @@ from weekly_intel.spike_a.scope import SPIKE_A, Scope
 pytestmark = pytest.mark.usefixtures("no_network")
 
 NVIDIA = replace(SPIKE_A, companies=(SPIKE_A.company("NVDA"),))
+NVIDIA_REQUESTS = 2 + 16 * 4 + 2 * 4  # its lists, four per filing, more for the latest two
 CAMPAIGN = "spike-a-test-2026"
 LATER = synthetic_corpus(as_of=STAGE_2_AS_OF)
 
@@ -121,7 +122,7 @@ def test_a_valid_authorization_runs_the_real_path_offline(setup: Setup) -> None:
     assert view.record.header["plan_hash"] == plan_hash(setup.plan())
     assert [a["authorization_id"] for a in view.record.authorizations] == ["test-a-0001"]
     campaign = setup.ledger.state.campaigns[CAMPAIGN]
-    assert campaign.attempts == len(setup.mock.seen) == view.record.attempts == 60
+    assert campaign.attempts == len(setup.mock.seen) == view.record.attempts == NVIDIA_REQUESTS
     report = (view.run_dir / "outputs-001" / "report.md").read_text()
     assert "SYNTHETIC" not in report.split("\n")[2]
     assert "authorized run" in report
@@ -490,17 +491,17 @@ def test_both_stages_share_one_budget_of_600(setup: Setup) -> None:
     two = stage_2(setup)
     assert two.state == "completed"
     campaign = setup.ledger.state.campaigns[CAMPAIGN]
-    assert campaign.attempts == 60 + 3
+    assert campaign.attempts == NVIDIA_REQUESTS + 3
     assert campaign.limit == POLICY_LIMIT
     assert set(campaign.runs) == {"one", "two"}
 
 
 def test_a_lower_limit_holds_for_every_later_run(setup: Setup) -> None:
-    path = setup.authorize(setup.plan(), max_requests=61)
+    path = setup.authorize(setup.plan(), max_requests=NVIDIA_REQUESTS + 1)
     assert setup.start(path).state == "completed"
-    two = stage_2(setup)  # its own authorization allows 600: the campaign's 61 stay
+    two = stage_2(setup)  # its own authorization allows 600: the campaign's limit stays
     assert (two.state, two.record.stop_reason) == ("stopped", "request_budget")
-    assert setup.ledger.state.campaigns[CAMPAIGN].attempts == 61
+    assert setup.ledger.state.campaigns[CAMPAIGN].attempts == NVIDIA_REQUESTS + 1
     assert len(setup.mock.seen) == 1
 
 
@@ -681,3 +682,40 @@ def test_a_changed_stage_1_history_invalidates_the_stage_2_authorization(setup: 
             host=host(start=day),
         )
     assert later.mock.seen == []
+
+
+# The amended collection scope (2026-12-23) ------------------------------------------------------
+
+
+def test_an_authorization_for_the_plan_before_the_amendment_is_refused(setup: Setup) -> None:
+    """It allowed the linkbases of the latest reports only. The amended plan needs its own."""
+    now = setup.plan()
+    before = {
+        **now,
+        "resources": [
+            *(r for r in now["resources"] if not r.startswith("R6")),
+            "R6 the linkbases and FilingSummary.xml of the latest 10-K and 10-Q",
+        ],
+        "runner_version": "spike-a-runner/3",
+        "planner_sha256": "0" * 64,
+    }
+    assert plan_hash(before) != plan_hash(now)
+    with pytest.raises(AuthorizationError, match="plan_hash differs"):
+        setup.start(setup.authorize(before))
+    setup.nothing_happened()
+    assert setup.start(setup.authorize(now, "new.json")).state == "completed"
+
+
+@pytest.mark.parametrize("name", authorization_module.PLANNER)
+def test_every_file_that_decides_on_requests_is_part_of_the_plan(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = authorization_module.planner_fingerprint()
+    read = Path.read_bytes
+    target = Path(name).name
+
+    def changed(path: Path) -> bytes:
+        return read(path) + (b"#" if path.name == target else b"")
+
+    monkeypatch.setattr(Path, "read_bytes", changed)
+    assert authorization_module.planner_fingerprint() != before

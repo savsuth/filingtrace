@@ -21,7 +21,7 @@ from weekly_intel.publish.claims import EMPTY, SECTIONS, Statement, write_statem
 from weekly_intel.publish.factsheet import build_fact_sheet
 from weekly_intel.reason.synthesis import synthesize
 
-BRIEFING_VERSION = "briefing/2"
+BRIEFING_VERSION = "briefing/3"
 BASIS_TITLE = "What this briefing rests on"
 _EVIDENCE = {"M": "metric_value_id", "F": "filing_id", "H": "hypothesis_event_id"}
 

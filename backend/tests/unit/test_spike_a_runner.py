@@ -11,11 +11,13 @@ import gzip
 import hashlib
 import json
 import random
+import re
 import subprocess
 import sys
 import textwrap
 import threading
 import urllib.parse
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -44,6 +46,7 @@ from weekly_intel.collect.campaign import CampaignGuard
 from weekly_intel.collect.sec import IdentityError, SecLockNotHeldError
 from weekly_intel.document_store import DocumentStore
 from weekly_intel.spike_a import runner
+from weekly_intel.spike_a.budget import STAGE_2
 from weekly_intel.spike_a.fetch import Fetcher, RunTransport
 from weekly_intel.spike_a.journal import Journal, ManifestError, RunLockedError, run_lock
 from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF, MOCK_IDENTITY, MockSec, answer
@@ -61,7 +64,7 @@ from weekly_intel.spike_a.stops import StopExecution
 from weekly_intel.spike_a.walk import DryRun
 
 INSTANCE = "msft-20260930_htm.xml"  # the latest quarter's instance
-BEFORE_INSTANCE = 11  # requests a small run makes before it
+BEFORE_INSTANCE = 12  # requests a small run makes before it
 INSTANCE_URL = next(u for u in CORPUS if u.endswith(INSTANCE))
 
 
@@ -103,10 +106,10 @@ def test_the_full_scope_runs_offline_and_sends_exactly_the_dry_runs_plan(tmp_pat
     assert view.state == "completed"
     plan = DryRun(SPIKE_A, CORPUS_AS_OF, CORPUS)
     assert sorted(offline.seen) == sorted(r.url for r in plan.requests)
-    assert len(offline.seen) == view.record.attempts == view.record.answered == 364
-    assert view.record.count("downloaded") == 364
+    assert len(offline.seen) == view.record.attempts == view.record.answered == 451
+    assert view.record.count("downloaded") == 451
     assert view.record.gaps == ()
-    assert offline.clock.slept >= 0.2 * 363 - 1e-6  # the shared budget spaced every request
+    assert offline.clock.slept >= 0.2 * 450 - 1e-6  # the shared budget spaced every request
     assert_no_partial_files(tmp_path)
     for request, outcome in view.record.outcomes.items():
         url = view.record.planned[request].url
@@ -143,6 +146,66 @@ def test_the_same_bytes_from_two_urls_are_stored_once(tmp_path: Path) -> None:
 
 
 # Request budget ---------------------------------------------------------------------------
+
+
+def test_the_full_scope_fits_when_every_fourth_request_has_to_be_repeated(tmp_path: Path) -> None:
+    offline = sec()
+    firsts: set[str] = set()
+
+    def busy(request: httpx2.Request) -> httpx2.Response | None:
+        url = str(request.url)
+        first = url not in firsts
+        firsts.add(url)
+        return answer(503) if first and len(firsts) % 4 == 0 else None
+
+    offline.intercept = busy
+    view = start(tmp_path, offline, SPIKE_A)
+    assert view.state == "completed"
+    assert view.record.attempts == len(offline.seen) == 451 + 451 // 4
+    assert view.record.attempts + STAGE_2 <= SPIKE_A.max_requests
+
+
+def test_a_need_that_only_schemas_show_is_counted_before_the_instances(tmp_path: Path) -> None:
+    """References without roles make every linkbase necessary, and then the plan is too big."""
+    roles = re.compile(rb'xlink:role="[^"]*LinkbaseRef" ')
+    unclear = {u: roles.sub(b"", d) if u.endswith(".xsd") else d for u, d in CORPUS.items()}
+    offline = sec(documents=unclear)
+    view = start(tmp_path, offline, SPIKE_A)
+    assert stop(view) == ("stopped", "request_budget")
+    assert view.record.attempts == 13 + 97 + 97  # lists, listings and schemas
+    assert not any(url.endswith("_htm.xml") for url in offline.seen)
+
+
+def test_what_a_schema_needs_is_planned_once_even_if_the_schema_came_late(tmp_path: Path) -> None:
+    """Caterpillar's filing without roles needs three linkbases that no name announced."""
+    scope = replace(SPIKE_A, companies=(SPIKE_A.company("CAT"),))
+    whole = DryRun(scope, CORPUS_AS_OF, CORPUS)
+    [phase] = [p for p in start(tmp_path / "0", sec(), scope).record.phases if "dependen" in p]
+    accession = phase.partition(":")[2]
+    schema = next(r for r in whole.requests if r.kind == "schema" and r.accession == accession)
+
+    view = start(tmp_path, sec({schema.url: [answer(503) for _ in range(5)]}), scope)
+    assert (view.state, phase in view.record.phases) == ("failed", False)
+    view = resume(tmp_path)
+    assert view.state == "completed"
+    assert {r.url for r in view.record.planned.values()} == {r.url for r in whole.requests}
+    assert view.record.count("downloaded") == len(whole.requests)
+
+
+def test_the_inventory_says_what_each_filing_depends_on(tmp_path: Path) -> None:
+    scope = replace(SPIKE_A, companies=(SPIKE_A.company("CAT"), SPIKE_A.company("ORCL")))
+    lost = next(u for u in CORPUS if u.endswith("cat-20260930_def.xml"))
+    kept = {u: d for u, d in CORPUS.items() if u != lost}
+    view = start(tmp_path, sec(documents=kept), scope)
+    outputs = view.run_dir / "outputs-001"
+    filings = json.loads((outputs / "dependencies.json").read_text())["filings"]
+    assert len(filings) == 32
+    needs = Counter(tuple(sorted({n[-7:-4] for n in f["linkbases"]})) for f in filings)
+    assert needs == {("def",): 30, ("cal", "def", "lab", "pre"): 1, (): 1}
+    [incomplete] = [f for f in filings if not f["complete"]]
+    assert incomplete["linkbases"] == {"cat-20260930_def.xml": "missing"}
+    overview = json.loads((outputs / "summary.json").read_text())
+    assert overview["dependencies"] == {"complete": 31, "incomplete": [incomplete["accession"]]}
 
 
 def test_a_run_that_needs_exactly_the_limit_completes(tmp_path: Path) -> None:
@@ -393,7 +456,7 @@ def test_failures_in_a_row_stop_the_run(tmp_path: Path) -> None:
     offline = sec({"/Archives/": down})
     view = start(tmp_path, offline)
     assert stop(view) == ("failed", None)  # two listings failed, nothing else could be planned
-    offline = sec({"_htm.xml": down[:5], ".xsd": down[5:10], "_cal.xml": down[10:15]})
+    offline = sec({".xsd": down[:10], "_htm.xml": down[10:15]})  # two schemas, one instance
     view = start(tmp_path / "2", offline)
     assert stop(view) == ("stopped", "repeated_failures")
     assert len(offline.seen) == 4 + 3 * 5
@@ -993,7 +1056,12 @@ def observations(view: RunView) -> list[dict[str, Any]]:
 def test_outputs_are_added_never_replaced(tmp_path: Path) -> None:
     view = start(tmp_path, sec())
     first = {p: p.read_bytes() for p in (view.run_dir / "outputs-001").iterdir()}
-    assert {p.name for p in first} == {"summary.json", "observations.jsonl", "report.md"}
+    assert {p.name for p in first} == {
+        "summary.json",
+        "observations.jsonl",
+        "dependencies.json",
+        "report.md",
+    }
     second = report_run(view.run_dir, host=host())
     assert second.name == "outputs-002"
     assert {p: p.read_bytes() for p in first} == first

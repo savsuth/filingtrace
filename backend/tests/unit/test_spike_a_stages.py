@@ -267,7 +267,7 @@ def test_the_combined_assessment_changes_only_o18(tmp_path: Path) -> None:
     assert {s for r in rows.values() for s in r["decisions"].values()} == {"unresolved"}
     assert combined["stage_1"]["observations_reproduced"] is True
     assert combined["corrections"] == combined["filings_listed_differently"] == []
-    assert combined["requests"]["stage_1"] == 364
+    assert combined["requests"]["stage_1"] == 451
     assert combined["requests"]["stage_2"] == 3
     assert "for each run" in combined["requests"]["note"]
 

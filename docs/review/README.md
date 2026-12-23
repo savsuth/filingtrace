@@ -32,6 +32,9 @@ Those contents are commit `8beea83`; check the manifest against that commit. It 
 not regenerated for later work, which this package does not cover. `git diff --stat 8beea83`
 shows what changed since.
 
+A later state is recorded separately in `../review-2026-12-23/`. It has not been reviewed
+independently, and nothing in this package vouches for it.
+
 `reviewer-guide.md` section 1 shows how to check all three: the base commit, every file's
 hash, and that no other file differs.
 

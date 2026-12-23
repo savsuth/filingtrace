@@ -12,12 +12,14 @@ import argparse
 import hashlib
 import json
 import shutil
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 import yaml
 from sqlalchemy import text
@@ -45,10 +47,10 @@ from weekly_intel.ingest.bridge import (
     write_packages,
 )
 from weekly_intel.ingest.filings import FilingPackageError
-from weekly_intel.pipeline import Pipeline
+from weekly_intel.pipeline import Pipeline, last_full_week
 from weekly_intel.product_cli import cmd_bridge_inspect
-from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF
-from weekly_intel.spike_a.runner import RunView, describe_primary, start_run
+from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF, Handler, MockSec
+from weekly_intel.spike_a.runner import RunView, describe_primary, resume_run, start_run
 from weekly_intel.spike_a.scope import (
     SPIKE_A,
     Scope,
@@ -149,9 +151,13 @@ class Collector:
     files: Path
 
     def collect(
-        self, documents: Mapping[str, bytes], run_id: str = "one", scope: Scope = SCOPE
+        self,
+        documents: Mapping[str, bytes],
+        run_id: str = "one",
+        scope: Scope = SCOPE,
+        intercept: Handler | None = None,
     ) -> RunView:
-        real = OfflineReal(sec(documents=documents), self.ledger)
+        real = OfflineReal(MockSec(documents, intercept), self.ledger)
         campaign = f"bridge-test-{run_id}"  # a campaign has one primary run
         plan = describe_primary(real, SecLedger(self.ledger), campaign, CORPUS_AS_OF, scope)
         return start_run(
@@ -164,6 +170,15 @@ class Collector:
             host=host(),
             campaign=campaign,
             authorization=authorization(self.files, plan, f"{run_id}.json"),
+        )
+
+    def resume(self, documents: Mapping[str, bytes], intercept: Handler | None = None) -> RunView:
+        return resume_run(
+            self.root / "runs" / "one",
+            OfflineReal(MockSec(documents, intercept), self.ledger),
+            identity=REAL_IDENTITY,
+            authorization=self.files / "one.json",
+            host=host(),
         )
 
 
@@ -215,12 +230,12 @@ def test_a_collected_filing_reaches_a_metric_with_its_provenance(
     read = real.extract()
     real.compute()
 
-    # The approved plan collects linkbases for the latest annual and quarterly report only.
+    # Every filing brings its definitions; labels and the like only the latest two.
     assert filing_states(real) == {
-        **dict.fromkeys(QUARTERS[:3], ("collected", "unresolved")),
+        **dict.fromkeys(QUARTERS[:3], ("collected", "partial")),
         **dict.fromkeys(QUARTERS[3:], ("collected", "resolved")),
     }
-    assert (read.extracted, read.failed) == (2, 3)
+    assert (read.extracted, read.failed) == (5, 0)
     with real.engine.connect() as connection:
         value, url, at, sha = connection.execute(
             text(
@@ -306,35 +321,111 @@ def test_a_filing_the_run_could_not_collect_is_recorded_and_retried(
     assert scalar(real.engine, "SELECT count(*) FROM filing") == 5
 
 
+def without_definitions(corpus: Mapping[str, bytes], *ends: date) -> dict[str, bytes]:
+    """The mock SEC when it does not have the definition linkbase of these quarters."""
+    gone = tuple(f"{end:%Y%m%d}_def.xml" for end in ends)
+    kept = {url: data for url, data in corpus.items() if not url.endswith(gone)}
+    assert len(kept) == len(corpus) - len(ends)
+    return kept
+
+
 def test_a_linkbase_that_arrives_later_makes_the_filing_readable(
     corpus: dict[str, bytes], collector: Collector, real: Pipeline, tmp_path: Path
 ) -> None:
     out = tmp_path / "packages"
-    write_packages(read_collection(collector.collect(corpus).run_dir), out)
+    view = collector.collect(without_definitions(corpus, *QUARTERS[:3]))
+    assert (view.state, view.record.count("missing")) == ("completed", 3)
+    write_packages(read_collection(view.run_dir), out)
     real.ingest(out, today=TODAY)
-    assert real.extract().failed == 3
-    for manifest in out.glob("*/*/filing.json"):  # as a later collection would bring them
-        package = json.loads(manifest.read_text())
-        held = {f["filename"] for f in package["files"]}
-        for url, data in corpus.items():
-            name = url.rpartition("/")[2]
-            if manifest.parent.name.replace("-", "") in url and name.endswith("_def.xml"):
-                if name in held:
-                    continue
-                (manifest.parent / name).write_bytes(data)
-                package["files"].append(
-                    {
-                        "filename": name,
-                        "sec_type": "EX-101.DEF",
-                        "sha256": hashlib.sha256(data).hexdigest(),
-                        "retrieval": {"url": url, "fetched_at": "2026-12-22T00:00:00Z"},
-                    }
-                )
-        manifest.write_text(json.dumps(package))
+    read = real.extract()
+    assert (read.extracted, read.failed) == (2, 3)
+    assert {filing_states(real)[end] for end in QUARTERS[:3]} == {("collected", "unresolved")}
 
+    write_packages(read_collection(collector.collect(corpus, "two").run_dir), out)
     assert real.ingest(out, today=TODAY) == 3
     assert real.extract().extracted == 3  # no --retry-failed: a new file is reason enough
     assert {resolved for _, resolved in filing_states(real).values()} == {"partial", "resolved"}
+
+
+def test_definitions_under_another_name_are_collected_and_recognized(
+    corpus: dict[str, bytes], collector: Collector, real: Pipeline, tmp_path: Path
+) -> None:
+    """Only the schema says what the file holds: its name and the listing do not."""
+    usual = next(u for u in corpus if u.endswith(f"{QUARTERS[0]:%Y%m%d}_def.xml"))
+    directory, _, name = usual.rpartition("/")
+    renamed = {
+        url.replace(name, "dims.xml"): data.replace(name.encode(), b"dims.xml")
+        if url.startswith(directory)
+        else data
+        for url, data in corpus.items()
+    }
+    out = tmp_path / "packages"
+    write_packages(read_collection(collector.collect(renamed).run_dir), out)
+    [manifest] = [p for p in out.glob("*/*/filing.json") if (p.parent / "dims.xml").exists()]
+    types = {f["filename"]: f["sec_type"] for f in json.loads(manifest.read_text())["files"]}
+    assert types["dims.xml"] == "EX-101.DEF"
+    real.ingest(out, today=TODAY)
+    assert real.extract().extracted == 5
+    assert filing_states(real)[QUARTERS[0]] == ("collected", "partial")
+
+
+def test_a_troubled_collection_ingests_like_a_quiet_one(
+    corpus: dict[str, bytes], collector: Collector, real: Pipeline, tmp_path: Path
+) -> None:
+    """A busy server, a damaged document and a stopped process, in one run."""
+    busy, damaged, stopped = (f"{end:%Y%m%d}" for end in QUARTERS[:3])
+    seen: Counter[str] = Counter()
+
+    def trouble(request: httpx2.Request) -> httpx2.Response | None:
+        name = request.url.path.rpartition("/")[2]
+        seen[name] += 1
+        if name.endswith(f"{busy}_def.xml") and seen[name] <= 2:
+            return httpx2.Response(503)
+        if name.endswith(f"{damaged}_def.xml") and seen[name] == 1:
+            return httpx2.Response(200, content=b"<link:linkbase")
+        if name.endswith(f"{stopped}_htm.xml") and seen[name] == 1:
+            raise KeyboardInterrupt
+        return None
+
+    with pytest.raises(KeyboardInterrupt):
+        collector.collect(corpus, intercept=trouble)
+    out = tmp_path / "packages"
+    with pytest.raises(BridgeError, match="not completed"):
+        write_packages(read_collection(collector.root / "runs" / "one"), out)
+    view = collector.resume(corpus, trouble)
+    while view.state == "failed":  # the damaged document is asked for again
+        assert view.record.sessions < 4
+        view = collector.resume(corpus, trouble)
+    assert view.state == "completed"
+    assert view.record.attempts == sum(seen.values())
+    assert SecLedger(collector.ledger).state.campaigns["bridge-test-one"].attempts == sum(
+        seen.values()
+    )
+    write_packages(read_collection(view.run_dir), out)
+    quiet = read_collection(collector.collect(corpus, "two").run_dir)
+    write_packages(quiet, tmp_path / "quiet")
+
+    def contents(directory: Path) -> dict[str, bytes]:
+        return {k: v for k, v in snapshot_of(directory).items() if "filing.json" not in k}
+
+    assert contents(out) == contents(tmp_path / "quiet")
+    assert real.ingest(out, today=TODAY) == 5
+    assert real.extract().extracted == 5
+
+
+def test_a_document_that_stays_damaged_keeps_the_run_from_being_used(
+    corpus: dict[str, bytes], collector: Collector, tmp_path: Path
+) -> None:
+    url = next(u for u in corpus if u.endswith(f"{QUARTERS[1]:%Y%m%d}_def.xml"))
+    broken = {**corpus, url: b"<link:linkbase"}
+    collector.collect(broken)
+    view = collector.resume(broken)
+    assert view.state == "failed"
+    [outcome] = [o for o in view.record.outcomes.values() if o.status != "downloaded"]
+    assert outcome.reason == "invalid:malformed_xml"
+    with pytest.raises(BridgeError, match="failed, not completed"):
+        write_packages(read_collection(view.run_dir), tmp_path / "packages")
+    assert not (tmp_path / "packages").exists()
 
 
 def test_altered_bytes_are_never_packaged(
@@ -379,13 +470,15 @@ def test_a_mock_run_can_be_inspected_and_never_packaged(
 def test_the_inspection_says_whether_each_filing_could_be_read(
     corpus: dict[str, bytes], collector: Collector, real: Pipeline
 ) -> None:
-    collection = read_collection(collector.collect(corpus).run_dir)
+    served = without_definitions(corpus, QUARTERS[0])
+    collection = read_collection(collector.collect(served).run_dir)
     library = TaxonomyLibrary.open(real.taxonomies)
 
     answers = {
         f.package.period_of_report: assess(collection, f, library).text for f in collection.filings
     }
     assert answers[QUARTERS[4]].startswith("readable: taxonomy resolved")
+    assert answers[QUARTERS[1]].startswith("readable: taxonomy partial")
     assert "missing_linkbase" in answers[QUARTERS[0]]
     bare = assess(collection, collection.filings[-1], TaxonomyLibrary.open(real.taxonomies / "x"))
     assert "missing_schema" in bare.text
@@ -435,18 +528,17 @@ def test_six_companies_from_one_collection_to_validated_figures(
     read = real.extract()
     real.compute()
 
-    # Only the latest 10-K and 10-Q of each company come with their linkbases.
-    assert (read.extracted, read.failed) == (12, 18)
+    assert (read.extracted, read.failed) == (30, 0)
 
     report, rules = real.validate(pages)
     assert [c.ticker for c in report.companies] == [c.stands_for.ticker for c in CAST]
     assert report.contradictions == []
     for found in report.companies:
         assert found.content["calendar"]["state"] == "agrees", found.ticker
-        assert found.content["taxonomy"] == {"resolved": 2, "unresolved": 3}, found.ticker
+        assert found.content["taxonomy"] == {"partial": 3, "resolved": 2}, found.ticker
         assert {c.status for c in found.conclusions} <= {"awaiting_evidence", "unsupported"}
 
-    # A person transcribes the two reports that could be read, and approves the mappings.
+    # A person transcribes every report, and approves the mappings.
     figures = {f.key for f in rules.figures if f.concept is not None}
     config = tmp_path / "config"
     shutil.copytree(real.config_dir, config)
@@ -459,7 +551,7 @@ def test_six_companies_from_one_collection_to_validated_figures(
             for index in range(4, len(company.revenue))
             if (ticker, company.bounds(index)[1]) in readable
         ]
-        assert len(filings) == 2, ticker
+        assert len(filings) == 5, ticker
         document = {
             "ticker": ticker,
             "origin": "manual",
@@ -481,7 +573,49 @@ def test_six_companies_from_one_collection_to_validated_figures(
     assert conclusions(transcribed) == {t: {"provisional"} for t in everyone}
     rules_file = config / "validation.yaml"
     rules_file.write_text(rules_file.read_text().replace("mapping: proposed", "mapping: approved"))
-    assert conclusions(transcribed) == {t: {"validated"} for t in everyone}
+    # One company restated its third quarter in its next annual report. The full year and the
+    # nine months then rest on different accounts, so the fourth quarter is withheld.
+    assert conclusions(transcribed) == {
+        t: {"provisional" if t == "AMZN" else "validated"} for t in everyone
+    }
+    final, _ = transcribed.validate(pages)
+    [restated] = [c for c in final.companies if c.content["restatements"]]
+    assert restated.ticker == "AMZN"
+    open_checks = [c for c in restated.content["checks"] if c["outcome"] != "matched"]
+    assert {(c["outcome"], c["basis"], c["end"]) for c in open_checks} == {
+        ("withheld", "quarter", "2025-12-31")
+    }
+
+    briefing = transcribed.briefing(last_full_week(TODAY))
+    basis = briefing.markdown.partition("## What this briefing rests on")[2]
+    assert basis.count("3 reports for periods ended") == len(CAST)
+    assert "not read" not in basis
+    assert "contradicted" not in basis
+
+    # Everything again: the same packages, facts, figures, conclusions and briefing.
+    before = row_counts(real)
+    out = tmp_path / "packages"
+    assert set(write_packages(read_collection(view.run_dir), out).values()) == {"unchanged"}
+    assert real.ingest(out, today=TODAY) == 0
+    assert real.extract().extracted == 0
+    real.compute()
+    assert transcribed.validate(pages)[0].as_json() == final.as_json()
+    again = transcribed.briefing(last_full_week(TODAY))
+    assert (again.id, again.created) == (briefing.id, False)
+    assert row_counts(real) == before
+
+
+def row_counts(pipeline: Pipeline) -> dict[str, int]:
+    """Every table but the logs of runs and transactions: these record each attempt."""
+    with pipeline.engine.connect() as connection:
+        tables = connection.execute(
+            text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+        ).scalars()
+        skip = {"run", "run_component", "change_set"}
+        return {
+            t: connection.execute(text(f'SELECT count(*) FROM "{t}"')).scalar_one()
+            for t in sorted(set(tables) - skip)
+        }
 
 
 def filing_periods(pipeline: Pipeline) -> dict[tuple[str, date], tuple[str, bool]]:

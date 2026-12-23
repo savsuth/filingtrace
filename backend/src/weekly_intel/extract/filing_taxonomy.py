@@ -46,6 +46,7 @@ from weekly_intel.extract.linkbase import (
     find_cycles,
     read_linkbase_bytes,
 )
+from weekly_intel.extract.linkbase_needs import facts_depend_on
 from weekly_intel.extract.locations import is_url
 from weekly_intel.extract.normalize import NormalizationResult
 from weekly_intel.extract.taxonomy_check import assess_facts
@@ -63,10 +64,6 @@ PARENT_CHILD = "http://www.xbrl.org/2003/arcrole/parent-child"
 SUMMATION = (
     "http://www.xbrl.org/2003/arcrole/summation-item",
     "https://xbrl.org/2023/arcrole/summation-item",
-)
-_ROLE = "http://www.xbrl.org/2003/role/"
-_NOT_FOR_FACTS = frozenset(
-    f"{_ROLE}{kind}LinkbaseRef" for kind in ("label", "presentation", "calculation", "reference")
 )
 _DIMENSION_NETWORK = frozenset({HYPERCUBE_DIMENSION, DIMENSION_DOMAIN, DOMAIN_MEMBER})
 
@@ -277,9 +274,7 @@ def _documents(taxonomy: TaxonomySet, files: Mapping[str, bytes], found: _Findin
         if ref.status != "missing":  # it leaves the filing, or is no href at all
             found.add("invalid", "reference_invalid", subject, f"{detail}: {ref.status}")
         elif ref.kind == "linkbaseRef":
-            # Without a role that says otherwise it may hold the dimension defaults.
-            role = linkbase_roles.get((ref.source, ref.raw))
-            needed = role not in _NOT_FOR_FACTS
+            needed = facts_depend_on(linkbase_roles.get((ref.source, ref.raw)))
             found.add("unresolved" if needed else "partial", "missing_linkbase", subject, detail)
         elif ref.kind in ("roleRef", "arcroleRef"):
             found.add("partial", "missing_role_definition", subject, detail)

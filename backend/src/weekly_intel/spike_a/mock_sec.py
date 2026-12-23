@@ -45,6 +45,7 @@ CORPUS_AS_OF = date(2026, 12, 1)
 STAGE_2_AS_OF = date(2027, 4, 1)
 _BANNER = "<!-- SYNTHETIC document of the Spike A mock. Not SEC data. -->"
 _CHUNK = 64 * 1024
+_LINKBASES = ("cal", "def", "lab", "pre")
 
 Handler = Callable[[httpx2.Request], httpx2.Response | None]
 
@@ -341,6 +342,31 @@ def _instance(company: SpikeCompany, q: _Quarter, n: int) -> bytes:
     ).encode()
 
 
+def _embeds_definitions(company: SpikeCompany, n: int) -> bool:
+    """One filing holds its definitions in the schema, and lists no definition linkbase."""
+    return company.ticker == "ORCL" and n == 6
+
+
+def _linkbase_kinds(company: SpikeCompany, n: int) -> tuple[str, ...]:
+    return ("cal", "lab", "pre") if _embeds_definitions(company, n) else _LINKBASES
+
+
+def _linkbase_refs(company: SpikeCompany, q: _Quarter, n: int) -> str:
+    """What the schema refers to. One filing does not say what each linkbase is for."""
+    names = {"cal": "calculation", "def": "definition", "lab": "label", "pre": "presentation"}
+    refs = ""
+    for kind in _linkbase_kinds(company, n):
+        role = f'xlink:role="http://www.xbrl.org/2003/role/{names[kind]}LinkbaseRef" '
+        refs += (
+            f'<link:linkbaseRef xlink:type="simple" xlink:href="{_stem(company, q)}_{kind}.xml" '
+            f"{'' if company.ticker == 'CAT' and n == 7 else role}"
+            'xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>\n'
+        )
+    if _embeds_definitions(company, n):
+        refs += _linkbase(company, q, "def").decode().partition(f"{_BANNER}\n")[2]
+    return refs
+
+
 def _schema(company: SpikeCompany, q: _Quarter, n: int) -> bytes:
     prefix, namespace = _extension(company, q.end)
     # One company changes a declaration between filings, for O10.
@@ -349,8 +375,12 @@ def _schema(company: SpikeCompany, q: _Quarter, n: int) -> bytes:
         f'<?xml version="1.0" encoding="UTF-8"?>\n{_BANNER}\n'
         '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" '
         'xmlns:xbrli="http://www.xbrl.org/2003/instance" '
+        'xmlns:link="http://www.xbrl.org/2003/linkbase" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
         f'xmlns:{prefix}="{namespace}" targetNamespace="{namespace}" '
         'elementFormDefault="qualified">\n'
+        f"<xs:annotation><xs:appinfo>\n{_linkbase_refs(company, q, n)}</xs:appinfo>"
+        "</xs:annotation>\n"
         f'<xs:element name="SyntheticMeasure" id="{prefix}_SyntheticMeasure" '
         'type="xbrli:monetaryItemType" substitutionGroup="xbrli:item" nillable="true" '
         f'xbrli:periodType="duration" xbrli:balance="{balance}"/>\n'
@@ -453,7 +483,7 @@ def _filing(company: SpikeCompany, accession: str, q: _Quarter, n: int) -> dict[
     files = {
         f"{stem}_htm.xml": _instance(company, q, n),
         f"{stem}.xsd": _schema(company, q, n),
-        **{f"{stem}_{k}.xml": _linkbase(company, q, k) for k in ("cal", "def", "lab", "pre")},
+        **{f"{stem}_{k}.xml": _linkbase(company, q, k) for k in _linkbase_kinds(company, n)},
         "FilingSummary.xml": f"{_BANNER}\n<FilingSummary/>\n".encode(),
     }
     names = [f"{stem}.htm", "R1.htm", *files]

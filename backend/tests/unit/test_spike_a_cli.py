@@ -43,8 +43,9 @@ def test_plan_shows_the_scope_and_the_limits(capsys: pytest.CaptureFixture[str])
 def test_dry_run_lists_the_plan_and_sends_nothing(capsys: pytest.CaptureFixture[str]) -> None:
     assert spike("dry-run", "--mock", "--list") == 0
     out = capsys.readouterr().out
-    assert "planned requests: 364, gaps: 0, sent: 0" in out
-    assert out.count("https://") == 364
+    assert "planned requests: 451, gaps: 0, sent: 0" in out
+    assert "139 of 600 attempts for retries and redirects" in out
+    assert out.count("https://") == 451
 
 
 def test_a_dry_run_needs_the_mock(capsys: pytest.CaptureFixture[str]) -> None:
@@ -85,8 +86,8 @@ def test_run_inspect_report_and_list(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert spike("run", "--mock", "--run-id", "one", *root) == 0
     out = capsys.readouterr().out
     assert "SYNTHETIC" in out
-    assert "364 attempted of 600 allowed" in out
-    assert "364 downloaded, 0 missing, 0 failed" in out
+    assert "451 attempted of 600 allowed" in out
+    assert "451 downloaded, 0 missing, 0 failed" in out
     assert spike("inspect", "one", *root) == 0
     assert "state:      completed" in capsys.readouterr().out
     assert spike("report", "one", *root) == 0

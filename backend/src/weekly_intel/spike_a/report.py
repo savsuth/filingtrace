@@ -1,4 +1,5 @@
-"""The outputs of a run: summary.json, observations.jsonl and report.md.
+"""The outputs of a run: summary.json, observations.jsonl and report.md. A primary run also
+gets dependencies.json: per filing, what its facts depend on and whether the run holds it.
 
 The report holds counts, accession numbers and short identifiers, never filing text (spec
 section 6). Outputs are written to a new directory each time; earlier ones are kept.
@@ -28,6 +29,7 @@ from weekly_intel.spike_a.assess import (
     combine,
     timeline,
 )
+from weekly_intel.spike_a.dependencies import filing_dependencies
 from weekly_intel.spike_a.journal import Outcome, RunRecord
 from weekly_intel.spike_a.observe import (
     QUESTIONS,
@@ -317,6 +319,11 @@ def _markdown(
                     f"{overview['requests']['attempts']} of {overview['requests']['limit']}",
                 ),
                 ("Documents", json.dumps(overview["documents"])),
+                *(
+                    [("Filings with every collectable dependency", found["complete"])]
+                    if (found := overview.get("dependencies"))
+                    else []
+                ),
                 ("Gaps", len(overview["gaps"])),
             ],
             "Item",
@@ -465,12 +472,17 @@ def _primary_stage(
 def write_primary_outputs(
     directory: Path, run_id: str, record: RunRecord, scope: Scope, store: DocumentStore
 ) -> dict[str, str]:
-    """summary.json, observations.jsonl and report.md, from this run's documents alone."""
-    stage, _, unreadable = _primary_stage(run_id, record, scope, store)
+    """A primary run's four files, from this run's documents alone."""
+    stage, documents, unreadable = _primary_stage(run_id, record, scope, store)
     assessment = assess(stage.observations, record, scope)
+    dependencies = filing_dependencies(documents, record, store)
     overview = {
         **summary(run_id, record, scope),
         "unreadable_in_store": unreadable,
+        "dependencies": {
+            "complete": sum(1 for f in dependencies if f["complete"]),
+            "incomplete": [f["accession"] for f in dependencies if not f["complete"]],
+        },
         "timeline": timeline(stage, None, None),
         "observations": {oid: asdict(a) for oid, a in assessment.items()},
     }
@@ -479,6 +491,7 @@ def write_primary_outputs(
         {
             "summary.json": _json(overview),
             "observations.jsonl": _jsonl(stage.observations, record.header["mode"]),
+            "dependencies.json": _json({"mode": record.header["mode"], "filings": dependencies}),
             "report.md": _markdown(overview, stage.observations, assessment),
         },
     )

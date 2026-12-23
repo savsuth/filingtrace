@@ -29,6 +29,7 @@ from weekly_intel.collect.sec import IdentityError
 from weekly_intel.collect.sec_state import check_new_state_dir
 from weekly_intel.settings import load_settings
 from weekly_intel.spike_a.authorization import AuthorizationError, plan_hash, template
+from weekly_intel.spike_a.budget import budget, expected
 from weekly_intel.spike_a.journal import ManifestError, RunLockedError, read_events, replay
 from weekly_intel.spike_a.mock_sec import (
     CORPUS_AS_OF,
@@ -150,7 +151,11 @@ def cmd_plan(_: argparse.Namespace) -> int:
     print(f"stage 2:   {t.observation} waits for {t.ticker}'s {t.form} for fiscal {t.fiscal_year}")
     print(f"           (year end expected {t.expected_year_end}; only the filing can confirm it)")
     print("derived from the documents (see dry-run): older submissions pages, then for each")
-    print("filing its listing, instance and schema, and the linkbases of the latest reports")
+    print("filing its listing, instance, schemas and definition linkbase, any other linkbase its")
+    print("schemas need for facts, and every linkbase of the latest reports")
+    filings = SPIKE_A.quarters * len(SPIKE_A.companies)
+    print(f"estimate for {filings} filings without amendments or older submissions pages:")
+    print("\n".join(expected(filings, pages=0).lines()))
     _limits()
     return 0
 
@@ -172,6 +177,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         for request in plan.requests:
             print(f"  {request.id} {request.url}")
     print(f"planned requests: {len(plan.requests)}, gaps: {len(plan.gaps)}, sent: 0")
+    print("\n".join(budget(plan.requests).lines()))
     _limits()
     return 0
 

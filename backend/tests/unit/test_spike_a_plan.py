@@ -12,11 +12,13 @@ import pytest
 from tests.conftest import REPO_DIR
 from tests.fiscal_expectations import load_expected
 from tests.spike_a_helpers import CORPUS, SMALL, SMALL_REQUESTS
+from weekly_intel.spike_a.budget import STAGE_2, budget, expected
 from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF, synthetic_corpus
 from weekly_intel.spike_a.plan import (
     Filing,
     ResponseInvalidError,
     choose_instance,
+    dependency_requests,
     filing_requests,
     parse_index,
     parse_submissions,
@@ -257,8 +259,8 @@ def test_the_plan_is_deterministic_and_within_the_limit() -> None:
     assert first.requests == second.requests
     assert first.gaps == second.gaps == []
     urls = [r.url for r in first.requests]
-    assert len(urls) == len(set(urls)) == 364 < SPIKE_A.max_requests
-    assert len({r.id for r in first.requests}) == 364
+    assert len(urls) == len(set(urls)) == 451 < SPIKE_A.max_requests
+    assert len({r.id for r in first.requests}) == 451
     ciks = {str(int(c.cik)) for c in SPIKE_A.companies}
     assert all(
         u.startswith("https://data.sec.gov/") or u.split("/data/")[1].split("/")[0] in ciks
@@ -274,3 +276,93 @@ def test_the_small_scope_used_by_the_runner_tests() -> None:
 def test_only_a_company_whose_window_reaches_back_gets_an_older_page() -> None:
     plan = DryRun(SPIKE_A, CORPUS_AS_OF, CORPUS)
     assert [r.ticker for r in plan.requests if r.kind == "submissions_page"] == ["JPM"]
+
+
+# What the facts of a filing depend on -------------------------------------------------------
+
+ACCESSION = "0009999001-26-000001"
+
+
+def schema_with(*references: str) -> bytes:
+    """A schema with ``linkbaseRef`` elements, each given as its attributes."""
+    refs = "".join(f'<link:linkbaseRef xlink:type="simple" {r}/>' for r in references)
+    return (
+        '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+        'xmlns:link="http://www.xbrl.org/2003/linkbase" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" targetNamespace="http://x.example">'
+        f"<xs:annotation><xs:appinfo>{refs}</xs:appinfo></xs:annotation></xs:schema>"
+    ).encode()
+
+
+def reference(href: str, kind: str | None = None) -> str:
+    role = f' xlink:role="http://www.xbrl.org/2003/role/{kind}LinkbaseRef"' if kind else ""
+    return f'xlink:href="{href}"{role}'
+
+
+def test_every_filing_gets_its_definitions_and_only_the_latest_get_the_rest() -> None:
+    plan = DryRun(SPIKE_A, CORPUS_AS_OF, CORPUS)
+    kinds: dict[str, list[str]] = {
+        f.accession: [] for w in plan.windows.values() for f in w.filings
+    }
+    assert len(kinds) == 97
+    for request in plan.requests:
+        if request.kind == "linkbase":
+            kinds[str(request.accession)].append(str(request.filename)[-7:-4])
+    everything = ["cal", "def", "lab", "pre"]
+    counted = {tuple(sorted(k)): 0 for k in kinds.values()}
+    for found in kinds.values():
+        counted[tuple(sorted(found))] += 1
+    assert counted == {
+        ("def",): 83,
+        tuple(everything): 13,  # two per company, and one whose schema gives no roles
+        (): 1,  # its definitions are inside its schema
+    }
+
+
+def test_the_names_and_the_schema_together_say_what_is_needed() -> None:
+    names = ["a_htm.xml", "a.xsd", "a_def.xml", "a_lab.xml", "a_cal.xml", "odd.xml", "a_pre.xml"]
+    requests, gaps = filing_requests(NVDA, ACCESSION, names, linkbases=False)
+    assert [(r.kind, r.filename) for r in requests] == [
+        ("instance", "a_htm.xml"),
+        ("schema", "a.xsd"),
+        ("linkbase", "a_def.xml"),
+    ]
+    assert gaps == ()
+    planned = frozenset(str(r.filename) for r in requests)
+    schema = schema_with(
+        reference("a_def.xml", "definition"),
+        reference("odd.xml", "definition"),  # named against the convention
+        reference("a_cal.xml"),  # may hold anything
+        reference("a_lab.xml", "label"),
+        reference("a_pre.xml", "presentation"),
+        reference("https://standard.example/s_def.xml", "definition"),  # supplied by a person
+        reference("gone.xml", "definition"),
+    )
+    more, gaps = dependency_requests(NVDA, ACCESSION, names, {"a.xsd": schema}, planned)
+    assert [r.filename for r in more] == ["a_cal.xml", "odd.xml"]
+    assert all(r.url.startswith("https://www.sec.gov/Archives/edgar/data/1045810/") for r in more)
+    assert [g.code for g in gaps] == ["needed_linkbase_not_listed"]
+    assert "gone.xml" in gaps[0].detail
+
+
+def test_a_schema_that_refers_to_nothing_needs_nothing_more() -> None:
+    names = ["a_htm.xml", "a.xsd"]
+    found = dependency_requests(NVDA, ACCESSION, names, {"a.xsd": schema_with()}, frozenset(names))
+    assert found == ((), ())
+
+
+# The budget ---------------------------------------------------------------------------------
+
+
+def test_the_estimate_is_the_plan_of_ordinary_filings() -> None:
+    """The mock has two filings that are not: one needs no linkbase, one needs three more."""
+    real, estimate = budget(DryRun(SPIKE_A, CORPUS_AS_OF, CORPUS).requests), expected(97, pages=1)
+    assert real.planned == estimate.planned - 1 + 3 == 451
+    assert {k: v for k, v in real.requests.items() if k != "R6"} == {
+        k: v for k, v in estimate.requests.items() if k != "R6"
+    }
+    assert real.spare == 600 - 451 - STAGE_2
+
+
+def test_the_budget_says_when_a_plan_does_not_fit() -> None:
+    assert expected(131, pages=6).spare >= 0 > expected(132, pages=6).spare

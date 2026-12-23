@@ -15,6 +15,7 @@ import pytest
 
 from weekly_intel.extract.filing_taxonomy import FilingTaxonomy, resolve_filing_taxonomy
 from weekly_intel.extract.instance import read_instance_bytes
+from weekly_intel.extract.linkbase_needs import needed_linkbases
 from weekly_intel.extract.normalize import NormalizationConfig, normalize
 from weekly_intel.extract.taxonomy_library import (
     TaxonomyLibrary,
@@ -478,3 +479,34 @@ def test_official_documents_are_not_added_to_an_invented_library(tmp_path: Path)
     (tmp_path / "download").mkdir()
     with pytest.raises(TaxonomyLibraryError, match="invented"):
         add_documents(tmp_path / "library", tmp_path / "download", "https://taxonomy.example")
+
+
+# What the collection must bring ---------------------------------------------------------------
+
+UNCLEAR = schema(NS, "f", OWN, imports=IMPORTS, linkbases=LINKBASES).replace(
+    b'xlink:role="http://www.xbrl.org/2003/role/calculationLinkbaseRef" ', b""
+)
+
+
+@pytest.mark.parametrize(
+    "filing",
+    [
+        COMPLETE,
+        Filing(linkbases=LINKBASES[1:], without=frozenset({"f_def.xml"})),
+        Filing(files={"f.xsd": UNCLEAR}),
+    ],
+    ids=["all four", "no definitions", "one without a role"],
+)
+def test_the_needed_linkbases_are_exactly_those_without_which_facts_are_refused(
+    filing: Filing,
+) -> None:
+    """The planner's rule against the resolver: leave out one linkbase at a time."""
+    documents = filing.documents()
+    needed = needed_linkbases({"f.xsd": documents["f.xsd"]})
+    for name in sorted(n for n in documents if n != "f.xsd"):
+        found = replace(filing, without=filing.without | {name}).resolve()
+        assert found.status == ("unresolved" if name in needed else "partial"), name
+    only = replace(
+        filing, without=filing.without | (documents.keys() - {"f.xsd", *needed})
+    ).resolve()
+    assert only.usable

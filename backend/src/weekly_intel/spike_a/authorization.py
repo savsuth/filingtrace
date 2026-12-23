@@ -45,6 +45,16 @@ CLOCK_SKEW = timedelta(minutes=5)
 MAX_FILE_BYTES = 64 * 1024
 _ID = r"^[a-z0-9][a-z0-9-]{7,63}$"
 _HASH = r"^[0-9a-f]{64}$"
+# The code that decides on requests, including the rule for what a schema needs.
+PLANNER = (
+    "scope.py",
+    "plan.py",
+    "walk.py",
+    "../extract/linkbase_needs.py",
+    "../extract/locations.py",
+    "../extract/schema.py",
+    "../extract/xmlsafe.py",
+)
 RESOURCES = {
     "primary": [
         "R1 submissions JSON and the older pages the window reaches",
@@ -52,7 +62,8 @@ RESOURCES = {
         "R3 filing directory listings (index.json)",
         "R4 the instance file of each filing",
         "R5 the extension schemas",
-        "R6 the linkbases and FilingSummary.xml of the latest 10-K and 10-Q",
+        "R6 the definition linkbase of each filing, and any other its schemas need for facts",
+        "R6 every linkbase and FilingSummary.xml of the latest 10-K and 10-Q",
     ],
     "supplemental": [
         "R1 submissions JSON of the target company, and older pages back to stage 1",
@@ -70,7 +81,7 @@ def planner_fingerprint() -> str:
     """SHA-256 of the code that turns documents into requests."""
     package = Path(__file__).resolve().parent
     hasher = hashlib.sha256()
-    for name in ("scope.py", "plan.py", "walk.py"):
+    for name in PLANNER:
         hasher.update(name.encode() + b"\0" + (package / name).read_bytes())
     return hasher.hexdigest()
 

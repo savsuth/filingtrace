@@ -7,6 +7,7 @@ a dry run lists exactly the requests a run would make for the same documents.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
@@ -20,6 +21,7 @@ from weekly_intel.spike_a.plan import (
     SupplementPlan,
     Window,
     companyfacts_request,
+    dependency_requests,
     filing_requests,
     index_request,
     latest_reports,
@@ -91,7 +93,11 @@ def walk(scope: Scope, as_of: date, source: Source) -> dict[str, Window]:
             files += _plan_files(
                 scope.company(ticker), filing, listing, source, linkbases=linkbases
             )
-    source.obtain(files)
+    # Schemas first: they say what else is needed, so the whole plan meets the budget check
+    # before the large files are asked for.
+    source.obtain([r for r in files if r.kind == "schema"])
+    files += _plan_dependencies(scope, windows, listings, files, source)
+    source.obtain([r for r in files if r.kind != "schema"])
     return windows
 
 
@@ -183,6 +189,39 @@ def _plan_files(
     )
     source.plan(phase, requests, gaps)
     return requests
+
+
+def _plan_dependencies(
+    scope: Scope,
+    windows: Mapping[str, Window],
+    listings: Mapping[str, tuple[PlannedRequest, ...]],
+    files: Sequence[PlannedRequest],
+    source: Source,
+) -> list[PlannedRequest]:
+    """What the schemas ask for beyond ``files``. Most filings ask for nothing more."""
+    own: dict[str | None, list[PlannedRequest]] = defaultdict(list)
+    for request in files:
+        own[request.accession].append(request)
+    found: list[PlannedRequest] = []
+    for ticker, window in windows.items():
+        company = scope.company(ticker)
+        for filing, listing in zip(window.filings, listings[ticker], strict=True):
+            data = source.document(listing)
+            asked = [r for r in own[filing.accession] if r.kind == "schema"]
+            schemas = {r: source.document(r) for r in asked}
+            if data is None or any(d is None and not source.missing(r) for r, d in schemas.items()):
+                continue  # a later session has them all, and plans this once
+            requests, gaps = dependency_requests(
+                company,
+                filing.accession,
+                parse_index(data, company, filing.accession),
+                {str(r.filename): d for r, d in schemas.items() if d is not None},
+                frozenset(str(r.filename) for r in own[filing.accession]),
+            )
+            if requests or gaps:
+                source.plan(f"dependencies:{filing.accession}", requests, gaps)
+                found += requests
+    return found
 
 
 class AtHand:

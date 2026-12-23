@@ -73,6 +73,15 @@ planning code. Any change gives another hash, so an authorization never covers a
 plan, a broader scope, another role or another campaign. Stage 1's authorization does not
 authorize stage 2, whose plan names its parent.
 
+**The amendment of 2026-12-23** (definition linkbases for every filing, `spike-a-execution.md`
+section 4) changed the resources, the runner version (`spike-a-runner/4`) and the hash of the
+planning code, which now also covers the code in `extract/` that decides what a filing needs.
+- **Authorizations that became invalid: none, because none had been created.** One written for
+  the earlier plan is refused with `plan_hash differs`, before any request (tested).
+- The amended plan needs its own `describe-plan`, review and authorization by the user.
+- A run started by runner 3 cannot be resumed. Only mock runs of it can exist.
+- No check of the authorization, the ledger or the limits changed.
+
 **Other rules:**
 - The file must be a plain file (not a link, directory or pipe) that belongs to the user
   who runs it and that nobody else can write, at most 64 KiB, strict JSON with no repeated
@@ -566,7 +575,8 @@ locks, so this does not affect it. No migration was applied.
 
 ## 11. Before the first real run
 
-1. The user sets `WI_SEC_USER_AGENT` to a real name and contact.
+1. The user sets `WI_SEC_USER_AGENT` to a real name and contact. `wi spike-a plan` shows the
+   expected requests and the margin.
 2. A ledger is created once, in the local state directory: `wi spike-a ledger --create`
    (PostgreSQL must be up). Note its id and genesis.
 3. `wi spike-a describe-plan --campaign ID --as-of DATE` prints the plan and its hash.
