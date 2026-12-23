@@ -47,7 +47,9 @@ Open http://localhost:18080. Every page carries a synthetic-data banner.
 | `wi briefing [--week MONDAY]` | Publishes a week's briefing |
 | `wi weekly` | The last four in order, for the last full week |
 | `wi transcription-template` | Writes an empty form for reading one filing's printed statements ([validation.md](validation.md)) |
-| `wi validate` | Holds figures, calendars and coverage against printed statements and expectations |
+| `wi validation-check FILE [--submit]` | Says what is wrong with a form or a review; hands a complete form in. Opens no database |
+| `wi review-sheet FILE` | Begins a second person's review of a transcription |
+| `wi validate` | Holds figures, calendars and coverage against printed statements and expectations; `--out` also writes the side-by-side `reconciliation.md` |
 | `wi universe` | The configured companies, their peer groups, and which metrics do not apply to which |
 | `wi coverage` | What is known and what is missing, for every company of the universe |
 
@@ -67,6 +69,23 @@ where it stopped. None of them contacts SEC.
   `needs_review`: a quarter's growth, for example, once the quarter was restated and the one it
   grew from was not. `db/vintage.py` decides which version an amount belongs to. An amount that
   a later filing only repeats, or states more coarsely, was not restated.
+- The same holds for the quarter a restating report brings with it. When a 10-Q restates last
+  year's quarter, its own quarter is on the new basis too, and the three quarters between them are
+  not. Sequential growth, four-quarter sums and fourth quarters worked out from an annual report
+  are withheld until later reports repeat the older amounts.
+- **Quarters of different length are not compared.** One of 14 weeks against one of 13 gives some
+  8% of growth that is only the extra week, so growth over them is `not_meaningful`, with both
+  lengths. The filed amounts and all ratios within one quarter stay. (PLAN.md 5.3 asks for a
+  warning; a value with a warning would still have entered signals, trends and hypotheses.)
+- **A share count is compared only within one report.** Otherwise a split between two reports would
+  pass for new shares.
+- **An amount that is never negative is withheld if it is** (`never_negative` in
+  `config/metrics.yaml`): a payment filed with the wrong sign would add to free cash flow.
+- **Gross margin needs a cost that fits.** If revenue less cost of revenue is not the gross profit
+  the company reports, the tag does not hold the cost the company deducts, and it is withheld.
+- Net debt is long-term plus current debt, less cash and equivalents; investments are not counted.
+- For a company with a financing business (Caterpillar) every metric says that its consolidated
+  figures include it.
 - A calculated value never looks reported. Its evidence page shows each input, whether a filing
   states it or two reports give it as a difference, the amount first reported if it was
   restated, and whether a person validated it.
@@ -163,8 +182,16 @@ time zone. Nothing has been installed anywhere.
 
 ## Limits
 
-- No real run has been bridged yet, and no figure is validated: [validation.md](validation.md)
-  lists what is missing.
+- No real run has been made or bridged yet, and no figure is validated. What was tested how, and what
+  is open: [release-gate.md](release-gate.md). How to begin: [first-campaign.md](first-campaign.md).
+- **A new basis can go unseen once.** An annual report that leaves out a sold business shows it by
+  restating the year before. If that year was never collected, nothing in the data tells, and the
+  fourth quarter worked out from it mixes two bases. It is marked as calculated; compare it with
+  the company's own statement.
+- Quarterly growth is as reported: it is not adjusted for quarters of 90 to 92 days, currencies or
+  acquisitions.
+- A bank's efficiency ratio is right only if its revenue tag means revenue net of interest expense.
+  Nothing in the data checks that; a transcription does.
 - Quarterly metrics only. A quarter known only from another tag than its comparison quarter is
   `needs_review`.
 - **Guidance is not compared with results.** Companies give it in press releases and calls, not
@@ -174,4 +201,5 @@ time zone. Nothing has been installed anywhere.
 - Peer groups with one or two members (payments, retail, IT services, banking, industrials) are
   compared as far as possible and never give a trend.
 - The thresholds of signals and trends are choices, not findings. They were set without real data.
+- New filings are not collected week by week yet: only the first campaign collects, for six companies.
 - Filing text, search and macro data are not built.

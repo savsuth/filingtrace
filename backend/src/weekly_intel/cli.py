@@ -14,6 +14,7 @@ from sqlalchemy import text
 from weekly_intel.api.app import openapi_document
 from weekly_intel.db.config_snapshots import export_snapshot
 from weekly_intel.db.session import create_db_engine
+from weekly_intel.pipeline import MixedDataError, UniverseNotLoadedError
 from weekly_intel.product_cli import add_product_commands
 from weekly_intel.settings import load_settings
 from weekly_intel.spike_a.cli import add_spike_a_actions
@@ -102,7 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except (MixedDataError, UniverseNotLoadedError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

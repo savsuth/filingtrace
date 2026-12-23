@@ -11,7 +11,6 @@ from sqlalchemy import Engine
 from tests.conftest import REPO_DIR
 from tests.integration.helpers import scalar
 from weekly_intel.cli import main
-from weekly_intel.pipeline import MixedDataError, UniverseNotLoadedError
 from weekly_intel.reports import coverage_report
 from weekly_intel.universe import load_universe
 
@@ -31,11 +30,11 @@ def test_a_weekly_cycle_from_the_command_line(
     monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
     assert main(["synthetic", "write", "--out", str(data)]) == 0
 
-    with pytest.raises(MixedDataError):  # the real universe is configured
-        main(["synthetic", "load", "--data", str(data)])
+    assert main(["synthetic", "load", "--data", str(data)]) == 1  # the real universe is configured
+    assert capsys.readouterr().err.startswith("refused: ")
 
-    with pytest.raises(UniverseNotLoadedError, match="wi ingest"):  # nothing is loaded yet
-        main(["weekly"])
+    assert main(["weekly"]) == 1  # nothing is loaded yet
+    assert "wi ingest" in capsys.readouterr().err
 
     monkeypatch.setenv("WI_CONFIG_DIR", str(data / "config"))
     monkeypatch.setenv("WI_TAXONOMIES_DIR", str(data / "taxonomies"))
@@ -51,8 +50,8 @@ def test_a_weekly_cycle_from_the_command_line(
     assert scalar(engine, "SELECT count(*) FROM run WHERE status <> 'succeeded'") == 0
 
     monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
-    with pytest.raises(MixedDataError):  # the real universe over synthetic rows
-        main(["weekly"])
+    assert main(["weekly"]) == 1  # the real universe over synthetic rows
+    assert capsys.readouterr().err.startswith("refused: ")
 
 
 def test_the_dataset_is_replayed_with_its_own_taxonomies(

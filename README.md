@@ -156,7 +156,9 @@ cd frontend && npm run gen:api
 The pipeline from stored filings to the weekly briefing, and a synthetic dataset to try
 it with, are described in [docs/product.md](docs/product.md). How a filing is
 turned into a figure and the figure checked against a printed statement is in
-[docs/validation.md](docs/validation.md). Basic checks:
+[docs/validation.md](docs/validation.md). What was tested how, and what is open, is in
+[docs/release-gate.md](docs/release-gate.md); the first real collection is in
+[docs/first-campaign.md](docs/first-campaign.md). Basic checks:
 
 ```bash
 cd backend
