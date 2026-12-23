@@ -12,7 +12,7 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-from weekly_intel.validate.config import Source
+from weekly_intel.validate.config import Evidence, Source, Transcription
 
 _VOID_OF_MEANING = {"", "$", "%", "US$"}
 _CLOSES = {")", ")%"}
@@ -58,6 +58,20 @@ def _value_cells(row: list[str]) -> list[str]:
         elif cell not in _VOID_OF_MEANING:
             amounts.append(cell.replace("$", "").replace(" ", ""))
     return amounts
+
+
+def against_pages(evidence: Evidence, root: Path) -> Evidence:
+    """The same evidence, with every review void whose page is no longer what was reviewed."""
+
+    def looked_at(filing: Transcription) -> Transcription:
+        path = root / filing.source.file
+        if filing.review is None or filing.void is not None or not path.is_file():
+            return filing  # a page that is not at hand is reported for each value
+        if hashlib.sha256(path.read_bytes()).hexdigest() == filing.review.page_sha256:
+            return filing
+        return filing.model_copy(update={"void": "the page changed after it was reviewed"})
+
+    return evidence.model_copy(update={"filings": tuple(map(looked_at, evidence.filings))})
 
 
 class Page:

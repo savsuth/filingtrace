@@ -20,6 +20,8 @@ import yaml
 from sqlalchemy import text
 
 from tests.conftest import REPO_DIR
+from tests.integration import two_people
+from weekly_intel.api.queries import evidence
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.spike_a.scope import SPIKE_A, check_universe
 from weekly_intel.synthetic import dataset
@@ -148,6 +150,19 @@ def test_twenty_companies_reach_metrics_on_the_products_configuration(
     assert {states["JPM"].get(key, "not_applicable") for key in standard} == {"not_applicable"}
     assert states["JPM"]["efficiency_ratio"] == "present"
     assert states["CAT"]["gross_margin"] == "present"
+    # Its figures are used as filed, and every metric says what they include.
+    for ticker, warned in (("CAT", True), ("MSFT", False)):
+        with product.engine.connect() as connection:
+            identity = connection.execute(
+                text(
+                    "SELECT min(m.id) FROM metric_value m JOIN company c ON c.id = m.company_id "
+                    "WHERE c.ticker = :t AND m.state = 'present'"
+                ),
+                {"t": ticker},
+            ).scalar_one()
+            found_evidence = evidence(connection, "M", identity)
+        assert found_evidence is not None
+        assert ("financing business" in found_evidence.model_dump_json()) is warned
 
 
 def test_a_further_company_needs_configuration_and_no_code(
@@ -197,22 +212,21 @@ def test_a_further_company_needs_configuration_and_no_code(
 
 
 def transcribe(
-    pipeline: Pipeline, filings: Collection[dict[str, Any]], *, unreviewed: str | None = None
+    pipeline: Pipeline,
+    filings: Collection[dict[str, Any]],
+    packages: Path,
+    *,
+    unreviewed: Collection[str] = (),
 ) -> None:
     """Two people, every mapping approved: nothing but the numbers stands in the way."""
-    review = {"reviewed_by": "second person", "reviewed_on": date(2027, 7, 2)}
-    document = {
-        "ticker": "CAT",
-        "origin": "manual",
-        "prepared_by": "first person",
-        "prepared_on": date(2027, 7, 1),
-        "filings": [
-            {**f, "review": None if f["accession_no"] == unreviewed else review} for f in filings
-        ],
-    }
-    directory = pipeline.config_dir / "validation"
-    directory.mkdir(exist_ok=True)
-    (directory / "CAT.yaml").write_text(yaml.safe_dump(document))
+    two_people.transcribe(
+        pipeline.config_dir,
+        "CAT",
+        [*filings],
+        packages,
+        on=date(2027, 7, 1),
+        unreviewed=unreviewed,
+    )
     rules = pipeline.config_dir / "validation.yaml"
     rules.write_text(rules.read_text().replace("mapping: proposed", "mapping: approved"))
 
@@ -233,13 +247,13 @@ def test_a_small_restatement_never_passes_for_the_first_statement(
     late = write(company, (9,), tmp_path / "later")
 
     # One report without a second person's review holds back everything read from it.
-    transcribe(product, early.values(), unreviewed=early[5]["accession_no"])
+    transcribe(product, early.values(), packages, unreviewed=[early[5]["accession_no"]])
     alone = caterpillar(product.validate(packages)[0])
     assert {(c.status, c.state) for c in alone.conclusions} == {("provisional", "unreviewed")}
     assert all(early[5]["accession_no"] in c.reason for c in alone.conclusions)
 
     # Before the restatement is stored, the first statements prove the figures.
-    transcribe(product, early.values())
+    transcribe(product, early.values(), packages)
     first = caterpillar(product.validate(packages)[0])
     states = {c.figure: c.state for c in first.conclusions}
     assert states["revenue"] == states["gross_profit_calculated"] == "validated"
@@ -247,14 +261,14 @@ def test_a_small_restatement_never_passes_for_the_first_statement(
     # The restated page says nothing for a product that has not read that report.
     shutil.copytree(tmp_path / "later", tmp_path / "all")
     shutil.copytree(packages, tmp_path / "all", dirs_exist_ok=True)
-    transcribe(product, [*early.values(), *late.values()])
+    transcribe(product, [*early.values(), *late.values()], tmp_path / "all")
     ahead = caterpillar(product.validate(tmp_path / "all")[0])
     assert {c.status for c in ahead.conclusions} <= {"provisional", "unsupported"}
     assert "filing_not_stored" in {c["outcome"] for c in ahead.content["checks"]}
 
     # The report is stored, and only the first statements are transcribed.
     run(product, tmp_path / "later")
-    transcribe(product, early.values())
+    transcribe(product, early.values(), packages)
     report = product.validate(packages)[0]
     assert report.contradictions == []
     behind = caterpillar(report)

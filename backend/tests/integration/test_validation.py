@@ -14,23 +14,22 @@ from typing import Any
 
 import pytest
 import yaml
-from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from tests.integration import two_people
 from tests.integration.conftest import TODAY
 from tests.integration.helpers import scalar
 from weekly_intel import product_cli
 from weekly_intel.cli import main
 from weekly_intel.pipeline import MixedDataError, Pipeline
-from weekly_intel.validate.config import load_expected, load_rules
+from weekly_intel.validate.config import EvidenceFileError, load_expected, load_rules
 from weekly_intel.validate.report import CompanyReport, ValidationReport, render
 from weekly_intel.validate.template import render_template
 
 pytestmark = pytest.mark.db
 
 Edit = Callable[[dict[str, Any]], None]
-MANUAL = {"origin": "manual", "prepared_on": date(2026, 12, 22)}
 
 
 def filings(pipeline: Pipeline) -> Path:
@@ -158,24 +157,24 @@ def latest_revenue(document: dict[str, Any]) -> dict[str, Any]:
 def test_a_rejected_value_is_listed_and_proves_nothing(
     edited: Callable[[str, Edit], Pipeline], computed: Pipeline
 ) -> None:
-    def change(document: dict[str, Any]) -> None:
-        latest = latest_revenue(document)
-        for value in document["filings"][-1]["values"]:  # the quarter, and the year to date
-            if (value["figure"], value["end"]) == ("revenue", latest["end"]):
-                value["rejected"] = "read from the wrong column"
-        document["filings"][-1]["review"] = {
-            "reviewed_by": "second person",
-            "reviewed_on": date(2026, 12, 23),
-            "evidence": ["page 4"],
-        }
+    pipeline = edited("validation/ZALDR.yaml", lambda _: None)
+    transcription = pipeline.config_dir / "validation" / "ZALDR.yaml"
+    document = yaml.safe_load(transcription.read_text())
+    review = two_people.approval(transcription, document["filings"][-1], at="2026-12-23 14:05")
+    review["notes"] = "compared with page 4"
+    for value in review["values"]:  # the quarter, and the year to date
+        if (value["figure"], value["end"]) == ("revenue", latest_revenue(document)["end"]):
+            value |= {"decision": "reject", "discrepancy": "period", "notes": "the wrong column"}
+    (transcription.parent / "reviews").mkdir()
+    (transcription.parent / "reviews" / "ZALDR.yaml").write_text(yaml.safe_dump(review))
 
-    report, rules = edited("validation/ZALDR.yaml", change).validate(filings(computed))
+    report, rules = pipeline.validate(filings(computed))
     alder = company(report, "ZALDR")
     assert statuses(alder)["revenue"] == "provisional"
     assert states(alder)["revenue"] == "rejected"
     assert statuses(alder)["gross_profit_calculated"] == "provisional"
     rejected = [c for c in alder.content["checks"] if c["outcome"] == "rejected_by_reviewer"]
-    assert {(c["detail"], c["found"]) for c in rejected} == {("read from the wrong column", None)}
+    assert {(c["detail"], c["found"]) for c in rejected} == {("period: the wrong column", None)}
     # Nothing is left to hold the product's quarter against, nor what is calculated from it.
     quarters = {(c["figure"], c["end"]) for c in alder.content["checks"] if c["basis"] == "quarter"}
     [end] = {c["end"] for c in rejected}
@@ -184,8 +183,8 @@ def test_a_rejected_value_is_listed_and_proves_nothing(
 
     text = render(report, rules)
     assert "Rejected by the reviewer, and used for nothing:" in text
-    assert "read from the wrong column" in text
-    assert "page 4" in text
+    assert "period: the wrong column" in text
+    assert "compared with page 4" in text
 
 
 def test_a_tolerance_accepts_a_difference_and_rules_out_any_proof(
@@ -246,7 +245,11 @@ def test_a_fiscal_year_that_ends_elsewhere_is_contradicted(
 def test_invented_companies_cannot_have_manual_evidence(
     edited: Callable[[str, Edit], Pipeline], computed: Pipeline
 ) -> None:
-    pipeline = edited("validation/ZALDR.yaml", lambda d: d.update(MANUAL))
+    def change(document: dict[str, Any]) -> None:
+        document |= {"origin": "manual", "prepared_on": date(2026, 12, 22)}
+        document["filings"] = [two_people.named(f, filings(computed)) for f in document["filings"]]
+
+    pipeline = edited("validation/ZALDR.yaml", change)
     with pytest.raises(MixedDataError, match="manual"):
         pipeline.validate(filings(computed))
 
@@ -325,7 +328,7 @@ def test_the_form_has_periods_and_figures_and_none_of_the_answers(
     # Every period the statement prints is asked for, and exactly.
     assert asked >= {(v["figure"], v["start"], v["end"]) for v in filing["values"]}
     for value in blank["values"]:
-        assert {value[k] for k in ("label", "printed", "scale", "outflow")} == {None}
+        assert {value[k] for k in ("label", "where", "printed", "scale", "outflow")} == {None}
     values = "\n".join(line for line in written.splitlines() if not line.startswith("#"))
     for answer in filing["values"]:
         assert answer["printed"] not in values
@@ -357,7 +360,7 @@ def test_an_unfinished_form_is_never_taken_for_a_transcription(
     assert asked == {"revenue", "net_income", "eps_diluted", "diluted_shares"}
     (tmp_path / "validation").mkdir()
     (tmp_path / "validation" / f"{ticker}.yaml").write_text(form)
-    with pytest.raises(ValidationError):
+    with pytest.raises(EvidenceFileError, match="prepared_by: empty"):
         load_expected(tmp_path, rules)
 
 

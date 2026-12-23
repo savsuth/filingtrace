@@ -63,9 +63,9 @@ The base URL must be the address the filings use, which `wi bridge inspect` prin
 wi validate --evidence <pages> --out <report directory>
 ```
 
-It writes `validation.md` to read and `validation.json` with every check, and stores each
-conclusion in `metric_validation`. It exits with 1 if a figure or a fiscal calendar is
-contradicted. Per company it reports:
+It writes `validation.md` and `reconciliation.md` to read and `validation.json` with every check,
+and stores each conclusion in `metric_validation`. It exits with 1 if a figure or a fiscal calendar
+is contradicted, or if a transcription or a review cannot be used. Per company it reports:
 
 - **inventory**: the reports expected, and which are missing, uncollected or unreadable;
 - **calendar**: whether the fiscal years found end where `config/validation.yaml` expects;
@@ -75,23 +75,31 @@ contradicted. Per company it reports:
 
 ### Where expected values come from
 
-Two people make them. Never copy a value from this program, its database, the XBRL file or
-Company Facts: then it would confirm nothing.
+Two people make them, by hand, from the printed page. Never copy a value from this program, its
+database, the XBRL file or Company Facts: then it would confirm nothing.
+[first-company-validation.md](first-company-validation.md) takes both of them through it, with a
+rehearsal on invented data. In short:
 
-1. Save the statement page of a stored filing under the evidence directory and ask for a form:
+| Step | Who | Command | Leaves |
+|---|---|---|---|
+| 1 | whoever runs the program | `wi transcription-template --accession <number> --page <file> --comparatives` | an empty form beside the page |
+| 2 | first person | `wi validation-check <form>`, then again with `--submit` | `config/validation/<TICKER>.<accession>.yaml`, read-only |
+| 3 | whoever runs the program | `wi review-sheet <TICKER>.<accession>.yaml` | `config/validation/reviews/<TICKER>.<accession>.review.yaml`, all pending |
+| 4 | second person | `wi validation-check <sheet>` | their decisions in that sheet |
+| 5 | whoever runs the program | `wi validate --out <report directory>` | the three reports |
 
-   ```bash
-   wi transcription-template --accession <accession number> --page <file> --comparatives
-   ```
+All five take `--evidence <pages>` if the pages are not in `data/evidence`.
 
-   It names the figures that apply to the company and the exact fiscal periods, and hashes the
-   page. Label, printed value, scale and direction are empty. The form lies beside the pages,
-   where `wi validate` does not read it. An existing file is never replaced.
-2. The first person fills it in from the page, deletes what the statement does not print, and
-   moves it to `config/validation/<TICKER>.<accession>.yaml`. A form with an empty entry is
-   refused. One company can have one file per transcription, or one `<TICKER>.yaml` for all.
-3. A second person compares it with the page and adds `review`. The program refuses a review by
-   the person who transcribed, or one dated before the transcription.
+- **The form** names the report (form, fiscal period, period end, time of acceptance), the figures
+  that apply to the company and the exact periods, and explains every field in plain words. It
+  shows nothing that the program extracted.
+- **The check** compares a form with the page and the rules. It opens no database, so it cannot
+  give an answer away.
+- **The sheet** is the only place where a person sees the transcription beside what the program
+  extracted: the amount, its tag, the result, and what other filings give for the same period.
+- **No command replaces a file.** It takes a new name or refuses.
+
+**A transcription** (`config/validation/<TICKER>.yaml`, or `<TICKER>.<anything>.yaml`):
 
 ```yaml
 ticker: EXMPL
@@ -100,33 +108,72 @@ prepared_by: First Person        # a name, without a date
 prepared_on: 2026-12-22
 filings:
   - accession_no: 0000000000-26-000001
+    form: 10-Q
+    fiscal_period: Q1 FY2026
+    period_of_report: 2026-03-31
+    accepted_at: 2026-04-29T20:05:00+00:00
     source: {file: exmpl-10q.htm, sha256: <sha256 of the page>}
-    review:                      # absent until somebody else has looked
-      reviewed_by: Second Person
-      reviewed_on: 2026-12-23
-      notes: ""
-      evidence: [page 4]
-      # rejected: <reason>       # sets the whole transcription aside
     values:
-      - {figure: revenue, label: Total revenue, printed: "1,234", scale: 1000000, unit: USD,
-         start: 2026-01-01, end: 2026-03-31}
+      - {figure: revenue, label: Total revenue, where: "Income statement, page 4",
+         printed: "1,234", scale: 1000000, unit: USD, outflow: false,
+         vintage: first_reported, start: 2026-01-01, end: 2026-03-31}
 ```
 
-`file` is relative to the evidence directory. The page must have that hash, and one table row
-must hold both the label and the printed value, or the value does not count. `outflow: true` is
-for a payment printed as a negative number, which is tagged as a positive one. A balance has
-`start: null`.
+`file` is relative to the evidence directory. The page must have that hash, and one table row must
+hold both the label and the printed value, or the value does not count. `outflow: true` is for a
+payment printed as a negative number, which is tagged as a positive one. A balance has
+`start: null`. `vintage` is `first_reported`, `comparative` or `restated`, as the page says; only a
+period that ends with the report can be first reported. For real filings every field is required.
 
-A value can carry two more fields:
+A value can also carry `tolerance: {plus_minus: "2", reason: <reason>}`: a difference beyond
+rounding that a person accepts, in the printed scale. There is none by default. Every value that
+has one is listed in the report, and its figure can no longer be validated, even if the two happen
+to agree.
 
-- `rejected: <reason>`: the reviewer does not accept it. It is used for nothing and stays
-  listed, and its figure cannot be validated until a corrected value replaces it.
-- `tolerance: {plus_minus: "2", reason: <reason>}`: a difference beyond rounding that a person
-  accepts, in the printed scale. There is none by default. Every value that has one is listed in
-  the report, and its figure can no longer be validated, even if the two happen to agree.
+**A correction** is a new transcription of the same filing with
+`corrects: {file: <old file>, reason: <why>}`. It takes the place of the old one, which stays where
+it is, is listed in the report, and is used for nothing. It needs a new review, by somebody who
+wrote neither version.
 
-The names are what people wrote. The program cannot check who they are, nor whether a value was
-changed after its review; the version history of the file shows that.
+**A review** (`config/validation/reviews/*.yaml`) covers one filing of one transcription:
+
+```yaml
+transcription: EXMPL.0000000000-26-000001.yaml
+transcription_sha256: <sha256 of that file>
+accession_no: 0000000000-26-000001
+page_sha256: <sha256 of the page>
+reviewed_by: Second Person
+reviewed_at: 2026-12-23 14:05
+decision: approve                # of the whole: approve, reject or pending
+notes: ""
+values:
+  - {figure: revenue, start: 2026-01-01, end: 2026-03-31,
+     decision: approve, discrepancy: none, notes: ""}
+```
+
+- Only `approve` for the whole **and** for the value approves a value. A decision that is missing or
+  empty is pending. A figure needs every value it rests on approved; the others do not hold it back.
+- A rejection names the discrepancy (`label`, `number`, `period`, `sign`, `scale`, `unit`, `vintage` or
+  `other`) and explains it. The value stays listed and is used for nothing.
+- `program_differs` is for a value that was read correctly while the program holds something else.
+  It is approved, and its figure cannot be validated.
+- **A review holds for exactly the two files it names.** If the transcription or the page changes by
+  one character, the review is out of date: the report says so, `wi validate` names it, and none of
+  its decisions counts. `wi review-sheet` begins a new one, and the old one stays.
+- A review by somebody who transcribed, dated before the transcription, or for another file is
+  refused, and nothing is validated until it is put right.
+
+The names are what people wrote. The program cannot check who they are. The hashes show that a file
+changed, not who changed it: somebody who rewrites both a transcription and its review is seen only
+in the version history. Commit `config/validation/`. The pages are in `data/`, which is not under
+version control, so keep a copy of them.
+
+### The three reports
+
+`validation.md` sums up per company. `reconciliation.md` puts every printed amount beside the
+program's, with the difference, the result, the review, the printed text, its page and the tag,
+differences first; then the quarters that the product shows, beside the same quarters worked out
+from the page. `validation.json` has all of it. The database keeps the conclusions and that JSON.
 
 ### What is compared
 
@@ -148,11 +195,13 @@ was rounded. Every check has one outcome:
 | dimension only | Given for segments or other members only | |
 | rejected fact | The filing contradicts itself on the amount | |
 | filing not stored, filing not read | Nothing to compare with | |
+| filing mismatch | The transcription names another form, period or time of acceptance than the stored filing | |
 | withheld, not answered | The product shows no value for the quarter | |
 | other vintage | Another filing than the transcribed one gives another amount | |
 | within tolerance | Accepted by a person beyond rounding | |
 | evidence not found | The page is missing, altered, or has no row with that label and value | |
 | rejected by reviewer | Set aside, with the reason | |
+| disputed by reviewer | The amounts agree, and the reviewer says that the program holds something else | |
 
 **Restatements.** A restated amount can differ so little that rounding would explain it, above
 all in a quarter worked out as a difference. So agreement alone is not enough. If the product
@@ -165,7 +214,7 @@ out validation. Transcribing the later filing settles it.
 
 | Status | Needs |
 |---|---|
-| validated | Manual evidence that a second person reviewed, an approved mapping, an annual and a quarterly report that give the figure, and every check agreeing. A calculated figure also needs validated inputs |
+| validated | Manual evidence that a second person approved, an approved mapping, an annual and a quarterly report that give the figure, and every check agreeing. A calculated figure also needs validated inputs |
 | provisional | Checks exist, and something of the above is missing. The reason says what |
 | reconciled_synthetic | All agree, on invented data. Proves the program, not a figure |
 | contradicted | A printed number says otherwise. The briefing warns against using it |
@@ -177,8 +226,8 @@ know about reviews: the program checks those, and the report it stores says who 
 
 The report splits these further, by where the figure stands in the work of the two people:
 validated, reconciled (reviewed and agreeing, an approval or a kind of report still missing),
-reconciled synthetic, unresolved (something could not be matched), unreviewed, rejected,
-contradicted, awaiting evidence and not applicable. It begins with how many figures are
+reconciled synthetic, unresolved (something could not be matched), review pending, review out of
+date, unreviewed, rejected, contradicted, awaiting evidence and not applicable. It begins with how many figures are
 validated, and lists every transcription, its reviewer, each rejection and each tolerance.
 
 ### The figures
@@ -253,6 +302,7 @@ mapping has been confirmed.
    for again with `wi spike-a resume`, within the same limit.
 3. **Standard taxonomies** for each release the filings use, supplied as in section 2.
 4. **Printed statements.** The plan does not collect them. A person saves the pages and
-   transcribes the values, and a second person reviews them.
+   transcribes the values, and a second person reviews them. The first exercise is Microsoft, one
+   10-K and one 10-Q: [first-company-validation.md](first-company-validation.md).
 5. **Approval of each mapping**, once real values agree.
 6. **Decisions that only real filings can settle**: D2, D3, D7, D9, D35 and D40 in ADR 0001.

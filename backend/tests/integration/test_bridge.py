@@ -21,10 +21,10 @@ from typing import Any
 
 import httpx2
 import pytest
-import yaml
 from sqlalchemy import text
 
 from tests.conftest import REPO_DIR
+from tests.integration import two_people
 from tests.integration.conftest import TODAY
 from tests.integration.helpers import scalar
 from tests.spike_a_helpers import (
@@ -543,7 +543,6 @@ def test_six_companies_from_one_collection_to_validated_figures(
     figures = {f.key for f in rules.figures if f.concept is not None}
     config = tmp_path / "config"
     shutil.copytree(real.config_dir, config)
-    (config / "validation").mkdir(exist_ok=True)
     readable = {period for period, (_, status) in filing_periods(real).items() if status}
     for company in CAST:
         ticker = company.stands_for.ticker
@@ -553,15 +552,7 @@ def test_six_companies_from_one_collection_to_validated_figures(
             if (ticker, company.bounds(index)[1]) in readable
         ]
         assert len(filings) == 5, ticker
-        review = {"reviewed_by": "second person", "reviewed_on": date(2026, 12, 23)}
-        document = {
-            "ticker": ticker,
-            "origin": "manual",
-            "prepared_by": "offline test",
-            "prepared_on": date(2026, 12, 22),
-            "filings": [{**f, "review": review} for f in filings],
-        }
-        (config / "validation" / f"{ticker}.yaml").write_text(yaml.safe_dump(document))
+        two_people.transcribe(config, ticker, filings, tmp_path / "again", on=date(2026, 12, 22))
 
     def conclusions(pipeline: Pipeline) -> dict[str, set[str]]:
         report, _ = pipeline.validate(pages)

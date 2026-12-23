@@ -3,7 +3,8 @@
 # A figure is "validated" for a company only when a person has approved its mapping here
 # (mapping: approved), one person has transcribed values from the printed statements of at
 # least one annual and one quarterly report into config/validation/, another person has
-# reviewed them, and every one of them agrees with what the program extracted. Until then
+# approved each of them in a file of their own under config/validation/reviews/, and every one
+# of them agrees with what the program extracted. Until then
 # `wi validate` says why not. The rules are in docs/validation.md. No mapping has been
 # approved: no real filing has been read yet.
 #
@@ -80,7 +81,7 @@ figures:
     name: Capital expenditures
     concept: capital_expenditure
     mapping: proposed
-    sign: the tag is a payment and positive; the statement prints it as an outflow, in parentheses
+    sign: a payment, usually printed in parentheses. Then outflow is true
     limits: >-
       Additions financed by leases or unpaid at period end are not in it. Some companies tag
       productive assets, or split property from equipment leased to others.

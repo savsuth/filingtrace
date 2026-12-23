@@ -7,11 +7,13 @@ One report answers six questions for each company of ``config/validation.yaml``:
 - taxonomy: how far each filing's own definitions resolved, and why not further;
 - coverage: how many quarters have each concept and metric, and in what state;
 - reconciliation: whether the numbers agree with what the filings print;
-- review: who transcribed and who reviewed, what was rejected, and which tolerance was set.
+- review: who transcribed and who reviewed, what was rejected, which review is out of date,
+  which transcription was corrected, and which tolerance was set.
 
 The JSON form is complete and is the same for the same database and configuration. It is
-kept in the document store under the hash that ``metric_validation`` names. The Markdown form
-is for reading.
+kept in the document store under the hash that ``metric_validation`` names. Two Markdown forms
+are for reading: ``render`` sums up, and ``render_reconciliation`` puts every printed amount
+beside the program's.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -35,10 +38,11 @@ from weekly_intel.document_store import DocumentStore
 from weekly_intel.extract.periods import FiscalCalendar
 from weekly_intel.validate.config import (
     CompanyExpectation,
+    Evidence,
     ExpectedValue,
-    ExpectedValues,
     ValidationRules,
 )
+from weekly_intel.validate.evidence import against_pages
 from weekly_intel.validate.reconcile import (
     CONTRADICTIONS,
     RULES_VERSION,
@@ -88,6 +92,15 @@ class ValidationReport:
                 if c.status == "contradicted"
             ]
         return found
+
+    @property
+    def void_reviews(self) -> list[str]:
+        return [
+            f"reviews/{filing['review_file']}: {filing['review_void']}"
+            for company in self.companies
+            for filing in (company.content["evidence"] or {"filings": ()})["filings"]
+            if filing["review_void"] is not None
+        ]
 
     def as_json(self) -> str:
         document = {
@@ -252,22 +265,30 @@ def _restatements(connection: Connection, company_id: int) -> list[Json]:
     ]
 
 
-def _evidence(expected: ExpectedValues | None) -> Json | None:
+def _evidence(expected: Evidence | None) -> Json | None:
     """Who stands behind the expected values, and what they set aside."""
     if expected is None:
         return None
     filings: list[Json] = []
-    for filing in expected.attributed:
+    for filing in expected.filings:
         review = filing.review
         filings.append(
             {
                 "accession_no": filing.accession_no,
+                "form": filing.form,
+                "fiscal_period": filing.fiscal_period,
+                "transcription": filing.file,
+                "transcription_sha256": filing.sha256,
                 "file": filing.source.file,
                 "sha256": filing.source.sha256,
                 "values": len(filing.values),
                 "prepared_by": filing.prepared_by,
                 "prepared_on": filing.prepared_on.isoformat() if filing.prepared_on else None,
+                "corrects": None if filing.corrects is None else filing.corrects.model_dump(),
+                "review_file": filing.review_file,
+                "review_void": filing.void,
                 "review": None if review is None else review.model_dump(mode="json"),
+                "standing": dict(sorted(Counter(map(filing.standing, filing.values)).items())),
                 "rejected": [
                     {**_named(v), "reason": reason}
                     for v in filing.values
@@ -284,7 +305,11 @@ def _evidence(expected: ExpectedValues | None) -> Json | None:
                 ],
             }
         )
-    return {"origin": expected.origin, "prepared_by": expected.prepared_by, "filings": filings}
+    return {
+        "origin": expected.origin,
+        "filings": filings,
+        "replaced": [r.model_dump() for r in expected.replaced],
+    }
 
 
 def _named(value: ExpectedValue) -> Json:
@@ -301,9 +326,10 @@ def _company(
     company: CompanyRow,
     rules: ValidationRules,
     metrics: MetricsConfig,
-    expected: ExpectedValues | None,
+    expected: Evidence | None,
     evidence: Path,
 ) -> CompanyReport:
+    expected = None if expected is None else against_pages(expected, evidence)
     expectation = rules.companies[company.ticker]
     rows = connection.execute(text(_FILINGS), {"c": company.id}).mappings()
     filings = [_filing_entry(dict(row)) for row in rows]
@@ -365,7 +391,7 @@ def validate(
     companies: Sequence[CompanyRow],
     rules: ValidationRules,
     metrics: MetricsConfig,
-    expected: Mapping[str, ExpectedValues],
+    expected: Mapping[str, Evidence],
     evidence: Path,
 ) -> ValidationReport:
     """Build the report and record each conclusion that differs from the last one."""
@@ -424,6 +450,8 @@ _STATES: tuple[tuple[State, str], ...] = (
     ("reconciled", "reviewed and agrees; an approval or a kind of report is still missing"),
     ("reconciled_synthetic", "agrees, on invented data"),
     ("unresolved", "reviewed or invented, and something could not be matched"),
+    ("review_pending", "a second person has begun and has not decided on every value"),
+    ("review_out_of_date", "the transcription or its page changed after the review: review again"),
     ("unreviewed", "transcribed by one person; nobody has checked the transcription"),
     ("rejected", "the reviewer set a transcribed value aside"),
     ("contradicted", "a printed number says otherwise"),
@@ -433,7 +461,7 @@ _STATES: tuple[tuple[State, str], ...] = (
 
 
 def _cell(value: object) -> str:
-    return str(value).replace("|", "\\|")
+    return " ".join(str(value).split()).replace("|", "\\|")
 
 
 def _table(header: Sequence[str], rows: Sequence[Sequence[object]]) -> list[str]:
@@ -445,16 +473,20 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[object]]) -> list[str]
     ]
 
 
+def _banner(report: ValidationReport) -> list[str]:
+    origins = {c.content["evidence"]["origin"] for c in report.companies if c.content["evidence"]}
+    if "synthetic" not in origins:
+        return []
+    return [
+        "SYNTHETIC DATA. Agreement here shows that the program works, and says nothing "
+        "about any real filing.",
+        "",
+    ]
+
+
 def render(report: ValidationReport, rules: ValidationRules) -> str:
     names = {f.key: f.name for f in rules.figures}
-    origins = {c.content["evidence"]["origin"] for c in report.companies if c.content["evidence"]}
-    lines = ["# Validation report", ""]
-    if "synthetic" in origins:
-        lines += [
-            "SYNTHETIC DATA. Agreement here shows that the program works, and says nothing "
-            "about any real filing.",
-            "",
-        ]
+    lines = ["# Validation report", "", *_banner(report)]
     everything = Counter(x.state for c in report.companies for x in c.conclusions)
     proven = everything["validated"]
     lines += [
@@ -529,7 +561,7 @@ def _company_section(company: CompanyReport, names: Mapping[str, str]) -> list[s
         ],
     )
     if content["evidence"] is not None:
-        lines += _transcriptions(content["evidence"]["filings"])
+        lines += _transcriptions(content["evidence"])
     lines += _discrepancies(content["checks"])
     if content["restatements"]:
         lines += [
@@ -542,31 +574,49 @@ def _company_section(company: CompanyReport, names: Mapping[str, str]) -> list[s
     return lines
 
 
-def _transcriptions(filings: Sequence[Json]) -> list[str]:
-    def reviewed(review: Json | None) -> tuple[str, str]:
-        if review is None:
-            return "NOT REVIEWED", ""
-        verdict = f"rejected: {review['rejected']}" if review["rejected"] else "reviewed"
-        notes = "; ".join(filter(None, (review["notes"], *review["evidence"])))
-        return f"{verdict} by {review['reviewed_by']}, {review['reviewed_on']}", notes
+def _reviewed(filing: Json) -> str:
+    """The state of a review in one phrase, for every place that names a transcription."""
+    review = filing["review"]
+    if review is None:
+        return "NOT REVIEWED"
+    if filing["review_void"] is not None:
+        return f"REVIEW OUT OF DATE: {filing['review_void']}"
+    decided = _counts(filing["standing"])
+    if review["decision"] == "pending":
+        return f"REVIEW PENDING ({decided})"
+    verdict = {"approve": "approved", "reject": "rejected"}[review["decision"]]
+    return f"{verdict} by {review['reviewed_by']}, {review['reviewed_at']} ({decided})"
 
+
+def _transcriptions(evidence: Json) -> list[str]:
+    filings: Sequence[Json] = evidence["filings"]
     lines = [
         "Transcriptions:",
         "",
         *_table(
-            ("filing", "page", "values", "transcribed by", "review", "notes and references"),
+            ("filing", "transcription", "page", "values", "transcribed by", "review", "notes"),
             [
                 (
                     f["accession_no"],
+                    f"{f['transcription']} (sha256 {f['transcription_sha256'][:12]})",
                     f"{f['file']} (sha256 {f['sha256'][:12]})",
                     f["values"],
                     ", ".join(filter(None, (f["prepared_by"], f["prepared_on"]))),
-                    *reviewed(f["review"]),
+                    _reviewed(f),
+                    f["review"]["notes"] if f["review"] else "",
                 )
                 for f in filings
             ],
         ),
     ]
+    if evidence["replaced"]:
+        lines += ["Corrected since, kept, and used for nothing:", ""]
+        lines += [
+            f"- {r['file']} (sha256 {r['sha256'][:12]}), {r['accession_no']}: replaced by "
+            f"{r['by']}: {r['reason']}"
+            for r in evidence["replaced"]
+        ]
+        lines.append("")
     for key, title in (
         ("rejected", "Rejected by the reviewer, and used for nothing:"),
         ("tolerances", "Wider tolerances set by a person, which rule out validation:"),
@@ -608,3 +658,80 @@ def _discrepancies(checks: Sequence[Json]) -> list[str]:
             ],
         ),
     ]
+
+
+# --- Page beside program -------------------------------------------------------------------------
+
+
+def render_reconciliation(report: ValidationReport, rules: ValidationRules) -> str:
+    """Every printed amount beside the program's, the differences first."""
+    names = {f.key: f.name for f in rules.figures}
+    lines = [
+        "# Reconciliation: the page beside the program",
+        "",
+        *_banner(report),
+        "Amounts are in single units: dollars, dollars per share or shares. The difference is "
+        "the program's amount less the page's. A result in capitals needs a person.",
+        "",
+    ]
+    compared = [c for c in report.companies if c.content["evidence"] is not None]
+    if not compared:
+        lines += ["Nothing has been transcribed, so there is nothing to compare.", ""]
+    for company in compared:
+        lines += [f"## {company.ticker}", ""]
+        checks: list[Json] = company.content["checks"]
+        for filing in company.content["evidence"]["filings"]:
+            accession = filing["accession_no"]
+            about = ", ".join(filter(None, (accession, filing["form"], filing["fiscal_period"])))
+            lines += [
+                f"### {about}",
+                "",
+                f"Transcribed by {filing['prepared_by']} in {filing['transcription']}. "
+                f"Review: {_reviewed(filing)}.",
+                "",
+                *_side_by_side([c for c in checks if c["accession_no"] == accession], names),
+            ]
+        if quarters := [c for c in checks if c["basis"] == "quarter"]:
+            lines += [
+                "### The quarters that the product shows",
+                "",
+                "The page's amount is worked out from the printed values alone.",
+                "",
+                *_side_by_side(quarters, names),
+            ]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _side_by_side(checks: Sequence[Json], names: Mapping[str, str]) -> list[str]:
+    """``checks`` are all of one filing, or all of the product's quarters."""
+
+    def row(c: Json) -> tuple[object, ...]:
+        page, program = Decimal(c["expected"]), c["found"]
+        agreed = c["outcome"] == "matched"
+        shared = (
+            names[c["figure"]],
+            f"{c['start']} to {c['end']}" if c["start"] else f"at {c['end']}",
+            f"{page:,f}",
+            "" if program is None else f"{Decimal(program):,f}",
+            "" if program is None else f"{Decimal(program) - page:,f}",
+            "matched" if agreed else _words(c["outcome"]).upper(),
+        )
+        if c["basis"] == "quarter":
+            return (*shared, c["detail"])
+        return (
+            *shared,
+            _words(c["review"]) if c["review"] == "approved" else _words(c["review"]).upper(),
+            f"{c['label']}: {c['printed']} (scale {c['scale']}, {c['unit']})",
+            _words(c["vintage"] or ""),
+            c["where"] or "",
+            c["tag"] or "",
+            "" if agreed else c["detail"],
+        )
+
+    header = ["figure", "period", "page", "program", "difference", "result"]
+    if any(c["basis"] == "filing" for c in checks):
+        header += ["review", "as printed", "vintage", "where", "tag"]
+    ordered = sorted(
+        checks, key=lambda c: (c["outcome"] == "matched", c["figure"], c["end"], c["start"] or "")
+    )
+    return _table((*header, "detail"), [row(c) for c in ordered])

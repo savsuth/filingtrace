@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from pydantic import ValidationError
 
 from tests.conftest import REPO_DIR
@@ -21,7 +20,6 @@ from weekly_intel.spike_a.scope import SPIKE_A
 from weekly_intel.universe import load_universe
 from weekly_intel.validate.config import (
     ExpectedValue,
-    ExpectedValues,
     Figure,
     FiscalYearEnd,
     Source,
@@ -252,102 +250,12 @@ def test_the_first_mapped_tag_that_is_used_decides() -> None:
     assert compare_fact(expected(), ["us-gaap:None", "us-gaap:Second"], facts)[0] == "matched"
 
 
-def test_expected_values_for_an_unknown_figure_are_refused(tmp_path: Path) -> None:
-    rules = load_rules(CONFIG)
-    (tmp_path / "validation").mkdir()
-    value = expected(figure="ebitda").model_dump(mode="json")
-    document = {
-        "ticker": "MSFT",
-        "origin": "manual",
-        "prepared_by": "a person",
-        "prepared_on": "2026-12-22",
-        "filings": [
-            {
-                "accession_no": "0000000000-26-000001",
-                "source": {"file": "a.htm", "sha256": "0" * 64},
-                "values": [value],
-            }
-        ],
-    }
-    (tmp_path / "validation" / "MSFT.yaml").write_text(yaml.safe_dump(document))
-    with pytest.raises(ValueError, match="ebitda"):
-        load_expected(tmp_path, rules)
-
-
-# --- Who transcribed, who reviewed ---------------------------------------------------------------
-
-FILING = {
-    "accession_no": "0000000000-26-000001",
-    "source": {"file": "a.htm", "sha256": "0" * 64},
-}
-REVIEW = {"reviewed_by": "R. Second", "reviewed_on": date(2026, 12, 23)}
-
-
-def transcription(filing: Mapping[str, Any] | None = None, **changes: Any) -> ExpectedValues:
-    given = {
-        "ticker": "MSFT",
-        "origin": "manual",
-        "prepared_by": "A. First",
-        "prepared_on": date(2026, 12, 22),
-        "filings": [{**FILING, "values": [expected().model_dump()], **(filing or {})}],
-    }
-    return ExpectedValues.model_validate({**given, **changes})
-
-
-@pytest.mark.parametrize("name", ["A. First", "a first", " A.FIRST "])
-def test_nobody_reviews_their_own_transcription(name: str) -> None:
-    with pytest.raises(ValidationError, match="cannot review their own"):
-        transcription({"review": {**REVIEW, "reviewed_by": name}})
-
-
-@pytest.mark.parametrize("name", ["AF, 2026-12-22", "AF 2", "", " "])
-def test_a_name_cannot_hide_a_date_that_would_make_it_look_like_another(name: str) -> None:
-    with pytest.raises(ValidationError):
-        transcription(prepared_by=name)
-
-
-def test_a_transcription_says_when_it_was_made_and_a_review_comes_later() -> None:
-    with pytest.raises(ValidationError, match="prepared_on"):
-        transcription(prepared_on=None)
-    with pytest.raises(ValidationError, match="before it was transcribed"):
-        transcription({"review": {**REVIEW, "reviewed_on": date(2026, 12, 21)}})
-    [filing] = transcription({"review": REVIEW}).attributed
-    assert (filing.prepared_by, filing.prepared_on) == ("A. First", date(2026, 12, 22))
-
-
-def test_a_rejection_needs_a_reviewer_and_a_reason() -> None:
-    value = expected(rejected="another column was read").model_dump()
-    with pytest.raises(ValidationError, match="only a review"):
-        transcription({"values": [value]})
-    with pytest.raises(ValidationError):
-        expected(rejected=" ")
-    [filing] = transcription({"values": [value], "review": REVIEW}).filings
-    assert filing.rejection(filing.values[0]) == "another column was read"
-    [filing] = transcription({"review": {**REVIEW, "rejected": "wrong report"}}).filings
-    assert filing.rejection(filing.values[0]) == "wrong report"
-
-
 def test_a_tolerance_is_an_amount_with_a_reason() -> None:
     value = expected(tolerance={"plus_minus": "2", "reason": "typeset by hand"})
     assert (value.allowance, expected().allowance) == (2_000_000, None)
     for wrong in ({"plus_minus": "2"}, {"plus_minus": "0", "reason": "x"}, {"reason": "x"}):
         with pytest.raises(ValidationError):
             expected(tolerance=wrong)
-
-
-def test_one_company_can_have_a_file_per_transcription(tmp_path: Path) -> None:
-    (tmp_path / "validation").mkdir()
-    for serial, person in ((1, "A. First"), (2, "B. Third")):
-        accession = f"0000000000-26-00000{serial}"
-        document = transcription({"accession_no": accession}, prepared_by=person)
-        path = tmp_path / "validation" / f"MSFT.{accession}.yaml"
-        path.write_text(yaml.safe_dump(document.model_dump(mode="json")))
-    found = load_expected(tmp_path, load_rules(CONFIG))["MSFT"]
-    assert [f.prepared_by for f in found.filings] == ["A. First", "B. Third"]
-
-    path.rename(path.with_name("MSFTX.yaml"))
-    with pytest.raises(ValueError, match="MSFTX"):
-        load_expected(tmp_path, load_rules(CONFIG))
 
 
 # --- Two versions of one amount ------------------------------------------------------------------
@@ -419,6 +327,12 @@ def figure(mapping: str = "approved", **changes: Any) -> Figure:
 
 
 REJECTED: list[Outcome] = ["matched", "rejected_by_reviewer"]
+DISPUTED: list[Outcome] = ["matched", "disputed_by_reviewer"]
+WORDS = {
+    "unreviewed": "not reviewed",
+    "review_pending": "review pending",
+    "review_out_of_date": "review out of date",
+}
 
 
 def check(outcome: Outcome) -> Check:
@@ -426,40 +340,53 @@ def check(outcome: Outcome) -> Check:
 
 
 @pytest.mark.parametrize(
-    ("mapping", "origin", "reviewed", "both_kinds", "outcomes", "status", "state"),
+    ("mapping", "origin", "undecided", "both_kinds", "outcomes", "status", "state"),
     [
-        ("approved", "manual", True, True, ["matched"], "validated", "validated"),
-        ("approved", "manual", False, True, ["matched"], "provisional", "unreviewed"),
-        ("proposed", "manual", True, True, ["matched"], "provisional", "reconciled"),
-        ("approved", "manual", True, False, ["matched"], "provisional", "reconciled"),
-        ("approved", "synthetic", False, True, ["matched"], *["reconciled_synthetic"] * 2),
-        ("approved", "synthetic", True, True, ["matched"], *["reconciled_synthetic"] * 2),
-        ("approved", "manual", True, True, ["matched", "withheld"], "provisional", "unresolved"),
-        ("approved", "manual", False, True, ["matched", "withheld"], "provisional", "unreviewed"),
+        ("approved", "manual", None, True, ["matched"], "validated", "validated"),
+        ("approved", "manual", "unreviewed", True, ["matched"], "provisional", "unreviewed"),
+        ("proposed", "manual", None, True, ["matched"], "provisional", "reconciled"),
+        ("approved", "manual", None, False, ["matched"], "provisional", "reconciled"),
+        ("approved", "synthetic", None, True, ["matched"], *["reconciled_synthetic"] * 2),
+        ("approved", "manual", None, True, ["matched", "withheld"], "provisional", "unresolved"),
         (
             "approved",
             "manual",
+            "unreviewed",
             True,
+            ["matched", "withheld"],
+            "provisional",
+            "unreviewed",
+        ),
+        (
+            "approved",
+            "manual",
+            None,
             True,
             ["matched", "evidence_not_found"],
             "provisional",
             "unresolved",
         ),
-        ("approved", "manual", True, True, ["other_vintage"], "provisional", "unresolved"),
-        ("approved", "manual", True, True, ["within_tolerance"], "provisional", "unresolved"),
-        ("approved", "manual", True, True, REJECTED, "provisional", "rejected"),
-        ("approved", "synthetic", True, True, REJECTED, "provisional", "rejected"),
-        ("approved", "manual", True, True, REJECTED[1:], "awaiting_evidence", "rejected"),
-        ("approved", "manual", True, True, ["matched", "value_mismatch"], *["contradicted"] * 2),
-        ("approved", "manual", False, True, ["value_mismatch"], *["contradicted"] * 2),
-        ("approved", "synthetic", True, True, ["sign_mismatch"], *["contradicted"] * 2),
-        ("approved", "manual", True, True, [], *["awaiting_evidence"] * 2),
+        ("approved", "manual", None, True, ["other_vintage"], "provisional", "unresolved"),
+        ("approved", "manual", None, True, ["within_tolerance"], "provisional", "unresolved"),
+        ("approved", "manual", None, True, REJECTED, "provisional", "rejected"),
+        ("approved", "synthetic", None, True, REJECTED, "provisional", "rejected"),
+        ("approved", "manual", None, True, REJECTED[1:], "awaiting_evidence", "rejected"),
+        ("approved", "manual", None, True, ["matched", "value_mismatch"], *["contradicted"] * 2),
+        ("approved", "manual", "unreviewed", True, ["value_mismatch"], *["contradicted"] * 2),
+        ("approved", "synthetic", None, True, ["sign_mismatch"], *["contradicted"] * 2),
+        ("approved", "manual", None, True, [], *["awaiting_evidence"] * 2),
+        ("approved", "manual", None, True, DISPUTED, "provisional", "unresolved"),
+        *(
+            ("approved", origin, late, True, ["matched"], "provisional", late)
+            for origin in ("manual", "synthetic")
+            for late in ("review_pending", "review_out_of_date")
+        ),
     ],
 )
 def test_validated_needs_approval_two_people_and_full_agreement(
     mapping: str,
     origin: str,
-    reviewed: bool,
+    undecided: State | None,
     both_kinds: bool,
     outcomes: list[Outcome],
     status: Status,
@@ -470,17 +397,17 @@ def test_validated_needs_approval_two_people_and_full_agreement(
         [check(o) for o in outcomes],
         None,
         origin,
-        unreviewed=() if reviewed else ("0000000000-26-000001",),
+        undecided={} if undecided is None else {"0000000000-26-000001": undecided},
         both_kinds=both_kinds,
     )
     assert (found.status, found.state) == (status, state)
-    if state == "unreviewed":
-        assert "not reviewed: 0000000000-26-000001" in found.reason
+    if state in WORDS:
+        assert f"{WORDS[state]}: 0000000000-26-000001" in found.reason
     assert (found.expected_count, found.matched_count) == (len(outcomes), outcomes.count("matched"))
 
 
 def test_a_figure_that_does_not_apply_is_unsupported() -> None:
-    found = conclude(figure(), [], "not used for banks", None, unreviewed=(), both_kinds=True)
+    found = conclude(figure(), [], "not used for banks", None, undecided={}, both_kinds=True)
     assert (found.status, found.state) == ("unsupported", "not_applicable")
 
 

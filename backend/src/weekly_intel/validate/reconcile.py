@@ -36,15 +36,16 @@ from weekly_intel.extract.intervals import Derived, Reported
 from weekly_intel.extract.periods import FiscalCalendar
 from weekly_intel.validate.config import (
     UNITS,
-    ExpectedFiling,
+    Evidence,
     ExpectedValue,
-    ExpectedValues,
     Figure,
+    Standing,
+    Transcription,
     ValidationRules,
 )
 from weekly_intel.validate.evidence import EvidenceError, Page
 
-RULES_VERSION = "validation/2"
+RULES_VERSION = "validation/3"
 
 Outcome = Literal[
     "matched",
@@ -68,9 +69,13 @@ Outcome = Literal[
     "other_vintage",
     # The value has a tolerance that a person set, and lies within it. No agreement.
     "within_tolerance",
+    # The form and the database disagree on which report this is.
+    "filing_mismatch",
     # The expected value itself does not stand.
     "evidence_not_found",
     "rejected_by_reviewer",
+    # The amounts agree, and the reviewer still says that the program holds something else.
+    "disputed_by_reviewer",
 ]
 CONTRADICTIONS: frozenset[Outcome] = frozenset(
     {"value_mismatch", "sign_mismatch", "scale_mismatch"}
@@ -88,6 +93,8 @@ State = Literal[
     "reconciled",  # all agree and were reviewed; an approval or a report is still missing
     "reconciled_synthetic",
     "unreviewed",  # transcribed, and no second person has looked
+    "review_pending",  # a second person has begun, and has not decided on everything
+    "review_out_of_date",  # the transcription or its page changed after the review
     "unresolved",  # reviewed, and not everything could be matched
     "rejected",
     "contradicted",
@@ -115,9 +122,13 @@ class Check:
     found: Decimal | None
     outcome: Outcome
     detail: str = ""
+    tag: str | None = None
+    """What the filing's own fact for the figure and period stands under."""
+    value: ExpectedValue | None = None  # of a filing, not of a quarter
+    standing: Standing | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        content = {
             "figure": self.figure,
             "basis": self.basis,
             "accession_no": self.accession_no,
@@ -128,6 +139,18 @@ class Check:
             "outcome": self.outcome,
             "detail": self.detail,
         }
+        if self.value is not None:
+            content |= {
+                "tag": self.tag,
+                "label": self.value.label,
+                "where": self.value.where,
+                "printed": self.value.printed,
+                "scale": self.value.scale,
+                "unit": self.value.unit,
+                "vintage": self.value.vintage,
+                "review": self.standing,
+            }
+        return content
 
 
 @dataclass(frozen=True)
@@ -250,7 +273,7 @@ def _filing_state(connection: Connection, accession: str) -> Row | None:
     row = (
         connection.execute(
             text(
-                "SELECT f.id, f.accepted_at, f.collection_error, "
+                "SELECT f.id, f.form, f.period_of_report, f.accepted_at, f.collection_error, "
                 "(SELECT e.status FROM fact_extraction e WHERE e.filing_id = f.id "
                 "  ORDER BY (e.status = 'succeeded' AND e.ended_change_set_id IS NULL) DESC, "
                 "  e.id DESC LIMIT 1) AS extraction, "
@@ -346,9 +369,19 @@ def _tolerated(
     return outcome == "matched" or (outcome == "value_mismatch" and difference <= allowance)
 
 
-def _check_filing(
+def _another_filing(filing: Transcription, state: Row) -> str | None:
+    """Where the first page of the transcribed report differs from the stored filing."""
+    different = [
+        f"{name} is {said}, stored is {state[name]}"
+        for name in ("form", "period_of_report", "accepted_at")
+        if (said := getattr(filing, name)) is not None and said != state[name]
+    ]
+    return "; ".join(different) or None
+
+
+def check_filing(
     connection: Connection,
-    filing: ExpectedFiling,
+    filing: Transcription,
     evidence: Path,
     tags: Mapping[str, Sequence[str]],
     amounts: Amounts,
@@ -359,6 +392,8 @@ def _check_filing(
     problem: tuple[Outcome, str] | None = None
     if state is None:
         problem = ("filing_not_stored", "")
+    elif (other := _another_filing(filing, state)) is not None:
+        problem = ("filing_mismatch", other)
     elif state["extraction"] != "succeeded":
         why = state["collection_error"] or state["error"] or "not extracted yet"
         problem = ("filing_not_read", str(why))
@@ -391,6 +426,9 @@ def _check_filing(
                 outcome, value.reported.value, found, value.allowance
             ):
                 outcome, detail = "within_tolerance", value.tolerance.reason
+            elif outcome == "matched" and (dispute := filing.dispute(value)) is not None:
+                outcome, detail = "disputed_by_reviewer", dispute
+        mine = amounts.of(value.figure, value.span, UNITS[value.unit]).get(filing.accession_no)
         checks.append(
             Check(
                 value.figure,
@@ -402,6 +440,9 @@ def _check_filing(
                 found,
                 outcome,
                 detail,
+                mine.tag if mine is not None else None,
+                value,
+                filing.standing(value),
             )
         )
     return checks
@@ -419,7 +460,7 @@ class _Quarter:
 class _Book:
     """Expected values by figure and period, the last filing's word for each."""
 
-    def __init__(self, filings: Iterable[ExpectedFiling], calendar: FiscalCalendar) -> None:
+    def __init__(self, filings: Iterable[Transcription], calendar: FiscalCalendar) -> None:
         self._values: dict[tuple[str, Span], ExpectedValue] = {}
         self._source: dict[tuple[str, Span], str] = {}
         self._per_share: set[str] = set()
@@ -616,7 +657,7 @@ def reconcile_company(
     company: CompanyRow,
     rules: ValidationRules,
     metrics: MetricsConfig,
-    expected: ExpectedValues | None,
+    expected: Evidence | None,
     evidence: Path,
 ) -> Reconciliation:
     applies = {
@@ -626,38 +667,28 @@ def reconcile_company(
     usable = [f for f in rules.figures if applies[f.concept or f.metric or ""]]
     checks: list[Check] = []
     kinds: dict[str, set[str]] = defaultdict(set)
-    unreviewed: dict[str, set[str]] = defaultdict(set)
+    undecided: dict[str, dict[str, State]] = defaultdict(dict)
     if expected is not None:
         order = {a: s["accepted_at"] for a, s in _states(connection, expected).items()}
-        tags = {
-            f.key: [
-                str(concept_ref(tag, company.cik))
-                for tag in metrics.tags(f.concept, company.archetype, company.ticker)
-            ]
-            for f in usable
-            if f.concept is not None
-        }
+        tags = tags_by_figure(company, rules, metrics)
         amounts = Amounts(connection, company.id, tags)
-        transcribed = {
-            (f.accession_no, v.figure, (v.start, v.end))
-            for f in expected.filings
-            for v in f.values
-            if f.rejection(v) is None
-        }
+        transcribed = words(expected)
         for filing in expected.filings:
             if unusable := {v.figure for v in filing.values} - set(tags):
                 raise ValueError(
                     f"{filing.accession_no}: {sorted(unusable)} not used for {company.archetype}"
                 )
-            checks += _check_filing(connection, filing, evidence, tags, amounts, transcribed)
+            checks += check_filing(connection, filing, evidence, tags, amounts, transcribed)
             longest = max(
                 ((v.end - v.start).days for v in filing.values if v.start is not None), default=0
             )
             for value in filing.values:
-                if filing.rejection(value) is None:
+                standing = filing.standing(value)
+                if standing != "rejected":
                     kinds[value.figure].add("annual" if longest > 300 else "quarterly")
-                    if filing.review is None:
-                        unreviewed[value.figure].add(filing.accession_no)
+                # Invented pages come without a review. One that was begun counts like any other.
+                if standing != "unreviewed" or expected.origin == "manual":
+                    undecided[value.figure] |= _open(filing.accession_no, standing)
         calendar = company_calendar(connection, company.id)
         if calendar is not None:
             read = sorted(
@@ -674,7 +705,7 @@ def reconcile_company(
             by_figure[figure.key],
             None if figure in usable else f"not used for {company.archetype} companies",
             expected.origin if expected is not None else None,
-            unreviewed=set[str]().union(*(unreviewed[key] for key in figure.reported_figures)),
+            undecided=_worst(undecided[key] for key in figure.reported_figures),
             both_kinds=all(len(kinds[key]) == 2 for key in figure.reported_figures),
         )
         for figure in rules.figures
@@ -682,6 +713,53 @@ def reconcile_company(
     return Reconciliation(
         tuple(checks), tuple(no_better_than_inputs(f, found) for f in rules.figures)
     )
+
+
+def words(expected: Evidence) -> set[Word]:
+    """Every amount that somebody transcribed and nobody rejected."""
+    return {
+        (f.accession_no, v.figure, v.span)
+        for f in expected.filings
+        for v in f.values
+        if f.rejection(v) is None
+    }
+
+
+def tags_by_figure(
+    company: CompanyRow, rules: ValidationRules, metrics: MetricsConfig
+) -> dict[str, list[str]]:
+    """The mapped tags of every reported figure that is used for this kind of company."""
+    applies = {c.key for c in metrics.canonical_concepts if company.archetype in c.applies_to}
+    return {
+        f.key: [
+            str(concept_ref(tag, company.cik))
+            for tag in metrics.tags(f.concept, company.archetype, company.ticker)
+        ]
+        for f in rules.figures
+        if f.concept is not None and f.concept in applies
+    }
+
+
+# What is still missing from the second person, from the most to the least urgent.
+_UNDECIDED: dict[State, str] = {
+    "review_out_of_date": "review out of date",
+    "review_pending": "review pending",
+    "unreviewed": "not reviewed",
+}
+
+
+def _open(accession: str, standing: Standing) -> dict[str, State]:
+    states: dict[Standing, State] = {
+        "out_of_date": "review_out_of_date",
+        "pending": "review_pending",
+        "unreviewed": "unreviewed",
+    }
+    return {accession: states[standing]} if standing in states else {}
+
+
+def _worst(given: Iterable[Mapping[str, State]]) -> dict[str, State]:
+    pairs = [pair for each in given for pair in each.items()]
+    return {a: s for state in reversed(_UNDECIDED) for a, s in pairs if s == state}
 
 
 def no_better_than_inputs(figure: Figure, found: Mapping[str, Conclusion]) -> Conclusion:
@@ -706,7 +784,7 @@ def no_better_than_inputs(figure: Figure, found: Mapping[str, Conclusion]) -> Co
     )
 
 
-def _states(connection: Connection, expected: ExpectedValues) -> dict[str, Row]:
+def _states(connection: Connection, expected: Evidence) -> dict[str, Row]:
     """The stored filings whose words the product can know: those it read."""
     found = {f.accession_no: _filing_state(connection, f.accession_no) for f in expected.filings}
     return {a: s for a, s in found.items() if s is not None and s["extraction"] == "succeeded"}
@@ -718,10 +796,11 @@ def conclude(
     unsupported: str | None,
     origin: str | None,
     *,
-    unreviewed: Collection[str],
+    undecided: Mapping[str, State],
     both_kinds: bool,
 ) -> Conclusion:
-    """``unreviewed``: the filings behind the figure whose transcription nobody reviewed."""
+    """``undecided``: the filings behind the figure without a second person's decision that
+    counts, each with why."""
     counts = Counter(c.outcome for c in checks)
     total, matched = len(checks), counts["matched"]
 
@@ -738,8 +817,13 @@ def conclude(
     if rejected == total:
         reason = f"the reviewer rejected every transcribed value ({total})"
         return conclusion("awaiting_evidence", "rejected", reason)
-    alone = origin == "manual" and bool(unreviewed)
-    no_review = f"not reviewed: {', '.join(sorted(unreviewed))}"
+    by_state: dict[State, list[str]] = {
+        s: sorted(a for a, of in undecided.items() if of == s) for s in _UNDECIDED
+    }
+    alone: State | None = next((s for s, filings in by_state.items() if filings), None)
+    no_review = "; ".join(
+        f"{_UNDECIDED[s]}: {', '.join(filings)}" for s, filings in by_state.items() if filings
+    )
     others = ", ".join(
         f"{n} {o.replace('_', ' ')}" for o, n in sorted(counts.items()) if o != "matched"
     )
@@ -748,9 +832,9 @@ def conclude(
         return conclusion("contradicted", "contradicted", reason)
     if others:
         reason = f"{matched} of {total} agree; {others}" + (f"; {no_review}" if alone else "")
-        state = "rejected" if rejected else "unreviewed" if alone else "unresolved"
+        state: State = "rejected" if rejected else alone or "unresolved"
         return conclusion("provisional", state, reason)
-    if origin == "synthetic":
+    if origin == "synthetic" and alone is None:
         reason = f"all {total} agree, on invented data"
         return conclusion("reconciled_synthetic", "reconciled_synthetic", reason)
     missing = [no_review] if alone else []
@@ -760,5 +844,5 @@ def conclude(
         missing.append("needs an annual and a quarterly report")
     if missing:
         reason = f"all {total} agree; {'; '.join(missing)}"
-        return conclusion("provisional", "unreviewed" if alone else "reconciled", reason)
+        return conclusion("provisional", alone or "reconciled", reason)
     return conclusion("validated", "validated", f"all {total} agree")

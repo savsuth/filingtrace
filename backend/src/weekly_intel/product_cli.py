@@ -14,6 +14,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from weekly_intel.analyze.compute import enabled_companies
 from weekly_intel.analyze.config import load_metrics
 from weekly_intel.db.runs import runtime_provenance
 from weekly_intel.db.session import create_db_engine
@@ -35,8 +36,10 @@ from weekly_intel.spike_a.scope import SPIKE_A
 from weekly_intel.synthetic.dataset import write_dataset
 from weekly_intel.universe import load_universe
 from weekly_intel.universe_report import render_universe
-from weekly_intel.validate.config import load_rules
-from weekly_intel.validate.report import render
+from weekly_intel.validate.config import EvidenceFileError, load_rules
+from weekly_intel.validate.evidence import EvidenceError
+from weekly_intel.validate.people import begin_reviews, check_file, submit
+from weekly_intel.validate.report import render, render_reconciliation
 from weekly_intel.validate.template import TemplateError, render_template, write_template
 
 AddParser = Callable[..., argparse.ArgumentParser]
@@ -192,17 +195,25 @@ def cmd_coverage(_: argparse.Namespace) -> int:
 
 def cmd_validate(args: argparse.Namespace) -> int:
     """0 if nothing is contradicted. Missing evidence is reported, and is not an error."""
-    with _pipeline() as (pipeline, _settings):
-        report, rules = pipeline.validate(Path(args.evidence))
+    try:
+        with _pipeline() as (pipeline, _settings):
+            report, rules = pipeline.validate(Path(args.evidence))
+    except EvidenceFileError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
     markdown = render(report, rules)
     if args.out:
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
         (out / "validation.json").write_text(report.as_json(), encoding="utf-8")
         (out / "validation.md").write_text(markdown, encoding="utf-8")
-        print(f"ok: validation.md and validation.json written to {out}")
+        beside = render_reconciliation(report, rules)
+        (out / "reconciliation.md").write_text(beside, encoding="utf-8")
+        print(f"ok: validation.md, reconciliation.md and validation.json written to {out}")
     else:
         print(markdown, end="")
+    for item in report.void_reviews:
+        print(f"review out of date: {item}", file=sys.stderr)
     for item in report.contradictions:
         print(f"contradicted: {item}", file=sys.stderr)
     return 1 if report.contradictions else 0
@@ -212,6 +223,7 @@ def cmd_transcription_template(args: argparse.Namespace) -> int:
     evidence = Path(args.evidence)
     try:
         with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+            given = Path(args.out) if args.out else None
             ticker, form = render_template(
                 connection,
                 args.accession,
@@ -220,13 +232,55 @@ def cmd_transcription_template(args: argparse.Namespace) -> int:
                 evidence=evidence,
                 page=args.page,
                 comparatives=args.comparatives,
+                path=given,
             )
-        out = Path(args.out) if args.out else evidence / f"{ticker}.{args.accession}.yaml"
+        out = given or evidence / f"{ticker}.{args.accession}.yaml"
         write_template(out, form)
     except (TemplateError, OSError) as exc:
         print(f"no template: {exc}", file=sys.stderr)
         return 1
     print(f"ok: empty form written to {out}; what to do with it is at its top")
+    return 0
+
+
+def cmd_validation_check(args: argparse.Namespace) -> int:
+    """It opens no database, so nothing it says can come from what the program extracted."""
+    config_dir, path = Path(os.environ.get("WI_CONFIG_DIR", "config")), Path(args.file)
+    try:
+        checked = check_file(path, config_dir, Path(args.evidence))
+        for problem in checked.problems:
+            print(f"- {problem}")
+        if checked.problems:
+            print(f"not complete: {len(checked.problems)} to look at in this {checked.kind}")
+            return 1
+        print(f"complete: {checked.summary}")
+        if args.submit:
+            if checked.kind == "review":
+                print("ok: a review counts where it is; there is nothing to hand in")
+                return 0
+            print(f"ok: handed in as {submit(path, config_dir)}")
+    except (EvidenceFileError, OSError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_review_sheet(args: argparse.Namespace) -> int:
+    try:
+        with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+            sheets = begin_reviews(
+                connection,
+                Path(args.transcription).name,
+                enabled_companies(pipeline.engine),
+                pipeline.metrics,
+                pipeline.config_dir,
+                Path(args.evidence),
+            )
+    except (EvidenceFileError, EvidenceError, OSError) as exc:
+        print(f"no sheet: {exc}", file=sys.stderr)
+        return 1
+    for sheet in sheets:
+        print(f"ok: review sheet written to {sheet}; what to do with it is at its top")
     return 0
 
 
@@ -324,7 +378,9 @@ def add_product_commands(add_parser: AddParser) -> None:
         default="data/evidence",
         help="the printed statements that config/validation/*.yaml names (default: %(default)s)",
     )
-    validate.add_argument("--out", help="write validation.md and validation.json here")
+    validate.add_argument(
+        "--out", help="write validation.md, reconciliation.md and validation.json here"
+    )
     validate.set_defaults(func=cmd_validate)
 
     template = add_parser(
@@ -340,6 +396,29 @@ def add_product_commands(add_parser: AddParser) -> None:
     )
     template.add_argument("--out", help="the form (default: beside the pages); never replaced")
     template.set_defaults(func=cmd_transcription_template)
+
+    check = add_parser(
+        "validation-check", help="what is still wrong with a transcription form or a review"
+    )
+    check.add_argument("file", help="the form, or the review")
+    check.add_argument(
+        "--evidence", default="data/evidence", help="where the pages are (default: %(default)s)"
+    )
+    check.add_argument(
+        "--submit",
+        action="store_true",
+        help="hand a complete form in: a read-only copy in config/validation; replaces nothing",
+    )
+    check.set_defaults(func=cmd_validation_check)
+
+    sheet = add_parser(
+        "review-sheet", help="begin a second person's review of a transcription handed in"
+    )
+    sheet.add_argument("transcription", help="its file in config/validation")
+    sheet.add_argument(
+        "--evidence", default="data/evidence", help="where the pages are (default: %(default)s)"
+    )
+    sheet.set_defaults(func=cmd_review_sheet)
 
     add_parser(
         "universe", help="the configured companies, what applies to each and what does not"
