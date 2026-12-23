@@ -18,7 +18,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from weekly_intel.document_store import DocumentStore, DocumentStoreError
 from weekly_intel.spike_a.assess import (
@@ -29,7 +29,7 @@ from weekly_intel.spike_a.assess import (
     combine,
     timeline,
 )
-from weekly_intel.spike_a.dependencies import filing_dependencies, forecast_line, totals
+from weekly_intel.spike_a.dependencies import bounds_line, filing_dependencies, totals
 from weekly_intel.spike_a.journal import Outcome, RunRecord
 from weekly_intel.spike_a.observe import (
     QUESTIONS,
@@ -60,6 +60,8 @@ def banner(mode: str) -> str:
     return BANNERS[mode]
 
 
+# A run that completed, one that a session may still complete, and one that never will be.
+Result = Literal["complete", "unfinished", "closed_incomplete"]
 Downloaded = dict[str, tuple[PlannedRequest, Outcome]]
 
 
@@ -227,6 +229,39 @@ def _supplemental_documents(
     return CompanyDocuments(company, lists, None, tuple(ordered)), plan, unreadable
 
 
+def unanswered(record: RunRecord) -> int:
+    """Planned requests that have neither their document nor SEC's answer that there is none."""
+    return len(record.planned) - record.count("downloaded") - record.count("missing")
+
+
+def result(record: RunRecord) -> Result:
+    if record.state == "completed":
+        return "complete"
+    return "unfinished" if record.resumable else "closed_incomplete"
+
+
+def verdict(record: RunRecord) -> str:
+    """What may be made of a run. A part of a campaign must never pass for the whole."""
+    planned, open_ = len(record.planned), unanswered(record)
+    answered = f"{planned - open_} of {planned} planned requests answered, {open_} not"
+    if result(record) == "complete":
+        absent = record.count("missing")
+        return f"COMPLETE: every planned request was answered; SEC does not have {absent} of them"
+    bounds = record.bounds
+    known = bounds is not None and not bounds["unread"] and not bounds["unlisted"]
+    if not record.supplemental and not known:
+        answered += ", and the plan itself was not known in full"
+    if result(record) == "unfinished":
+        return f"UNFINISHED: {answered}. It can be resumed"
+    closed = f"CLOSED INCOMPLETE: {answered}. It can never be resumed or completed"
+    if record.supplemental:
+        return f"{closed}. Stage 1 is unchanged. Another attempt needs a new authorization"
+    return (
+        f"{closed}. What it holds is a part of the window: it is not packaged and is no stage 1. "
+        "Another attempt needs a new campaign and a new authorization"
+    )
+
+
 def summary(run_id: str, record: RunRecord, scope: Scope) -> dict[str, Any]:
     """The operator's view of a run, also printed by the command line."""
     return {
@@ -241,6 +276,8 @@ def summary(run_id: str, record: RunRecord, scope: Scope) -> dict[str, Any]:
         "stop_reason": record.stop_reason,
         "detail": record.detail,
         "resumable": record.resumable,
+        "result": result(record),
+        "verdict": verdict(record),
         "sessions": record.sessions,
         "as_of": record.header["as_of"],
         "companies": [c.ticker for c in scope.companies],
@@ -259,12 +296,13 @@ def summary(run_id: str, record: RunRecord, scope: Scope) -> dict[str, Any]:
             "failed": record.count("failed"),
             "reused": record.reused,
             "bytes": sum(o.byte_size or 0 for o in record.outcomes.values()),
+            "unanswered": unanswered(record),
         },
         "limits": {
             "max_file_bytes": scope.max_file_bytes,
             "min_free_bytes": scope.min_free_bytes,
         },
-        "forecast": record.forecast,
+        "bounds": record.bounds,
         "gaps": [g.as_json() for g in record.gaps],
         "not_downloaded": [
             {"request": rid, "status": o.status, "reason": o.reason}
@@ -311,6 +349,8 @@ def _markdown(
         f"Role: {overview['role']}. State: {overview['state']}"
         + (stopped if overview["stop_reason"] else ""),
         "",
+        f"**{overview['verdict']}**",
+        "",
         *_table(
             [
                 ("Companies", ", ".join(overview["companies"])),
@@ -329,8 +369,8 @@ def _markdown(
                     else []
                 ),
                 *(
-                    [("Forecast before most listings", forecast_line(overview["forecast"]))]
-                    if overview["forecast"]
+                    [("Cost of the whole plan", bounds_line(overview["bounds"]))]
+                    if overview["bounds"]
                     else []
                 ),
                 ("Gaps", len(overview["gaps"])),
@@ -484,7 +524,8 @@ def dependency_report(
     """What dependencies.json holds. It can be made at any time, whatever the run's state."""
     return {
         "mode": record.header["mode"],
-        "forecast": record.forecast,
+        "result": result(record),
+        "bounds": record.bounds,
         "filings": filing_dependencies(documents, record, store),
     }
 

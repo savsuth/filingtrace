@@ -159,13 +159,24 @@ def totals(filings: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def forecast_line(forecast: Mapping[str, Any]) -> str:
-    least, most, limit = (forecast[k] for k in ("least", "most", "limit"))
-    verdict = (
-        "fits" if most <= limit else "does not fit" if least > limit else "uncertain: may not fit"
+def bounds_line(bounds: Mapping[str, Any]) -> str:
+    """What a run knew of its plan's cost when it last counted (``runner._Execution.weigh``)."""
+    least, most, limit, unread = (bounds[k] for k in ("least", "most", "limit", "unread"))
+    if least > limit:
+        verdict = "cannot fit"
+    elif most is not None and most <= limit:
+        verdict = f"fits, with {limit - most} left for repeats, redirects and stage 2"
+    else:
+        verdict = "not certain to fit"
+    if not unread and not bounds["unlisted"]:
+        return f"exactly {least} attempts of {limit} if nothing more is repeated: {verdict}"
+    top = "an unknown number" if most is None else most
+    open_ = [f"the filing list of {ticker}" for ticker in bounds["unlisted"]]
+    open_ += [f"the schemas of {unread} filings"] if unread else []
+    return (
+        f"at least {least} and at most {top} attempts of {limit} if nothing more is repeated, "
+        f"with {' and '.join(open_)} not read: {verdict}"
     )
-    span = str(least) if least == most else f"{least} to {most}"
-    return f"{span} attempts of {limit}, by {len(forecast['samples'])} sampled filings: {verdict}"
 
 
 def lines(filings: Sequence[Mapping[str, Any]]) -> list[str]:

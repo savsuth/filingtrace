@@ -165,6 +165,7 @@ RUNNING: Step = ("state", {"state": "running"})
 PLANNED: Step = ("planned", {"phase": "R1", "requests": [REQUEST], "gaps": []})
 ATTEMPT: Step = ("attempt", {"n": 1, "request": "R1:MSFT", "url": "x"})
 DONE: Step = ("downloaded", {"request": "R1:MSFT", "sha256": SHA, "byte_size": 5})
+BOUNDS: dict[str, Any] = {"least": 5, "most": 7, "limit": 600, "unread": 1, "unlisted": []}
 
 
 IMPOSSIBLE: list[list[Step]] = [
@@ -187,6 +188,12 @@ IMPOSSIBLE: list[list[Step]] = [
     [CREATED, RUNNING, PLANNED, DONE, ("reused", {"request": "R1:MSFT", "sha256": "b" * 64})],
     [CREATED, RUNNING, PLANNED, ("reused", {"request": "R1:MSFT", "sha256": SHA})],
     [CREATED, RUNNING, ("invented", {})],
+    [CREATED, ("bounds", BOUNDS)],
+    [CREATED, RUNNING, ("bounds", {**BOUNDS, "most": 4})],
+    [CREATED, RUNNING, ("bounds", {**BOUNDS, "limit": -1})],
+    [CREATED, RUNNING, ("bounds", {**BOUNDS, "unread": 0})],  # nothing unread, yet not exact
+    [CREATED, RUNNING, ("bounds", {**BOUNDS, "unread": 0, "most": None})],
+    [CREATED, RUNNING, ("bounds", {**BOUNDS, "unlisted": ["MSFT"]})],  # nobody knows the most
 ]
 
 

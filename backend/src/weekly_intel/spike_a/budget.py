@@ -9,6 +9,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from weekly_intel.collect.campaign import POLICY_LIMIT
+from weekly_intel.collect.http import RetryPolicy
+from weekly_intel.collect.sec import MAX_REDIRECTS
 from weekly_intel.spike_a.plan import PlannedRequest
 from weekly_intel.spike_a.scope import SPIKE_A
 
@@ -20,6 +22,8 @@ LATEST = 2 * 4
 # A filing whose schema does not say what its linkbases hold: the calculation, label and
 # presentation linkbases too. The latest reports have them already.
 UNSTATED = 3
+# One request at its worst: every try fails, after all its redirects.
+WORST_REQUEST = RetryPolicy().max_attempts * (1 + MAX_REDIRECTS)
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,8 @@ class Budget:
             f"stage 1:          {self.planned} requests ({parts})",
             f"stage 2:          at most {self.stage_2}",
             f"margin:           {self.spare} of {self.limit} attempts for retries and redirects",
+            f"worst case:       a request may take {WORST_REQUEST} attempts, so no plan is certain "
+            f"to finish; attempt {self.limit + 1} is never sent",
         ]
 
 

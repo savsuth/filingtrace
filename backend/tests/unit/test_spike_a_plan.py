@@ -20,6 +20,7 @@ from weekly_intel.spike_a.plan import (
     choose_instance,
     dependency_requests,
     filing_requests,
+    may_be_needed,
     parse_index,
     parse_submissions,
     parse_submissions_page,
@@ -359,6 +360,7 @@ def test_a_schema_that_refers_to_nothing_needs_nothing_more() -> None:
         ("  odd.xml#x  ", ["odd.xml"], None),
         ("UPPER_DEF.XML", ["UPPER_DEF.XML"], None),
         ("a_def.xml", [], None),  # its name was enough
+        ("R1.htm", [], "needed_linkbase_not_xml"),
         ("odd%2Exml", [], "needed_linkbase_not_listed"),  # names are compared as written
         ("sub/odd.xml", [], "needed_linkbase_not_listed"),
         ("../odd.xml", [], "linkbase_reference_invalid"),
@@ -372,12 +374,13 @@ def test_no_needed_linkbase_is_left_out_silently(
     href: str, requested: list[str], gap: str | None
 ) -> None:
     """Whatever a reference looks like: it is requested, supplied by a person, or a gap."""
-    names = ["a_htm.xml", "a.xsd", "a_def.xml", "odd.xml", "UPPER_DEF.XML"]
+    names = ["a_htm.xml", "a.xsd", "a_def.xml", "odd.xml", "UPPER_DEF.XML", "R1.htm"]
     schemas = {"a.xsd": schema_with(reference(href), reference(href, "definition"))}  # twice
     planned = frozenset({"a_htm.xml", "a.xsd", "a_def.xml"})
     more, gaps = dependency_requests(NVDA, ACCESSION, names, schemas, planned)
     assert [r.filename for r in more] == requested
     assert {g.code for g in gaps} == ({gap} if gap else set())
+    assert set(requested) <= set(may_be_needed(names, planned)) == {"odd.xml", "UPPER_DEF.XML"}
 
 
 def test_a_reference_without_an_href_is_a_gap() -> None:

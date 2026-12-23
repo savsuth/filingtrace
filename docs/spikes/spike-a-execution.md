@@ -87,11 +87,9 @@ unknown (C7), so about 12 of 100 filings could have been used.
   Ingestion refuses the facts in all three cases.
 - **Standard taxonomies are never requested.** A schema refers to them by URL; a person supplies
   them (`docs/validation.md`, section 2).
-- **Schemas come before instances**, one company at a time. What each company's schemas ask for
-  is planned at once and checked against the limit before the next download. So the whole plan
-  is known before the large files are asked for, and a plan that does not fit stops as soon as
-  that is certain.
-- **A few filings come before the rest** (`spike_a/probe.py`; next section).
+- **All listings come first, then all schemas**, one company at a time, then the rest. What each
+  company's schemas ask for is planned at once and checked against the limit before the next
+  download. So the whole plan is known before the large files are asked for.
 
 **The budget** (`spike_a/budget.py`, shown by `wi spike-a plan` and `dry-run`):
 
@@ -106,33 +104,53 @@ unknown (C7), so about 12 of 100 filings could have been used.
 - Without any retry, 131 filings fit. The window is expected to hold about 100.
 - With a quarter of all requests repeated once, the synthetic run needs 563 attempts.
 - If real schemas gave no roles at all, every filing would need all four linkbases, about 250
-  requests more, and the plan would not fit. The probe below finds that out after 49 attempts
-  instead of about 210 (synthetic run). The stop closes the campaign.
+  requests more, and the plan would not fit. The run then stops while it reads the schemas, before
+  any large file (after 175 attempts in the synthetic run). The stop closes the campaign.
 - If a plan does not fit, reduce it in this order, which loses the least: the labels,
   presentation and `FilingSummary.xml` of the latest reports (36, read by no observation); their
   calculation linkbases (12, O14); then quarters of history. Never the limit, and never the
   definition linkbases. Each reduction is a new plan and needs a new authorization.
 
-**The probe (added 2026-12-23).** Whether schemas state roles is not known before one is read.
-So the run first takes, for each company, the listing and the schemas of its newest and its
-oldest 10-K or 10-Q (amendments are no samples). These are planned requests, only made earlier;
-none is made twice, also after an interruption.
+**What is proved about the budget, and what is estimated (2026-12-23, runner 6).**
 
-1. From each company's samples it estimates the attempts of the whole plan: the least, if every
-   other filing needs what the cheapest sample needs, and the most, by the dearest.
-2. If the least fits the limit, the run goes on. If the most does not fit, the forecast says so
-   (`uncertain`), and the exact check decides later.
-3. If the least does not fit, the middle report of each company is read too. If it still does
-   not fit, the run stops with `projected_budget`. Like `request_budget`, it cannot be resumed.
+| Number | Kind | What it is |
+|---|---|---|
+| The table above; `wi spike-a plan` | Estimate | Ordinary filings are assumed. It stops nothing |
+| At least (`least`) | Proved | The attempts made, and one for each planned request that has no answer yet. An unread schema adds nothing to it |
+| At most (`most`) | Proved, without repeats | `least`, and every `.xml` file that the filings with an unread schema list and the plan does not have yet. A schema can ask for no other file: a reference to one is a gap (`needed_linkbase_not_xml`). Without a filing list or a listing there is no such number |
+| Exact | Proved, without repeats | Both are equal once every schema is read |
+| Retries and redirects | Not knowable | One request may take 20 attempts (five tries, three redirects each). So no plan is certain to finish. What `most` leaves of the limit is all there is for them, and for stage 2 (at most 10, not set aside) |
+| 600 | Absolute | Checked before every attempt, in the run and in the ledger, whatever the other numbers say |
 
-- The estimate is written to the journal (event `forecast`) with each sample's need, and shown
-  by `inspect`, `dependencies`, `summary.json` and `report.md`.
-- What is not known never counts towards a stop: a company with an unreadable sample, and every
-  amendment, count as needing no further file.
-- **It is a judgement, not a proof.** A run would be stopped wrongly if all three samples of the
-  companies were dear and most filings between them cheap. The certain stop would come only
-  after about 110 to 210 attempts. If `dependencies` shows such a mixture is likely, narrow or
-  change the plan; a new plan needs a new authorization.
+- **Only `least` stops a run**, when it exceeds what run and campaign allow (`request_budget`).
+  So no campaign that could still fit is closed. If `most` exceeds the limit, the run says "not
+  certain to fit" and reads on.
+- **When they are known.** `least` and `most` after all listings (about 118 attempts for 100
+  filings), then after each company's schemas; exact after about 218. In the synthetic run: 448 to
+  788 after 110 attempts, at most 560 (so it fits) after 175, and exactly 451 after 207. For 100
+  ordinary filings: 466 to about 820, then 466.
+- **An unread schema is unknown, never without needs.** It may be missing for a failed download, a
+  malformed file or an interruption. If SEC does not have a schema, the plan cannot grow by it, and
+  the filing shows as incomplete.
+- They are in the journal (event `bounds`), and shown by `inspect`, `dependencies`, `summary.json`,
+  `dependencies.json` and `report.md`.
+
+**Why no estimate stops a run.** Runner 5 looked at two or three filings per company first and
+stopped if the plan could not fit by these. It could close a campaign that would have fitted. Two
+alternatives were weighed:
+- *A pause a person may resume, on the estimate.* It would weaken no safeguard, but it saves at
+  most about 160 small requests (half a minute), in a campaign that has 600 of its own, and asks a
+  person to decide on a guess that the next minute would replace by a fact.
+- *Proof only* (chosen). The cost of being sure is the listings and schemas, about 210 attempts.
+
+**How a run ends** is said in one line by `inspect`, `dependencies`, `summary.json` (`result`,
+`verdict`) and `report.md`:
+
+| Result | Means | What may use it |
+|---|---|---|
+| `COMPLETE` | Every planned request was answered. A document SEC does not have is a gap of its filing, listed | The bridge, stage 2 |
+| `UNFINISHED` | Interrupted, failed downloads, or a stop whose cause can go away. It can be resumed | Nothing yet |
+| `CLOSED INCOMPLETE` | The limit, a 403, or another stop that needs a person. It can never be resumed. It says how many planned requests have an answer, how many have none, and whether the plan was known in full | Nothing. The bridge and stage 2 refuse it, and its campaign takes no second primary run |
 
 **Looking at the dependencies.** `wi spike-a dependencies RUN [--json]` sends nothing and changes
 nothing. It works on a stopped or interrupted run too. For each filing it says what the schemas
@@ -149,7 +167,7 @@ refer to, with or without a role, embedded linkbases, repeated references, and:
 | standard documents | Named by the schemas, never requested | A person supplies them |
 
 **Stop conditions:**
-- a plan that cannot fit the limit, by the exact count or by the probe: stop;
+- a plan that is certain not to fit the limit: stop;
 - any 403: the shared 600 s pause starts, and the spike stops and reports. Wait 10 minutes
   before starting it again: a new process does not know of the pause (section 9);
 - any refusal by the gateway: stop;
@@ -420,7 +438,7 @@ evidence about SEC filings.**
 |---|---|
 | `scope.py` | The approved companies, forms and limits. A scope may be narrower, never wider |
 | `plan.py`, `walk.py` | The requests, derived only from downloaded documents. A dry run uses the same walk |
-| `probe.py`, `dependencies.py` | The look at a few filings first; what each filing needs and what is held |
+| `budget.py`, `dependencies.py` | What a plan costs; what each filing needs and what is held |
 | `fetch.py` | One request to one verified document, under every stop condition |
 | `journal.py`, `stops.py` | The run manifest, the states, and what may resume |
 | `validate.py` | Whether a complete response is the document asked for |
@@ -440,8 +458,9 @@ evidence about SEC filings.**
 downloads failed) or `interrupted`. A run whose process died shows as `interrupted`.
 - May resume: `interrupted`, `failed`, and stops for disk space, a refusal by the gateway,
   a lasting 429 or repeated failures.
-- May not: `completed`, any 403, the request limit (reached or forecast), the file limit, a redirect out of scope,
-  a damaged stored document, or a plan that no longer matches. These need a person.
+- May not: `completed`, any 403, the request limit (reached, or certain to be), the file limit, a
+  redirect out of scope, a damaged stored document, or a plan that no longer matches. These
+  need a person.
 
 **Requests.** Each attempt is written to the manifest before it is sent, redirects and
 retries included. So a crash can make the count too high, never too low. If the plan known
@@ -457,8 +476,9 @@ the spike does not write the database tables. It shows damage and careless edits
 a signature: someone who can write the files can also recompute the hashes.
 
 **Offline verification.** The synthetic run makes 451 requests for 97 filings (364 before the
-amendment of 2026-12-23) and produces all 18 observations. 49 safeguards were disabled one at a time, and the tests caught every
-one. 25 random schedules of faults, interrupts and resumes kept every limit.
+amendment of 2026-12-23) and produces all 18 observations. 25 random schedules of faults,
+interrupts and resumes kept every limit. Each safeguard was disabled on its own, last on
+2026-12-23 against runner 6: `real-execution.md`, section 9.
 
 **Limits of the runner:**
 - *Superseded 2026-12-21:* the 600 requests were counted per run. They are now counted

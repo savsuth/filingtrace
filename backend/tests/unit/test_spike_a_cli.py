@@ -89,7 +89,10 @@ def test_run_inspect_report_and_list(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "451 attempted of 600 allowed" in out
     assert "451 downloaded, 0 missing, 0 failed" in out
     assert spike("inspect", "one", *root) == 0
-    assert "state:      completed" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "state:      completed" in out
+    assert "result:     COMPLETE: every planned request was answered" in out
+    assert "plan cost:  exactly 451 attempts of 600" in out
     assert spike("report", "one", *root) == 0
     assert capsys.readouterr().out.strip().endswith("outputs-002")
     assert spike("inspect", *root) == 0
@@ -110,6 +113,22 @@ def test_an_interrupted_run_is_shown_and_resumed(
     assert "resumable:  yes" in out
     assert spike("resume", "r", "--root", str(root)) == 0
     assert "completed after 2 session(s)" in capsys.readouterr().out
+
+
+def test_a_closed_run_is_shown_as_closed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "x"
+    start_run(root, sec(), scope=small(max_requests=17), run_id="r", host=host())
+    assert spike("inspect", "r", "--root", str(root)) == 0
+    out = capsys.readouterr().out
+    assert "stopped by: request_budget" in out
+    assert "result:     CLOSED INCOMPLETE: 4 of 18 planned requests answered, 14 not" in out
+    assert "plan cost:  at least 18 and at most 18 attempts of 17" in out
+    assert "cannot fit" in out
+    assert spike("inspect", "--root", str(root)) == 0
+    assert capsys.readouterr().out == "r: stopped, closed incomplete\n"
+    assert spike("resume", "r", "--root", str(root)) == 2
 
 
 def test_inspect_shows_the_limits_of_the_run_itself(

@@ -23,14 +23,14 @@ from typing import NoReturn
 
 from pydantic import ValidationError
 
-from weekly_intel.collect.campaign import SecLedger
+from weekly_intel.collect.campaign import POLICY_LIMIT, SecLedger
 from weekly_intel.collect.refusal import SecRefusalError
 from weekly_intel.collect.sec import IdentityError
 from weekly_intel.collect.sec_state import check_new_state_dir
 from weekly_intel.settings import load_settings
 from weekly_intel.spike_a.authorization import AuthorizationError, plan_hash, template
 from weekly_intel.spike_a.budget import budget, expected
-from weekly_intel.spike_a.dependencies import forecast_line, lines, totals
+from weekly_intel.spike_a.dependencies import bounds_line, lines, totals
 from weekly_intel.spike_a.journal import ManifestError, RunLockedError, read_events, replay
 from weekly_intel.spike_a.mock_sec import (
     CORPUS_AS_OF,
@@ -39,7 +39,7 @@ from weekly_intel.spike_a.mock_sec import (
     synthetic_corpus,
 )
 from weekly_intel.spike_a.real_sec import RealSec
-from weekly_intel.spike_a.report import BANNER, banner, latest_summary, summary
+from weekly_intel.spike_a.report import BANNER, banner, latest_summary, result, summary, verdict
 from weekly_intel.spike_a.runner import (
     Host,
     RunRefusedError,
@@ -103,7 +103,10 @@ def _evidence(view: RunView) -> None:
 
 
 def _limits(scope: Scope = SPIKE_A) -> None:
-    print(f"request limit:    {scope.max_requests} per run (every redirect and retry counts)")
+    print(
+        f"request limit:    {scope.max_requests} in the run, {POLICY_LIMIT} in its campaign over "
+        "all runs (every redirect and retry counts)"
+    )
     print(f"file limit:       {scope.max_file_bytes} bytes")
     print(f"free disk needed: {scope.min_free_bytes} bytes, checked throughout")
     print("real execution:   only with --real and an authorization for the exact plan")
@@ -160,7 +163,8 @@ def cmd_plan(_: argparse.Namespace) -> int:
     print("\n".join(expected(filings, pages=0).lines()))
     worst = expected(filings, pages=0, unstated=True)
     print(f"if no schema said what its linkbases hold: {worst.planned} requests in stage 1. A run")
-    print("looks at two or three filings per company first, and stops if the plan cannot fit")
+    print("reads every listing and schema first, about two requests a filing, and stops before the")
+    print("large files only if what is certain by then no longer fits")
     _limits()
     return 0
 
@@ -182,6 +186,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         for request in plan.requests:
             print(f"  {request.id} {request.url}")
     print(f"planned requests: {len(plan.requests)}, gaps: {len(plan.gaps)}, sent: 0")
+    print("exact for these documents, if nothing is repeated:")
     print("\n".join(budget(plan.requests).lines()))
     _limits()
     return 0
@@ -206,8 +211,10 @@ def _show(view: RunView) -> int:
         print(f"stopped by: {view.record.stop_reason}")
     if view.record.detail:
         print(f"detail:     {view.record.detail}")
-    if view.record.forecast:
-        print(f"forecast:   {forecast_line(view.record.forecast)}")
+    if view.state not in ("running", "unknown"):
+        print(f"result:     {verdict(view.record)}")
+    if view.record.bounds:
+        print(f"plan cost:  {bounds_line(view.record.bounds)}")
     print(f"companies:  {', '.join(info['companies'])}")
     print(f"filings:    {info['filings']}")
     print(
@@ -430,7 +437,8 @@ def cmd_inspect(args: argparse.Namespace) -> int:
             view = inspect_run(run_dir, sec=backend(run_dir))
             parent = view.record.header.get("parent")
             link = f" (supplemental to {parent['run_id']})" if parent else ""
-            print(f"{run_dir.name}: {view.state}{link}")
+            closed = result(view.record) == "closed_incomplete"
+            print(f"{run_dir.name}: {view.state}{', closed incomplete' if closed else ''}{link}")
         except ManifestError as exc:
             print(f"{run_dir.name}: unreadable ({exc})")
     return 0
@@ -448,8 +456,10 @@ def cmd_dependencies(args: argparse.Namespace) -> int:
     print(banner(found["mode"]))
     print(f"run:        {view.run_dir}")
     print(f"state:      {view.state}" + (f" ({view.record.detail})" if view.record.detail else ""))
-    if found["forecast"]:
-        print(f"forecast:   {forecast_line(found['forecast'])}")
+    if view.state not in ("running", "unknown"):
+        print(f"result:     {verdict(view.record)}")
+    if found["bounds"]:
+        print(f"plan cost:  {bounds_line(found['bounds'])}")
     print(
         f"filings:    {len(filings)}: {count['complete']} complete, "
         f"{len(count['incomplete'])} incomplete, {len(count['unsupported'])} with constructs "

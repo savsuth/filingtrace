@@ -500,6 +500,16 @@ def in_filing(url: str, company: SpikeCompany, accession: str) -> bool:
     return f"{archive_directory(company.cik, accession)}/" in url
 
 
+def _is_xml(name: str) -> bool:
+    return name.lower().endswith(".xml")
+
+
+def may_be_needed(names: Sequence[str], planned: frozenset[str]) -> tuple[str, ...]:
+    """Every file ``dependency_requests`` could still ask for, whatever the schemas say: each
+    listed ``.xml`` file that is not planned. The upper bound of the budget counts these."""
+    return tuple(n for n in names if _is_xml(n) and n not in planned)
+
+
 def dependency_requests(
     company: SpikeCompany,
     accession: str,
@@ -512,7 +522,8 @@ def dependency_requests(
     A definition linkbase usually ends in ``_def.xml`` and is in ``planned`` already. One with
     another name, or a reference without a role, is only known from the schema. Standard
     documents are elsewhere and are supplied by a person, never requested. A reference the
-    taxonomy resolution will refuse, whatever is collected, is a gap too.
+    taxonomy resolution will refuse, whatever is collected, is a gap too, and so is a file that
+    is not ``.xml``: no linkbase is, and ``may_be_needed`` relies on it.
     """
     requests: list[PlannedRequest] = []
     gaps: list[Gap] = []
@@ -531,6 +542,10 @@ def dependency_requests(
         if name not in names:
             detail = f"{name}, which the schema needs, is not in the directory listing"
             gaps.append(Gap(company.ticker, accession, "needed_linkbase_not_listed", detail))
+            continue
+        if not _is_xml(name):
+            detail = f"{name}, which the schema refers to as a linkbase, is no .xml file"
+            gaps.append(Gap(company.ticker, accession, "needed_linkbase_not_xml", detail))
             continue
         try:
             requests.append(_archive_request("R6", "linkbase", company, accession, name))

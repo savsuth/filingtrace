@@ -7,9 +7,11 @@ the campaign and the identity rules. No test here can reach a network.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -30,9 +32,12 @@ from tests.spike_a_helpers import (
     sec,
     snapshot_of,
 )
+from weekly_intel.cli import build_parser, main
 from weekly_intel.collect.campaign import POLICY_LIMIT, SecLedger
 from weekly_intel.collect.sec import IdentityError
+from weekly_intel.ingest.bridge import BridgeError, read_collection, write_packages
 from weekly_intel.spike_a import authorization as authorization_module
+from weekly_intel.spike_a import cli as spike_cli
 from weekly_intel.spike_a.authorization import (
     AuthorizationError,
     load_authorization,
@@ -40,8 +45,10 @@ from weekly_intel.spike_a.authorization import (
     template,
 )
 from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF, STAGE_2_AS_OF, answer, synthetic_corpus
+from weekly_intel.spike_a.report import verdict
 from weekly_intel.spike_a.runner import (
     MOCK_LEDGER_ID,
+    RUNNER_VERSION,
     RunRefusedError,
     RunView,
     describe_primary,
@@ -684,12 +691,134 @@ def test_a_changed_stage_1_history_invalidates_the_stage_2_authorization(setup: 
     assert later.mock.seen == []
 
 
+# What the documents say --------------------------------------------------------------------------
+
+SPIKES = REPO_DIR / "docs" / "spikes"
+
+
+def test_the_printed_plan_and_its_filled_in_template_start_the_run(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The way the documents describe, by the command itself, without anything retyped."""
+    monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
+    monkeypatch.setattr(spike_cli, "_installation_ledger", lambda: (setup.real, setup.ledger))
+    command = ["describe-plan", "--campaign", CAMPAIGN, "--as-of", str(CORPUS_AS_OF)]
+    assert main(["spike-a", *command]) == 0
+    shown, _, printed = capsys.readouterr().out.partition("A template for the authorization.")
+    found = json.loads(shown)
+    assert found["plan"] == setup.plan(SPIKE_A)
+    assert found["plan_hash"] == plan_hash(found["plan"])
+    assert found["plan"]["runner_version"] == RUNNER_VERSION
+    assert found["plan"]["limits"]["campaign_requests"] == POLICY_LIMIT == 600
+    document = json.loads(printed.partition("\n")[2])
+    assert document["plan_hash"] == found["plan_hash"]
+    changed = {
+        "authorization_id": "test-printed-0001",
+        "permit_real_execution": True,
+        "max_requests": 600,
+        "created_at": AUTHORIZED_AT.isoformat(),
+        "expires_at": (AUTHORIZED_AT + timedelta(days=5)).isoformat(),
+    }
+    path = setup.files / "printed.json"
+    path.write_text(json.dumps({**document, **changed}))
+    path.chmod(0o600)
+    assert setup.start(path, scope=SPIKE_A).state == "completed"
+
+
+def test_the_example_has_the_fields_and_the_fixed_terms_of_the_format(setup: Setup) -> None:
+    example = json.loads((SPIKES / "spike-a-authorization.example.json").read_text())
+    real = template(setup.plan(SPIKE_A))
+    assert example.keys() == real.keys()
+    for name in ("format", "permit_real_execution", "role", "forms", "parent", "hosts", "methods"):
+        assert example[name] == real[name]
+    assert example["target"] is real["target"] is None
+    assert example["window"]["quarters"] == real["window"]["quarters"]
+    assert example["max_requests"] == real["max_requests"]
+
+
+def test_the_documents_name_this_runner_and_commands_that_exist() -> None:
+    text = {
+        name: (SPIKES / name).read_text() for name in ("real-execution.md", "spike-a-execution.md")
+    }
+    assert f"now `{RUNNER_VERSION}`" in text["real-execution.md"]
+    values = {"ID": "abcdefgh", "RUN": "one", "DATE": "2026-12-23", "FILE": "a.json", "PATH": "/x"}
+    commands = {c for t in text.values() for c in re.findall(r"`wi (spike-a [^`]+)`", t)}
+    assert len(commands) > 10
+    for command in commands:
+        words = [values.get(w, w) for w in re.sub(r"[\[\]]", "", command).split()]
+        if words[-1] in ("describe-plan", "report", "resume", "revoke", "supplement"):
+            words += ["one", "--as-of", "2026-12-23"][words[-1] == "describe-plan" :]
+            words = words[:3] if words[1] != "describe-plan" else words
+        build_parser().parse_args(words)  # exits if there is no such command or option
+
+
+# A closed campaign -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ending", ["budget", "403", "failed", "interrupted"])
+def test_an_unfinished_campaign_never_passes_for_a_whole_one(setup: Setup, ending: str) -> None:
+    """The bridge and stage 2 refuse it, and what it shows says so. Budget and 403 close it."""
+    closed = ending in ("budget", "403")
+    changes: dict[str, Any] = {"max_requests": NVIDIA_REQUESTS - 1} if ending == "budget" else {}
+    path = setup.authorize(setup.plan(), **changes)
+    faults: dict[str, Any] = {
+        "budget": None,
+        "403": answer(403, b"no"),
+        "failed": answer(400),
+        "interrupted": KeyboardInterrupt(),
+    }
+    if faults[ending] is not None:
+        queue = [faults[ending]]
+
+        def trouble(request: httpx2.Request) -> httpx2.Response | None:
+            if not str(request.url).endswith("_htm.xml") or not queue:
+                return None
+            fault = queue.pop()
+            if isinstance(fault, BaseException):
+                raise fault
+            return fault
+
+        setup.mock.intercept = trouble
+    if ending == "interrupted":
+        with pytest.raises(KeyboardInterrupt):
+            setup.start(path)
+    else:
+        setup.start(path)
+    view = inspect_run(setup.root / "runs" / "one")
+    assert view.record.resumable is not closed
+    assert verdict(view.record).startswith("CLOSED INCOMPLETE" if closed else "UNFINISHED")
+    if ending == "budget":  # what the campaign allows is known before the large files
+        assert not any(url.endswith("_htm.xml") for url in setup.mock.seen)
+    collection = read_collection(view.run_dir)
+    assert collection.refusal == f"the run is {view.state}, not completed"
+    out = setup.files / "packages"
+    with pytest.raises(BridgeError, match="is not packaged"):
+        write_packages(collection, out)
+    assert not out.exists()
+    later = OfflineReal(sec(documents=LATER), setup.ledger_dir)
+    with pytest.raises(RunRefusedError, match="complete"):
+        describe_supplement(setup.root, later, setup.ledger, "one", STAGE_2_AS_OF)
+    again = setup.authorize(setup.plan(), "again.json")
+    sent = len(setup.mock.seen)
+    with pytest.raises(RunRefusedError):  # one campaign has one primary run, closed or not
+        setup.start(again, run_id="two")
+    assert len(setup.mock.seen) == sent
+    if not closed:
+        setup.mock.intercept = None
+        view = resume_run(
+            view.run_dir, setup.real, identity=REAL_IDENTITY, authorization=path, host=host()
+        )
+        assert verdict(view.record).startswith("COMPLETE")
+        assert read_collection(view.run_dir).refusal is None
+
+
 # The amended collection scope (2026-12-23) ------------------------------------------------------
 
 
-def test_an_authorization_for_the_plan_before_the_probe_is_refused(setup: Setup) -> None:
+@pytest.mark.parametrize("version", ["spike-a-runner/4", "spike-a-runner/5"])
+def test_an_authorization_for_an_earlier_runner_is_refused(setup: Setup, version: str) -> None:
     """The same requests, in another order and with another way to stop: another plan."""
-    before = {**setup.plan(), "runner_version": "spike-a-runner/4", "planner_sha256": "0" * 64}
+    before = {**setup.plan(), "runner_version": version, "planner_sha256": "0" * 64}
     with pytest.raises(AuthorizationError, match="plan_hash differs"):
         setup.start(setup.authorize(before))
     setup.nothing_happened()
@@ -712,6 +841,27 @@ def test_an_authorization_for_the_plan_before_the_amendment_is_refused(setup: Se
         setup.start(setup.authorize(before))
     setup.nothing_happened()
     assert setup.start(setup.authorize(now, "new.json")).state == "completed"
+
+
+def test_the_planner_is_everything_the_walk_is_made_of() -> None:
+    """Found by following the imports, so a new module cannot be forgotten."""
+    source = Path(authorization_module.__file__).parents[2]
+    todo, found = [source / "weekly_intel" / "spike_a" / "walk.py"], set[Path]()
+    while todo:
+        path = todo.pop()
+        if path in found:
+            continue
+        found.add(path)
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module, *(f"{node.module}.{a.name}" for a in node.names)]
+                files = (source / f"{n.replace('.', '/')}.py" for n in names)
+                todo += [f for f in files if f.exists()]
+    package = source / "weekly_intel" / "spike_a"
+    planner = {(package / name).resolve() for name in authorization_module.PLANNER}
+    # The universe only confirms the scope's companies. It decides on no request.
+    assert found - planner == {source / "weekly_intel" / "universe.py"}
+    assert planner <= found
 
 
 @pytest.mark.parametrize("name", authorization_module.PLANNER)

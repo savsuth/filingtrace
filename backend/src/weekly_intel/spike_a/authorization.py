@@ -50,7 +50,6 @@ PLANNER = (
     "scope.py",
     "plan.py",
     "walk.py",
-    "probe.py",
     "../extract/linkbase_needs.py",
     "../extract/locations.py",
     "../extract/schema.py",

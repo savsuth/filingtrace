@@ -24,6 +24,7 @@ from weekly_intel.spike_a.plan import (
     filing_requests,
     index_request,
     latest_reports,
+    may_be_needed,
     needs_older_page,
     page_request,
     parse_index,
@@ -33,7 +34,6 @@ from weekly_intel.spike_a.plan import (
     select_window,
     submissions_request,
 )
-from weekly_intel.spike_a.probe import Forecast, Sample, forecast, rounds
 from weekly_intel.spike_a.scope import SPIKE_A, Scope, SpikeCompany, SupplementTarget
 
 
@@ -52,9 +52,10 @@ class Source(Protocol):
         """Whether SEC answered that the document does not exist."""
         ...
 
-    def weigh(self, forecast: Forecast, *, last: bool) -> bool:
-        """Whether the whole plan can still fit, by the filings sampled so far. If it cannot,
-        a run looks at more of them, and stops once there are none (``last``)."""
+    def weigh(self, unlisted: Sequence[str], unread: int, more: int | None) -> None:
+        """Note how far the plan can still grow: ``unlisted`` companies without a filing list,
+        ``unread`` filings whose need is not known yet, and the files these can ask for at
+        most (None if a list or a listing is not at hand)."""
         ...
 
 
@@ -84,15 +85,14 @@ def walk(scope: Scope, as_of: date, source: Source) -> dict[str, Window]:
         source.plan(f"R2:{request.ticker}", [request], [])
     collection = _Collection(scope, windows, source)
     source.obtain(facts)
-    _probe(collection)
-    collection.collect({t: w.filings for t, w in windows.items()})
+    collection.collect()
     return windows
 
 
 @dataclass
 class _Collection:
-    """The filings of the windows, and the files planned for each. A filing is looked at once
-    per session, by the probe or with the rest, so nothing is asked for twice."""
+    """The filings of the windows, and the files planned for each. ``read`` are those whose
+    schemas were all at hand, so that their files are known in full."""
 
     scope: Scope
     windows: Mapping[str, Window]
@@ -101,6 +101,7 @@ class _Collection:
     files: dict[str, tuple[PlannedRequest, ...]] = field(
         default_factory=dict[str, tuple[PlannedRequest, ...]]
     )
+    read: set[str] = field(default_factory=set[str])
 
     def __post_init__(self) -> None:
         for ticker, window in self.windows.items():
@@ -109,17 +110,14 @@ class _Collection:
             self.source.plan(f"R3:{ticker}", requests, window.gaps)
             self.listings |= {str(r.accession): r for r in requests}
 
-    def look_at(self, chosen: Mapping[str, Sequence[Filing]]) -> None:
-        """Obtain the listings and schemas of these filings, and plan all their files.
-
-        The schemas come one company at a time, and what they ask for is planned at once. So
-        the budget check, which precedes every download, knows it as early as possible.
-        """
-        new = {t: [f for f in own if f.accession not in self.files] for t, own in chosen.items()}
-        self.source.obtain([self.listings[f.accession] for own in new.values() for f in own])
-        for ticker, filings in new.items():
-            latest = latest_reports(self.windows[ticker])
-            for filing in filings:
+    def collect(self) -> None:
+        """The small files that say what is needed come first: every listing, then every
+        schema, one company at a time. Before each download the budget check counts what is
+        certain by then, so a plan that cannot fit stops before the large files."""
+        self.source.obtain(list(self.listings.values()))
+        for ticker, window in self.windows.items():
+            latest = latest_reports(window)
+            for filing in window.filings:
                 self.files[filing.accession] = _plan_files(
                     self.scope.company(ticker),
                     filing,
@@ -127,29 +125,37 @@ class _Collection:
                     self.source,
                     linkbases=filing.accession in latest,
                 )
-        for ticker, filings in new.items():
-            own = [r for f in filings for r in self.files[f.accession]]
+        self._weigh()
+        for ticker, window in self.windows.items():
+            own = [r for f in window.filings for r in self.files[f.accession]]
             self.source.obtain([r for r in own if r.kind == "schema"])
-            for filing in filings:
+            for filing in window.filings:
                 self._plan_dependencies(self.scope.company(ticker), filing)
-
-    def collect(self, chosen: Mapping[str, Sequence[Filing]]) -> None:
-        """Look at what the probe left. Then the whole plan is known, and it meets the budget
-        check once more before the large files are asked for."""
-        self.look_at(chosen)
-        planned = [r for own in chosen.values() for f in own for r in self.files[f.accession]]
+            self._weigh()
+        planned = [r for files in self.files.values() for r in files]
         self.source.obtain([r for r in planned if r.kind != "schema"])
 
-    def sample(self, ticker: str, filing: Filing) -> Sample | None:
-        """The filing as a sample, unless its listing or one of its schemas is not at hand."""
-        company = self.scope.company(ticker)
-        listing = self.source.document(self.listings[filing.accession])
-        schemas = self._schemas(filing)
-        if listing is None or None in schemas.values():
-            return None
-        names = parse_index(listing, company, filing.accession)
-        held = {str(r.filename): d for r, d in schemas.items() if d is not None}
-        return Sample(company, filing, names, held)
+    def _weigh(self) -> None:
+        """An unread schema can ask for any linkbase its filing lists. It never counts as
+        asking for none."""
+        unlisted = [
+            c.ticker
+            for c in self.scope.companies
+            if c.ticker not in self.windows and not self.source.missing(submissions_request(c))
+        ]
+        unread, more = 0, 0
+        known = not unlisted
+        for accession, listing in self.listings.items():
+            if accession in self.read or self.source.missing(listing):
+                continue
+            unread += 1
+            data = self.source.document(listing)
+            if data is None:
+                known = False
+                continue
+            names = parse_index(data, self.scope.company(listing.ticker), accession)
+            more += len(may_be_needed(names, _names(self.files[accession])))
+        self.source.weigh(unlisted, unread, more if known else None)
 
     def _schemas(self, filing: Filing) -> dict[PlannedRequest, bytes | None]:
         asked = [r for r in self.files[filing.accession] if r.kind == "schema"]
@@ -168,25 +174,16 @@ class _Collection:
             filing.accession,
             parse_index(data, company, filing.accession),
             {str(r.filename): d for r, d in schemas.items() if d is not None},
-            frozenset(str(r.filename) for r in files),
+            _names(files),
         )
+        self.read.add(filing.accession)
         if requests or gaps:
             self.source.plan(f"dependencies:{filing.accession}", requests, gaps)
             self.files[filing.accession] = (*files, *requests)
 
 
-def _probe(collection: _Collection) -> None:
-    """Look at a few filings of each company first, and let the source weigh what they say
-    about the rest (``probe``). They are ordinary filings of the plan, only taken earlier."""
-    picked = {t: rounds(w) for t, w in collection.windows.items()}
-    looked_at: dict[str, list[Sample | None]] = {t: [] for t in picked}
-    for number in (0, 1):
-        chosen = {t: own[number] for t, own in picked.items()}
-        collection.look_at(chosen)
-        for ticker, filings in chosen.items():
-            looked_at[ticker] += [collection.sample(ticker, f) for f in filings]
-        if collection.source.weigh(forecast(collection.windows, looked_at), last=number == 1):
-            return
+def _names(requests: Sequence[PlannedRequest]) -> frozenset[str]:
+    return frozenset(str(r.filename) for r in requests)
 
 
 def walk_supplement(
@@ -299,8 +296,7 @@ class AtHand:
     def missing(self, request: PlannedRequest) -> bool:
         return request.url not in self._documents
 
-    def weigh(self, forecast: Forecast, *, last: bool) -> bool:
-        return True  # nothing is sent, so nothing can be saved by stopping
+    def weigh(self, unlisted: Sequence[str], unread: int, more: int | None) -> None: ...
 
 
 class DryRun(AtHand):

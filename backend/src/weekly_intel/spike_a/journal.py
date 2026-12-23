@@ -206,7 +206,7 @@ class RunRecord:
     )
     planned: dict[str, PlannedRequest] = field(default_factory=dict[str, PlannedRequest])
     outcomes: dict[str, Outcome] = field(default_factory=dict[str, Outcome])
-    forecast: dict[str, Any] | None = None  # the latest, what the sampled filings say
+    bounds: dict[str, Any] | None = None  # the latest, what the whole plan costs
     lost: dict[str, str] = field(default_factory=dict[str, str])  # request -> first sha256
     attempts: int = 0  # recorded before sending, so never fewer than were sent
     refused: int = 0  # of those, refused by the gate before sending
@@ -278,13 +278,20 @@ class RunRecord:
             urls.add(request.url)
         self.phases[phase] = (requests, tuple(Gap(**g) for g in data["gaps"]))
 
-    def _on_forecast(self, data: dict[str, Any]) -> None:
-        """An estimate of the whole plan, in attempts. It plans nothing."""
+    def _on_bounds(self, data: dict[str, Any]) -> None:
+        """What the whole plan costs in attempts, if nothing more is repeated: at least
+        ``least``, at most ``most`` (None: not known). Both are proved, not estimated, and
+        equal once no filing is ``unread`` and no company ``unlisted``."""
         if self.state != "running":
             raise ValueError("no session is running")
-        if not 0 <= int(data["least"]) <= int(data["most"]) or int(data["limit"]) < 0:
-            raise ValueError("a forecast needs its least, its most and the limit")
-        self.forecast = dict(data)
+        least, most, unread = int(data["least"]), data["most"], int(data["unread"])
+        if min(least, unread, int(data["limit"])) < 0 or (most is not None and most < least):
+            raise ValueError("the bounds contradict each other")
+        if data["unlisted"] and most is not None:
+            raise ValueError("without a company's filing list nobody knows the most")
+        if not unread and not data["unlisted"] and most != least:
+            raise ValueError("a plan with nothing left to read is exact")
+        self.bounds = dict(data)
 
     def _on_attempt(self, data: dict[str, Any]) -> None:
         self._require_open(data)

@@ -79,7 +79,6 @@ from weekly_intel.spike_a.journal import (
 )
 from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF, MOCK_IDENTITY
 from weekly_intel.spike_a.plan import Gap, PlannedRequest, is_target
-from weekly_intel.spike_a.probe import Forecast
 from weekly_intel.spike_a.report import (
     Basis,
     basis_of,
@@ -100,7 +99,7 @@ from weekly_intel.spike_a.stops import RunState, StopExecution
 from weekly_intel.spike_a.validate import validate_document
 from weekly_intel.spike_a.walk import walk
 
-RUNNER_VERSION = "spike-a-runner/5"
+RUNNER_VERSION = "spike-a-runner/6"
 # This many failed downloads in a row mean something is wrong beyond one document.
 MAX_CONSECUTIVE_FAILURES = 3
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}$")
@@ -913,38 +912,31 @@ class _Execution:
         """Attempts this run may still make, by its own limit and by the campaign's."""
         return min(self._scope.max_requests - self._record.attempts, self._remaining())
 
-    def weigh(self, forecast: Forecast, *, last: bool) -> bool:
-        """Record what the sampled filings say, and stop if the plan cannot fit even if every
-        other filing needs no more than the cheapest sample of its company."""
-        phases, attempts = self._record.phases, self._record.attempts
-        others = [n for a, n in forecast.others.items() if f"files:{a}" not in phases]
-        if not others:
-            return True  # nothing is left to guess: the exact check decides
-        known = attempts + self._pending()
-        least = known + sum(low for low, _ in others)
-        most = known + sum(high for _, high in others)
-        limit = max(attempts + self._allowed(), 0)
-        samples = forecast.evidence()
-        found = {"samples": samples, "least": least, "most": most, "limit": limit}
-        if found != self._record.forecast:
-            self._journal.append("forecast", **found)
-        if least <= limit:
-            return True
-        if last:
-            unstated = sum(1 for s in samples if s["need"] == "unstated")
-            detail = (
-                f"by {len(samples)} sampled filings the plan needs at least {least} attempts, "
-                f"and {limit} are allowed; the schemas of {unstated} do not say what each "
-                "linkbase holds, so every one is needed"
-            )
-            raise StopExecution("projected_budget", detail)
-        return False
+    def weigh(self, unlisted: Sequence[str], unread: int, more: int | None) -> None:
+        """Record what the whole plan costs. ``least`` counts the attempts made and one for
+        each planned request without an answer; ``most`` adds all that unread schemas can ask
+        for. Repeats come on top of both. Only ``least`` ever stops a run, in ``obtain``."""
+        attempts = self._record.attempts
+        least = attempts + self._pending()
+        found = {
+            "least": least,
+            "most": None if more is None else least + more,
+            "limit": max(attempts + self._allowed(), 0),
+            "unlisted": list(unlisted),
+            "unread": unread,
+        }
+        if found != self._record.bounds:
+            self._journal.append("bounds", **found)
 
     def _require_budget(self) -> None:
-        """Stop before spending requests on a plan that cannot fit the limit."""
+        """Stop before spending requests on a plan that is certain not to fit the limit. Each
+        pending request takes an attempt or more, and no unread schema is counted."""
         pending, allowed = self._pending(), self._allowed()
         if pending > allowed:
-            detail = f"{pending} more requests needed, {max(allowed, 0)} left in run and campaign"
+            detail = (
+                f"{pending} more requests are certain to be needed, "
+                f"{max(allowed, 0)} left in run and campaign"
+            )
             raise StopExecution("request_budget", detail)
 
     def obtain(self, requests: Sequence[PlannedRequest]) -> None:

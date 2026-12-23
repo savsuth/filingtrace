@@ -19,7 +19,6 @@ TRANSITIONS: dict[RunState | None, frozenset[RunState]] = {
 StopReason = Literal[
     "http_403",
     "request_budget",
-    "projected_budget",  # the sampled filings say that the plan cannot fit (``probe``)
     "file_too_large",
     "disk_space",
     "out_of_scope",

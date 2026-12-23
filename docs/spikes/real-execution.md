@@ -75,13 +75,16 @@ authorize stage 2, whose plan names its parent.
 
 **The amendment of 2026-12-23** (definition linkbases for every filing, `spike-a-execution.md`
 section 4) changed the resources, the runner version and the hash of the planning code, which now
-also covers the code in `extract/` that decides what a filing needs. The probe, added the same
-day, changed the order of the requests and added a stop (`projected_budget`). It changed no
-resource and no limit, but the runner version (now `spike-a-runner/5`) and the hash again.
+also covers the code in `extract/` that decides what a filing needs. The same day the order of
+the requests changed: all listings, then all schemas, then the rest. Runner 5 had stopped on an
+estimate from a few filings (`projected_budget`). That stop is gone: only a proved number stops a
+run now (`request_budget`). No resource and no limit changed, but the hash and the runner version
+did (now `spike-a-runner/6`).
 - **Authorizations that became invalid: none, because none had been created.** One written for
-  either earlier plan is refused with `plan_hash differs`, before any request (tested).
+  any earlier plan is refused with `plan_hash differs`, before any request (tested).
 - The amended plan needs its own `describe-plan`, review and authorization by the user.
-- A run started by runner 3 or 4 cannot be resumed. Only mock runs of it can exist.
+- A run started by runner 3, 4 or 5 cannot be resumed, and one of runner 5 cannot be read any
+  more. Only mock runs of these can exist.
 - No check of the authorization, the ledger or the limits changed.
 
 **Other rules:**
@@ -442,8 +445,8 @@ this stack); measured: both sides report `weekly_intel@7719591096049467435`.
 | Event | Result | Next step |
 |---|---|---|
 | Authorization expired mid-run | Next request refused; run stops (`authorization_invalid`) | Resume with a new authorization |
-| The plan cannot fit the budget | Run stops before asking for instances (`request_budget`, or `projected_budget` from the first filings) | `wi spike-a dependencies RUN` shows why. A changed plan needs a new campaign and authorization |
-| Budget used up | Refused before sending; run stops (`request_budget`) | A new campaign needs a new authorization |
+| The plan is certain not to fit the budget | Run stops before asking for instances (`request_budget`) and shows `CLOSED INCOMPLETE` | `wi spike-a dependencies RUN` shows why. A changed plan needs a new campaign and authorization |
+| Budget used up | Refused before sending; run stops (`request_budget`), `CLOSED INCOMPLETE` | A new campaign needs a new authorization |
 | 403 | Run stops; pause recorded | A person reviews; at least 10 minutes |
 | Lock lost or database silent | Request refused; run stops (`gateway_refused`) | Resume |
 | Ledger damaged, missing or busy | All traffic refused | A person inspects the ledger |
@@ -469,7 +472,36 @@ this stack); measured: both sides report `weekly_intel@7719591096049467435`.
 | An unknown outcome pauses as a 403 | Our choice |
 | 7-day authorizations | Our choice |
 
-## 9. Verification (2026-12-21, offline)
+## 9. Verification (2026-12-21, offline; repeated for runner 6)
+
+**Runner 6** (2026-12-23; synthetic documents, no SEC request, no real ledger or authorization).
+Each safeguard was disabled on its own in a copy of the tree, after the same tests had passed on
+an unmodified copy:
+
+| Suite | Attempted | Caught | Survived | Timed out | Invalid |
+|---|---|---|---|---|---|
+| Gateway and runner | 49 | 49 | 0 | 0 | 0 |
+| Two stages | 31 | 31 | 0 | 0 | 0 |
+| Real execution | 47 | 47 | 0 | 0 | 0 |
+| Clock, state directory, run root, ledger identity, locks, authorization file | 94 | 93 | 1 (equivalent, below) | 0 | 0 |
+| Torn lines and crashes | 19 | 19 | 0 | 0 | 0 |
+| Durable writes | 19 | 19 | 0 | 0 | 0 |
+| Budget bounds, dependencies, closed runs, planner hash (new) | 42 | 42 | 0 | 0 | 0 |
+
+- The survivor is "any platform has a clock", known since 2026-12-21.
+- The new suite first left six survivors, all missing tests, now written: the planning check
+  without the campaign's own remaining attempts, or without the attempts the gate refused; a
+  failed request without a price; a failed download counted as answered; and two planning modules
+  taken out of the planner's hash. That hash is now compared with what `walk.py` imports.
+- Not repeated: the three mutants that need PostgreSQL.
+- The budget tests withhold each kind of document (listing, instance, schema, each linkbase,
+  summary) in three ways: SEC does not have it, the listing does not name it, SEC only answers with
+  errors. They break off and resume at every phase, and ask for everything twice. No more than 600
+  attempts were sent in any of them.
+- A test reads the commands, the runner version and the example authorization from these documents
+  and compares them with the code. Another starts a run from the printed plan and template.
+
+**The first verification, 2026-12-21:**
 
 **Release review** (same day): one defect found and fixed, `wi spike-a report` holding a real
 run by `flock` only (section 6.2), with two failing tests first. Afterwards: 1198 offline and
