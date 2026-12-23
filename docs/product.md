@@ -10,7 +10,7 @@ to confirm. Until then every briefing says it is provisional.
 ## Try it with the synthetic dataset
 
 Six invented companies, 40 invented filings in real XBRL form, with a restatement, a 52-week
-year, a missing concept and an unreadable filing built in. Synthetic and real companies cannot
+year, a missing concept, an unreadable filing and six hypotheses built in. Synthetic and real companies cannot
 share a database, so give it its own Compose project. Pipeline commands refuse an image without
 a git commit, so build it with the script, not with `up --build`:
 
@@ -46,7 +46,9 @@ Open http://localhost:18080. Every page carries a synthetic-data banner.
 | `wi review-hypotheses` | Judges tracked hypotheses on new metric values |
 | `wi briefing [--week MONDAY]` | Publishes a week's briefing |
 | `wi weekly` | The last four in order, for the last full week |
+| `wi transcription-template` | Writes an empty form for reading one filing's printed statements ([validation.md](validation.md)) |
 | `wi validate` | Holds figures, calendars and coverage against printed statements and expectations |
+| `wi universe` | The configured companies, their peer groups, and which metrics do not apply to which |
 | `wi coverage` | What is known and what is missing, for every company of the universe |
 
 Each stage can be repeated: with nothing new it writes nothing. An interrupted stage goes on
@@ -62,12 +64,39 @@ where it stopped. None of them contacts SEC.
   `not_applicable`. It is never zero and never estimated.
 - When a company restates a quarter, everything resting on the old value ends in the same
   transaction. A figure that would mix a restated with an unrestated one is withheld as
-  `needs_review`.
+  `needs_review`: a quarter's growth, for example, once the quarter was restated and the one it
+  grew from was not. `db/vintage.py` decides which version an amount belongs to. An amount that
+  a later filing only repeats, or states more coarsely, was not restated.
+- A calculated value never looks reported. Its evidence page shows each input, whether a filing
+  states it or two reports give it as a difference, the amount first reported if it was
+  restated, and whether a person validated it.
+
+What is calculated, and from what, is the list in `config/metrics.yaml`: growth (year on year and
+sequential), margins, free cash flow, cash conversion, capex and R&D intensity, debt, liquidity,
+share count, and three differences that show one line outgrowing revenue: capital expenditure,
+receivables and inventory. Banks have their own few. `wi universe` prints what applies to whom.
+
+Segment revenue is shown per report, not as a metric: a company may regroup its segments, so both
+years come from the same filing. The growth is withheld, with the reason, unless the same segments
+are given for both years and add up to the consolidated revenue.
 
 ## The briefing
 
 Code writes every fact and every number from a fact sheet that is stored with the briefing.
-Sections 4 and 8 need interpretation and stay empty, saying so, unless a model is used.
+
+It answers, in this order: what changed, which companies drive it, whether it is one company or
+the group, what speaks against it, what is expected next, and which hypotheses moved.
+
+- **Events and quarters are kept apart.** A filing is an event of the week. Its figures describe
+  a quarter that ended weeks earlier, and the summary says so. A company's figures are news only
+  in the week in which a filing covers its latest quarter; an old amendment is not. In a week
+  without filings nothing is presented as new.
+- **A notable change** passes a threshold in `config/metrics.yaml` (`signals`), against the
+  previous quarter, the year before or zero. It says how many comparable peers moved the same way.
+- **A trend** needs three members of a peer group with a value for the same calendar quarter, and
+  two thirds of them moving the same way. It names those that did not, and those without a value.
+  Groups that cannot be compared are listed as waiting. A group of two never states a trend.
+- **A restatement** is reported in the week of the filing that makes it, with both amounts.
 
 Every statement is labelled as a fact, a calculated value, an interpretation or a hypothesis. The
 last part, "What this briefing rests on", lists the reports that could not be read, were read
@@ -89,10 +118,37 @@ path is tested with a double that is labelled as simulated wherever it appears.
 
 ## Hypotheses
 
-Add one to `config/hypotheses.yaml`, which explains the format. Its test is code: four
-supporting quarters in a row make it `supported`; two against make it `unsupported`, or
-`reversed` if it was supported. An edited hypothesis is refused, because its history would no
-longer mean what it says: add a new one.
+Add one to `config/hypotheses.yaml`, which explains the format. The file is empty: a hypothesis is
+a research claim, and none can be made before real filings are there. The six that exist are
+invented and only in the synthetic dataset.
+
+Its test is code, on one metric, each quarter. A quarter counts only with its whole interval, so
+rounding never decides.
+
+| Status | When |
+|---|---|
+| `emerging` | No quarter has decided anything yet |
+| `strengthening`, `weakening` | The last deciding quarter was for it, or against it |
+| `supported` | Four in a row for it |
+| `unsupported`, `reversed` | Two in a row against it; `reversed` if it was supported before |
+| `confirmed`, `rejected` | The number of quarters fixed in advance is reached. This is final, unless a restatement withdraws one of them |
+| `inconclusive` | Its horizon has passed first |
+
+What was public when it was written is recorded as background and never counts. Indicators, also of
+other companies, move the confidence and never the status. Every event stores the evaluation it
+left behind: status before and after, confidence, counts, the reason and the day the evidence
+became public. If a restatement withdraws a judged value, the old judgment stays on record and a
+new evaluation follows. A briefing for a past week shows what was known then.
+
+An edited hypothesis is refused, because its history would no longer mean what it says: add a
+new one.
+
+## From a sentence to the filing
+
+In the browser every statement of a briefing links its evidence. A metric leads to its inputs,
+their facts and the filings, to the same metric of its peers in the same quarter, and back to every
+briefing sentence that uses it. A hypothesis event leads to its metric and filings. Figures that no
+person has validated say so on every evidence page, on the company page and under Coverage.
 
 ## Every Monday
 
@@ -111,4 +167,11 @@ time zone. Nothing has been installed anywhere.
   lists what is missing.
 - Quarterly metrics only. A quarter known only from another tag than its comparison quarter is
   `needs_review`.
-- Segments, guidance, filing text, search and macro data are not built.
+- **Guidance is not compared with results.** Companies give it in press releases and calls, not
+  in the XBRL facts that are read, so there is nothing to compare. It needs a source first.
+- Segment growth covers revenue on the operating-segment axis only, and rests on each company's
+  own names.
+- Peer groups with one or two members (payments, retail, IT services, banking, industrials) are
+  compared as far as possible and never give a trend.
+- The thresholds of signals and trends are choices, not findings. They were set without real data.
+- Filing text, search and macro data are not built.

@@ -21,7 +21,7 @@ from weekly_intel.llm.gateway import ModelGateway, ModelOutputError, ModelReques
 from weekly_intel.publish.claims import Confidence, Label, Statement
 
 SYNTHESIS_MODEL = "claude-opus-5-6"
-PROMPT_VERSION = "synthesis/2"
+PROMPT_VERSION = "synthesis/3"
 MODEL_SECTIONS = (1, 4, 6, 8)
 
 SYSTEM = """\
@@ -33,7 +33,8 @@ included, so you do not know why a figure moved unless the sheet says so.
 
 Write claims for these sections:
 1 Executive summary: at most two claims on what matters most this week.
-4 Cross-company and industry trends: patterns shared by, or dividing, companies in the sheet.
+4 Cross-company and industry trends: what the computed "trends" may mean together. Code already \
+lists them with their counterexamples; do not repeat them, and never drop a counterexample.
 6 Risks and anomalies: tensions between figures, for example capex rising while margins fall.
 8 Scenarios: for a company with a clear signal, a bull, a neutral and a bear case. Start each \
 with "Bull case:", "Neutral case:" or "Bear case:" and name the metric that would confirm it.
@@ -127,6 +128,8 @@ def evidence_index(sheet: Mapping[str, Any]) -> dict[str, Evidence]:
     for signal in sheet["signals"]:
         for side in ("now", "before"):
             item = signal[side]
+            if item is None:
+                continue
             add(
                 item["evidence"],
                 signal["ticker"],
@@ -134,6 +137,30 @@ def evidence_index(sheet: Mapping[str, Any]) -> dict[str, Evidence]:
                 item["quarter"],
                 signal["shown_change"],
             )
+    for trend in sheet["trends"]:
+        for move in (*trend["agreeing"], *trend["counterexamples"]):
+            for item in (move["now"], move["before"]):
+                if item is not None:
+                    add(
+                        item["evidence"],
+                        move["ticker"],
+                        item["shown"],
+                        item["quarter"],
+                        move["shown_change"],
+                        trend["calendar_quarter"],
+                    )
+    for change in sheet["restatements"]:
+        for identity in (change["evidence"], *change["facts"]):
+            add(identity, change["ticker"], change["before"], change["after"], change["period"])
+    for company in sheet["companies"]:
+        for segment in company["segments"]["segments"] if company["segments"] else ():
+            for identity in segment["evidence"]:
+                add(
+                    identity,
+                    company["ticker"],
+                    segment["shown_revenue"],
+                    segment["shown_growth"],
+                )
     for table in sheet["peers"]:
         for row in table["rows"]:
             add(
@@ -152,7 +179,11 @@ def evidence_index(sheet: Mapping[str, Any]) -> dict[str, Evidence]:
             hypothesis["ticker"],
             hypothesis["statement"],
             hypothesis["explanation"],
+            hypothesis["reason"],
+            hypothesis["test"],
         )
+        for event in hypothesis["this_week"]:
+            add(event["evidence"], hypothesis["ticker"], event["explanation"])
     return {
         identity: Evidence(frozenset(tickers), frozenset(shown))
         for identity, (tickers, shown) in found.items()

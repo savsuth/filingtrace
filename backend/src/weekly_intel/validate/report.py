@@ -1,12 +1,13 @@
 """``wi validate``: per company, what is there, what is missing and what is proven.
 
-One report answers five questions for each company of ``config/validation.yaml``:
+One report answers six questions for each company of ``config/validation.yaml``:
 
 - inventory: which quarterly and annual reports are expected, and which were read;
 - calendar: whether the fiscal years found in the filings end where they should;
 - taxonomy: how far each filing's own definitions resolved, and why not further;
 - coverage: how many quarters have each concept and metric, and in what state;
-- reconciliation: whether the numbers agree with what the filings print.
+- reconciliation: whether the numbers agree with what the filings print;
+- review: who transcribed and who reviewed, what was rejected, and which tolerance was set.
 
 The JSON form is complete and is the same for the same database and configuration. It is
 kept in the document store under the hash that ``metric_validation`` names. The Markdown form
@@ -32,12 +33,18 @@ from weekly_intel.db.facts import company_calendar
 from weekly_intel.db.knowledge import ChangeSet
 from weekly_intel.document_store import DocumentStore
 from weekly_intel.extract.periods import FiscalCalendar
-from weekly_intel.validate.config import CompanyExpectation, ExpectedValues, ValidationRules
+from weekly_intel.validate.config import (
+    CompanyExpectation,
+    ExpectedValue,
+    ExpectedValues,
+    ValidationRules,
+)
 from weekly_intel.validate.reconcile import (
     CONTRADICTIONS,
     RULES_VERSION,
     Conclusion,
     Reconciliation,
+    State,
     reconcile_company,
 )
 
@@ -245,6 +252,50 @@ def _restatements(connection: Connection, company_id: int) -> list[Json]:
     ]
 
 
+def _evidence(expected: ExpectedValues | None) -> Json | None:
+    """Who stands behind the expected values, and what they set aside."""
+    if expected is None:
+        return None
+    filings: list[Json] = []
+    for filing in expected.attributed:
+        review = filing.review
+        filings.append(
+            {
+                "accession_no": filing.accession_no,
+                "file": filing.source.file,
+                "sha256": filing.source.sha256,
+                "values": len(filing.values),
+                "prepared_by": filing.prepared_by,
+                "prepared_on": filing.prepared_on.isoformat() if filing.prepared_on else None,
+                "review": None if review is None else review.model_dump(mode="json"),
+                "rejected": [
+                    {**_named(v), "reason": reason}
+                    for v in filing.values
+                    if (reason := filing.rejection(v)) is not None
+                ],
+                "tolerances": [
+                    {
+                        **_named(v),
+                        "plus_minus": format(v.tolerance.plus_minus * v.scale, "f"),
+                        "reason": v.tolerance.reason,
+                    }
+                    for v in filing.values
+                    if v.tolerance is not None
+                ],
+            }
+        )
+    return {"origin": expected.origin, "prepared_by": expected.prepared_by, "filings": filings}
+
+
+def _named(value: ExpectedValue) -> Json:
+    return {
+        "figure": value.figure,
+        "start": value.start.isoformat() if value.start else None,
+        "end": value.end.isoformat(),
+        "printed": value.printed,
+    }
+
+
 def _company(
     connection: Connection,
     company: CompanyRow,
@@ -270,12 +321,11 @@ def _company(
         "taxonomy": dict(Counter(str(f["taxonomy"]) for f in filings if f["taxonomy"])),
         "coverage": _coverage(connection, company.id),
         "restatements": _restatements(connection, company.id),
-        "evidence": None
-        if expected is None
-        else {"origin": expected.origin, "prepared_by": expected.prepared_by},
+        "evidence": _evidence(expected),
         "figures": [
             {
                 "figure": c.figure,
+                "state": c.state,
                 "status": c.status,
                 "reason": c.reason,
                 "expected": c.expected_count,
@@ -368,6 +418,20 @@ def _record(change_set: ChangeSet, report: CompanyReport, run_id: int) -> None:
 # --- For reading -------------------------------------------------------------------------------
 
 
+# From the strongest to the weakest, each with what it means to the reader.
+_STATES: tuple[tuple[State, str], ...] = (
+    ("validated", "reviewed, approved, and every check agrees"),
+    ("reconciled", "reviewed and agrees; an approval or a kind of report is still missing"),
+    ("reconciled_synthetic", "agrees, on invented data"),
+    ("unresolved", "reviewed or invented, and something could not be matched"),
+    ("unreviewed", "transcribed by one person; nobody has checked the transcription"),
+    ("rejected", "the reviewer set a transcribed value aside"),
+    ("contradicted", "a printed number says otherwise"),
+    ("awaiting_evidence", "nobody has transcribed a value"),
+    ("not_applicable", "not used for this kind of company"),
+)
+
+
 def _cell(value: object) -> str:
     return str(value).replace("|", "\\|")
 
@@ -391,6 +455,19 @@ def render(report: ValidationReport, rules: ValidationRules) -> str:
             "about any real filing.",
             "",
         ]
+    everything = Counter(x.state for c in report.companies for x in c.conclusions)
+    proven = everything["validated"]
+    lines += [
+        f"{proven} of {everything.total()} figures are validated. Every other figure is "
+        "provisional at best: do not quote it as checked."
+        if proven
+        else "No figure is validated. Every number of the product is provisional.",
+        "",
+        *_table(
+            ("state", "figures", "meaning"),
+            [(_words(s), everything[s], meaning) for s, meaning in _STATES if everything[s]],
+        ),
+    ]
     lines += _table(
         ("company", "reports read", "fiscal year end", "taxonomies", "figures"),
         [
@@ -399,7 +476,7 @@ def render(report: ValidationReport, rules: ValidationRules) -> str:
                 f"{c.content['inventory']['read']} of {c.content['inventory']['expected']}",
                 c.content["calendar"]["state"],
                 _counts(c.content["taxonomy"]),
-                _counts(Counter(x.status for x in c.conclusions)),
+                _counts(Counter(x.state for x in c.conclusions)),
             )
             for c in report.companies
         ],
@@ -411,8 +488,12 @@ def render(report: ValidationReport, rules: ValidationRules) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _words(key: str) -> str:
+    return key.replace("_", " ")
+
+
 def _counts(counts: Mapping[str, int]) -> str:
-    return ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in sorted(counts.items())) or "none"
+    return ", ".join(f"{n} {_words(s)}" for s, n in sorted(counts.items())) or "none"
 
 
 def _company_section(company: CompanyReport, names: Mapping[str, str]) -> list[str]:
@@ -421,6 +502,8 @@ def _company_section(company: CompanyReport, names: Mapping[str, str]) -> list[s
     if not content["stored"]:
         return [*lines, "Not in the database: no filing was ingested.", ""]
     inventory = content["inventory"]
+    if not inventory["filings"] and content["evidence"] is None:
+        return [*lines, "No filing is stored and nothing was transcribed.", ""]
     if gaps := [p for p in inventory["periods"] if p["state"] != "read"]:
         lines += ["Reports expected and not read:", ""]
         lines += [f"- {p['period_end']}: {p['state'].replace('_', ' ')}" for p in gaps]
@@ -437,10 +520,16 @@ def _company_section(company: CompanyReport, names: Mapping[str, str]) -> list[s
     if wrong := [y for y in content["calendar"]["years"] if not y["agrees"]]:
         lines += [f"- fiscal {y['label']} ends {y['end']}, not as expected" for y in wrong]
         lines.append("")
+    order = [state for state, _ in _STATES]
     lines += _table(
-        ("figure", "status", "why"),
-        [(names[c.figure], c.status.replace("_", " "), c.reason) for c in company.conclusions],
+        ("figure", "state", "why"),
+        [
+            (names[c.figure], _words(c.state), c.reason)
+            for c in sorted(company.conclusions, key=lambda c: order.index(c.state))
+        ],
     )
+    if content["evidence"] is not None:
+        lines += _transcriptions(content["evidence"]["filings"])
     lines += _discrepancies(content["checks"])
     if content["restatements"]:
         lines += [
@@ -450,6 +539,48 @@ def _company_section(company: CompanyReport, names: Mapping[str, str]) -> list[s
         ]
     if content["open_questions"]:
         lines += ["Open questions:", "", *(f"- {q}" for q in content["open_questions"]), ""]
+    return lines
+
+
+def _transcriptions(filings: Sequence[Json]) -> list[str]:
+    def reviewed(review: Json | None) -> tuple[str, str]:
+        if review is None:
+            return "NOT REVIEWED", ""
+        verdict = f"rejected: {review['rejected']}" if review["rejected"] else "reviewed"
+        notes = "; ".join(filter(None, (review["notes"], *review["evidence"])))
+        return f"{verdict} by {review['reviewed_by']}, {review['reviewed_on']}", notes
+
+    lines = [
+        "Transcriptions:",
+        "",
+        *_table(
+            ("filing", "page", "values", "transcribed by", "review", "notes and references"),
+            [
+                (
+                    f["accession_no"],
+                    f"{f['file']} (sha256 {f['sha256'][:12]})",
+                    f["values"],
+                    ", ".join(filter(None, (f["prepared_by"], f["prepared_on"]))),
+                    *reviewed(f["review"]),
+                )
+                for f in filings
+            ],
+        ),
+    ]
+    for key, title in (
+        ("rejected", "Rejected by the reviewer, and used for nothing:"),
+        ("tolerances", "Wider tolerances set by a person, which rule out validation:"),
+    ):
+        if rows := [(f["accession_no"], v) for f in filings for v in f[key]]:
+            lines += [title, ""]
+            lines += [
+                f"- {accession}: {v['figure']} {v['start'] or 'at'} {v['end']}, printed "
+                f"{v['printed']}"
+                + (f", plus or minus {v['plus_minus']}" if key == "tolerances" else "")
+                + f": {v['reason']}"
+                for accession, v in rows
+            ]
+            lines.append("")
     return lines
 
 

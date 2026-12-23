@@ -1,10 +1,11 @@
 # How each figure is validated against what a filing prints, and what is expected per company.
 #
 # A figure is "validated" for a company only when a person has approved its mapping here
-# (mapping: approved), has transcribed values from the printed statements of at least one
-# annual and one quarterly report into config/validation/<TICKER>.yaml, and every one of them
-# agrees with what the program extracted. Until then `wi validate` says why not. The rules are
-# in docs/validation.md. No mapping has been approved: no real filing has been read yet.
+# (mapping: approved), one person has transcribed values from the printed statements of at
+# least one annual and one quarterly report into config/validation/, another person has
+# reviewed them, and every one of them agrees with what the program extracted. Until then
+# `wi validate` says why not. The rules are in docs/validation.md. No mapping has been
+# approved: no real filing has been read yet.
 #
 # concept: a canonical concept of metrics.yaml (its tags are there). metric: a metric of
 # metrics.yaml, checked against expected inputs added and subtracted here, independently of
@@ -127,12 +128,48 @@ figures:
     limits: >-
       Retailers and cloud companies may print technology expense that includes more than
       research and development, under another tag. Not used for banks.
+  - key: current_assets
+    name: Current assets
+    concept: current_assets
+    mapping: proposed
+    sign: positive
+    limits: Only a classified balance sheet has this total. Banks print none.
+  - key: current_liabilities
+    name: Current liabilities
+    concept: current_liabilities
+    mapping: proposed
+    sign: a liability is reported as a positive number
+    limits: Only a classified balance sheet has this total. Banks print none.
+  - key: receivables
+    name: Accounts receivable, net, current
+    concept: receivables
+    mapping: proposed
+    sign: positive
+    limits: >-
+      Some companies print trade and other receivables together, or keep financing receivables
+      on another line. Unbilled amounts may be apart.
+  - key: inventory
+    name: Inventory
+    concept: inventory
+    mapping: proposed
+    sign: positive
+    limits: Software and payment companies print none. Then its growth is unknown, not zero.
+  - key: diluted_shares
+    name: Diluted shares, weighted average
+    concept: diluted_shares
+    mapping: proposed
+    sign: positive
+    limits: >-
+      An average over the period, so a fourth quarter that no filing prints stays unknown. A
+      stock split restates earlier periods, and until a filing does, growth mixes both counts.
 
-# The six pilot companies (spike A). Fiscal year ends are month-day windows transcribed by
-# hand from PLAN.md 1.6, like tests/fixtures/expected_fiscal_year_ends.yaml; they are never
-# taken from SEC data. first_period_end and last_period_end would bound the reports expected
-# to be on hand; they are left out until the collection has been approved and run. The notes
-# are questions for the person who validates, not findings.
+# Every company of universe.yaml; the first six are the pilot (spike A), whose scope is fixed in
+# spike_a/scope.py and not here. All of this is EXPECTATION: fiscal year ends are month-day
+# windows transcribed by hand from PLAN.md 1.6, like
+# tests/fixtures/expected_fiscal_year_ends.yaml; they are never taken from SEC data.
+# first_period_end and last_period_end would bound the reports expected to be on hand; they are
+# left out until the collection has been approved and run. The notes are questions for the
+# person who validates, not findings.
 companies:
   NVDA:
     fiscal_year_end: {from: "0122", to: "0131", week_based: true}
@@ -163,3 +200,41 @@ companies:
     notes:
       - "A bank: gross profit, operating income, capital expenditure and free cash flow do not apply."
       - "Which tag is total net revenue on the printed income statement?"
+  # Not in the pilot: no collection of these is approved.
+  AMD:
+    fiscal_year_end: {from: "1222", to: "1231", week_based: true}
+  AVGO:
+    fiscal_year_end: {from: "1025", to: "1110", week_based: true}
+  QCOM:
+    fiscal_year_end: {from: "0922", to: "0930", week_based: true}
+  TXN:
+    fiscal_year_end: {from: "1231", to: "1231", week_based: false}
+  INTC:
+    fiscal_year_end: {from: "1222", to: "1231", week_based: true}
+  GOOGL:
+    fiscal_year_end: {from: "1231", to: "1231", week_based: false}
+    notes:
+      - "Two listed share classes: is one diluted figure per share printed, or one per class?"
+  CRM:
+    fiscal_year_end: {from: "0131", to: "0131", week_based: false}
+  ADBE:
+    fiscal_year_end: {from: "1125", to: "1210", week_based: true}
+  IBM:
+    fiscal_year_end: {from: "1231", to: "1231", week_based: false}
+  CSCO:
+    fiscal_year_end: {from: "0722", to: "0731", week_based: true}
+  META:
+    fiscal_year_end: {from: "1231", to: "1231", week_based: false}
+  V:
+    fiscal_year_end: {from: "0930", to: "0930", week_based: false}
+    notes:
+      - "Several share classes: which diluted figure per share is the mapped one?"
+      - "Revenue is net of client incentives: compare margins only with other payment networks."
+  MA:
+    fiscal_year_end: {from: "1231", to: "1231", week_based: false}
+    notes:
+      - "Revenue is net of client incentives: compare margins only with other payment networks."
+  WMT:
+    fiscal_year_end: {from: "0131", to: "0131", week_based: false}
+    notes:
+      - "Sales and total revenue may be printed apart: which one does the mapped tag give?"

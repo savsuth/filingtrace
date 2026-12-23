@@ -1,14 +1,25 @@
-"""Hypothesis transitions, the claim validator, and how numbers are shown."""
+"""How hypotheses are evaluated, the claim validator, and how numbers are shown."""
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
+from itertools import product
 from typing import Any, Literal
 
 import pytest
+from pydantic import ValidationError
 
 from weekly_intel.publish.format import format_change, format_value
-from weekly_intel.reason.hypotheses import Judgment, judge, status_after
+from weekly_intel.reason.hypotheses import (
+    RESOLVED,
+    HypothesisConfig,
+    Judgment,
+    Observation,
+    Resolution,
+    evaluate,
+    judge,
+)
 from weekly_intel.reason.synthesis import Evidence, ModelClaim, check_claim, numbers
 
 S: Judgment = "supports"
@@ -33,22 +44,130 @@ def test_a_quarter_is_judged_on_its_whole_interval(
     assert judge(Decimal(low), Decimal(high), comparison, Decimal("0.30")) == expected
 
 
+FAR = Resolution(confirm_after=90, reject_after=90, by=date(2040, 12, 31))
+NEAR = Resolution(confirm_after=3, reject_after=3, by=date(2040, 12, 31))
+
+
+def quarters(
+    judgments: list[Judgment], kind: Literal["test", "background", "indicator"] = "test"
+) -> list[Observation]:
+    return [Observation(kind, j, date(2026 + i, 3, 31)) for i, j in enumerate(judgments)]
+
+
 @pytest.mark.parametrize(
-    ("previous", "judgments", "expected"),
+    ("judgments", "expected"),
     [
-        ("emerging", [S], "strengthening"),
-        ("strengthening", [S, S, S, S], "supported"),
-        ("strengthening", [S, C], "weakening"),
-        ("weakening", [S, C, C], "unsupported"),
-        ("weakening", [S, S, S, S, C, C], "reversed"),
-        ("reversed", [S, S, S, S, C, C, C], "reversed"),
-        ("unsupported", [C, C, S], "strengthening"),
-        ("supported", [S, S, S, S, N], "supported"),
-        ("emerging", [C, C], "unsupported"),
+        ([], "emerging"),
+        ([S], "strengthening"),
+        ([S, S, S, S], "supported"),
+        ([S, C], "weakening"),
+        ([S, C, C], "unsupported"),
+        ([S, S, S, S, C, C], "reversed"),
+        ([S, S, S, S, C, C, C], "reversed"),
+        ([C, C, S], "strengthening"),
+        ([S, S, S, S, N], "supported"),
+        ([S, S, S, S, C, N, C], "weakening"),  # an undecided quarter breaks the row
+        ([C, C], "unsupported"),
+        ([N], "emerging"),
     ],
 )
-def test_status_transitions(previous: str, judgments: list[Judgment], expected: str) -> None:
-    assert status_after(previous, judgments) == expected
+def test_status_transitions(judgments: list[Judgment], expected: str) -> None:
+    assert evaluate(quarters(judgments), FAR).status == expected
+
+
+@pytest.mark.parametrize(
+    ("judgments", "expected"),
+    [
+        ([S, S, S], "confirmed"),
+        ([S, C, S, S], "confirmed"),
+        ([S, C, C, S, C], "rejected"),
+        ([S, S, S, C, C, C], "confirmed"),  # settled: later quarters are not evidence
+        ([S, S, N, C, C], "unsupported"),
+    ],
+)
+def test_the_count_set_in_advance_settles_it(judgments: list[Judgment], expected: str) -> None:
+    assert evaluate(quarters(judgments), NEAR).status == expected
+
+
+def test_an_undecided_hypothesis_ends_with_its_horizon() -> None:
+    open_one = evaluate(quarters([S, C]), NEAR, past_deadline=True)
+    settled = evaluate(quarters([S, S, S]), NEAR, past_deadline=True)
+
+    assert (open_one.status, open_one.confidence) == ("inconclusive", "low")
+    assert "1 quarter for it and 1 against" in open_one.reason
+    assert settled.status == "confirmed"
+
+
+def test_what_was_known_when_it_was_written_proves_nothing() -> None:
+    known = evaluate(quarters([S, S, S, S, S], "background"), NEAR)
+
+    assert (known.status, known.supporting) == ("emerging", 0)
+
+
+def test_confidence_needs_quarters_that_agree() -> None:
+    def confidence(judgments: list[Judgment]) -> str:
+        return evaluate(quarters(judgments), FAR).confidence
+
+    assert confidence([S]) == "low"
+    assert confidence([S, S]) == "medium"
+    assert confidence([S, S, S, S]) == "high"
+    assert confidence([C, C, C, S]) == "low"  # strengthening, against most of its history
+    assert confidence([S, S, C, C]) == "low"
+    assert confidence([C, C, C, C]) == "high"  # confidence is in the status, not in the claim
+
+
+def test_an_indicator_lowers_confidence_and_never_the_status() -> None:
+    tests = quarters([S, S, S, S])
+    against = Observation("indicator", C, date(2030, 1, 1), "AMD/revenue")
+    since = Observation("indicator", S, date(2030, 4, 1), "AMD/revenue")
+
+    alone, doubted = evaluate(tests, FAR), evaluate([*tests, against], FAR)
+    assert (alone.status, alone.confidence) == ("supported", "high")
+    assert (doubted.status, doubted.confidence) == ("supported", "medium")
+    assert "point the other way: 1" in doubted.reason
+    assert evaluate([*tests, against, since], FAR).confidence == "high"  # its latest word counts
+
+
+def test_evidence_gives_the_same_answer_in_any_order() -> None:
+    """Every history of up to seven quarters."""
+    for length in range(8):
+        for judgments in product((S, C, N), repeat=length):
+            ordered = quarters(list(judgments))
+            result = evaluate(ordered, NEAR)
+            settled = result.supporting == 3 or result.contradicting == 3
+
+            assert evaluate(reversed(ordered), NEAR) == result
+            assert (result.status in RESOLVED) == settled
+
+
+VALID: dict[str, Any] = {
+    "slug": "a-claim",
+    "ticker": "NVDA",
+    "statement": "Something measurable.",
+    "mechanism": "A reason.",
+    "metric": "operating_margin",
+    "comparison": "above",
+    "threshold": "0.3",
+    "identified_on": date(2026, 10, 1),
+    "since": date(2026, 1, 1),
+    "resolution": {"confirm_after": 4, "reject_after": 2, "by": date(2027, 12, 31)},
+}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"resolution": {**VALID["resolution"], "confirm_after": 1}},
+        {"resolution": {**VALID["resolution"], "by": date(2026, 9, 30)}},
+        {"resolution": None},
+        {"identified_on": None},
+        {"indicators": [{"metric": "operating_margin", "comparison": "below", "threshold": "0.5"}]},
+    ],
+)
+def test_a_hypothesis_without_a_fair_test_is_refused(changes: dict[str, Any]) -> None:
+    assert HypothesisConfig.model_validate(VALID).ticker == "NVDA"
+    with pytest.raises(ValidationError):
+        HypothesisConfig.model_validate({**VALID, **changes})
 
 
 @pytest.mark.parametrize(
@@ -59,6 +178,8 @@ def test_status_transitions(previous: str, judgments: list[Judgment], expected: 
         ("-0.051", "ratio", "-5.1%"),
         ("1456000000", "USD", "$1.5 billion"),
         ("-999000000", "USD", "-$999.0 million"),
+        ("1.849", "multiple", "1.8x"),
+        ("2450000000", "shares", "2.4 billion shares"),
     ],
 )
 def test_display(value: str, unit: str, shown: str) -> None:
@@ -67,6 +188,7 @@ def test_display(value: str, unit: str, shown: str) -> None:
 
 def test_a_ratio_moves_by_percentage_points() -> None:
     assert format_change(Decimal("-0.052"), "ratio") == "5.2 percentage points"
+    assert format_change(Decimal("0.0101"), "ratio") == "1.0 percentage points"
 
 
 INDEX = {

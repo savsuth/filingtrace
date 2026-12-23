@@ -6,7 +6,8 @@ changed, so a second run writes nothing.
 1. ``derive``: Q2 to Q4 as differences of year-to-date facts (ADR 0001, 7.1).
 2. ``coverage``: per company, quarter and canonical concept, the fact or derived quarter
    that answers it, or why none does (ADR 0001, 9).
-3. ``metrics``: the formulas of ``config/metrics.yaml`` over the present cells.
+3. ``metrics``: the formulas of ``config/metrics.yaml`` over the present cells. A metric whose
+   inputs belong to different versions of restated accounts is withheld (``db/vintage``).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from weekly_intel.analyze.config import MetricsConfig, concept_ref
 from weekly_intel.analyze.formula import FORMULA_ENGINE_VERSION, Input, NotMeaningfulError
 from weekly_intel.db.facts import claims_as_of, company_calendar, concept_ids, period_ids
 from weekly_intel.db.knowledge import ChangeSet, knowledge_transaction
+from weekly_intel.db.vintage import Basis, basis, mixed, vintages
 from weekly_intel.extract.intervals import Derived, Reported, difference
 from weekly_intel.extract.periods import FiscalCalendar, discrete_quarter_inputs
 from weekly_intel.universe import Archetype
@@ -633,6 +635,8 @@ class _Source:
     unit: str | None
     value: Derived | None
     decimals: object
+    period_type: str
+    basis: Basis | None  # of present cells
 
 
 def compute_metrics(engine: Engine, config: MetricsConfig, *, run_id: int) -> int:
@@ -674,7 +678,10 @@ def _metric_sources(
             "v.period_id, v.canonical_concept_id, v.fact_id, v.calculation_id, "
             "coalesce(f.concept_id, s.concept_id) AS concept_id, coalesce(f.unit, s.unit) AS unit, "
             "coalesce(f.value, c.value) AS value, coalesce(f.value_low, c.value_low) AS low, "
-            "coalesce(f.value_high, c.value_high) AS high, f.decimals "
+            "coalesce(f.value_high, c.value_high) AS high, f.decimals, k.period_type, "
+            "CASE WHEN f.id IS NOT NULL THEN ARRAY[f.period_id] ELSE ARRAY("
+            "  SELECT i.input_period_id FROM calculation_input i WHERE i.calculation_id = c.id) "
+            "END AS stated_periods "
             "FROM coverage_current v JOIN fiscal_period p ON p.id = v.period_id "
             "JOIN canonical_concept k ON k.id = v.canonical_concept_id "
             "LEFT JOIN fact f ON f.id = v.fact_id "
@@ -684,6 +691,7 @@ def _metric_sources(
         ),
         {"c": company_id},
     ).mappings()
+    filed = vintages(connection, company_id)
     quarters: dict[int, int] = {}
     sources: dict[tuple[int, str], _Source] = {}
     for row in rows:
@@ -699,6 +707,10 @@ def _metric_sources(
             unit=row["unit"],
             value=None if row["value"] is None else Derived(row["value"], row["low"], row["high"]),
             decimals=row["decimals"],
+            period_type=row["period_type"],
+            basis=basis(
+                filed[row["concept_id"], period, row["unit"]] for period in row["stated_periods"]
+            ),
         )
     return dict(sorted(quarters.items())), sources
 
@@ -726,6 +738,23 @@ def _outcome(
     changed = [key for key, used in concepts.items() if len(used) > 1]
     if changed:
         return "needs_review", "the reported tag changed for " + ", ".join(changed), None
+    # A later filing repeats a quarter's income statement but never its closing balance, so
+    # flows are held to flows and balances to balances.
+    for kind in ("duration", "instant"):
+        found = {
+            i.alias: s.basis
+            for i, s in inputs.items()
+            if s is not None and s.period_type == kind and s.basis is not None
+        }
+        if (pair := mixed(found)) is not None:
+            restated, older = pair
+            on = found[restated].restated_at
+            return (
+                "needs_review",
+                f"different versions of the accounts: {restated} was restated on {on:%Y-%m-%d}, "
+                f"and {older} was last filed before that",
+                None,
+            )
     try:
         return "present", None, evaluate(values)
     except NotMeaningfulError as exc:

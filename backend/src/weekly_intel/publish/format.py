@@ -13,14 +13,17 @@ def _round(value: Decimal) -> Decimal:
 
 
 def format_value(value: Decimal, unit: str) -> str:
-    """A ratio as a percentage, dollars in millions or billions."""
+    """A ratio as a percentage, a multiple as "1.5x", dollars in millions or billions."""
+    if unit == "multiple":
+        return f"{_round(value)}x"
     if unit == "ratio":
         return f"{_round(value * 100)}%"
     sign = "-" if value < 0 else ""
     millions = abs(value) / 1_000_000
-    if millions >= 1000:
-        return f"{sign}${_round(millions / 1000)} billion"
-    return f"{sign}${_round(millions)} million"
+    size = (
+        f"{_round(millions / 1000)} billion" if millions >= 1000 else f"{_round(millions)} million"
+    )
+    return f"{sign}{size} shares" if unit == "shares" else f"{sign}${size}"
 
 
 def format_change(change: Decimal, unit: str) -> str:

@@ -1407,6 +1407,7 @@ class Hypothesis(Base):
     """A tracked statement with a test that code can evaluate (PLAN.md 5.6)."""
 
     __tablename__ = "hypothesis"
+    __table_args__ = (CheckConstraint("resolve_by > identified_on", name="horizon"),)
 
     id: Mapped[int] = _pk()
     slug: Mapped[str] = mapped_column(Text, unique=True)
@@ -1414,18 +1415,31 @@ class Hypothesis(Base):
     mechanism: Mapped[str] = mapped_column(Text)
     company_id: Mapped[int] = mapped_column(ForeignKey("company.id"))
     test: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    identified_on: Mapped[date | None] = mapped_column(Date)
+    resolve_by: Mapped[date | None] = mapped_column(Date)
     created_change_set_id: Mapped[int] = mapped_column(ForeignKey("change_set.id"))
 
 
 class HypothesisEvent(Base):
-    """Append-only status history. The current status is the last event's."""
+    """Append-only history. Each event stores the evaluation it left behind, and the current
+    status is the last event's. Events older than revision 0007 have no evaluation."""
 
     __tablename__ = "hypothesis_event"
     __table_args__ = (
         CheckConstraint(
             "to_status IN ('emerging', 'strengthening', 'weakening', 'supported', "
-            "'unsupported', 'reversed')",
+            "'unsupported', 'reversed', 'confirmed', 'rejected', 'inconclusive')",
             name="to_status",
+        ),
+        CheckConstraint(
+            "kind IN ('opened', 'test', 'background', 'indicator', 'withdrawn', 'deadline')",
+            name="kind",
+        ),
+        CheckConstraint("confidence IN ('low', 'medium', 'high')", name="confidence"),
+        CheckConstraint(
+            "num_nonnulls(kind, confidence, supporting, contradicting, neutral, reason, "
+            "observed_at) IN (0, 7)",
+            name="evaluation_complete",
         ),
         CheckConstraint("judgment IN ('supports', 'contradicts', 'neutral')", name="judgment"),
         CheckConstraint(
@@ -1441,6 +1455,14 @@ class HypothesisEvent(Base):
     metric_value_id: Mapped[int | None] = mapped_column(ForeignKey("metric_value.id"))
     explanation: Mapped[str] = mapped_column(Text)
     created_change_set_id: Mapped[int] = mapped_column(ForeignKey("change_set.id"))
+    kind: Mapped[str | None] = mapped_column(Text)
+    from_status: Mapped[str | None] = mapped_column(Text)
+    confidence: Mapped[str | None] = mapped_column(Text)
+    supporting: Mapped[int | None] = mapped_column(SmallInteger)
+    contradicting: Mapped[int | None] = mapped_column(SmallInteger)
+    neutral: Mapped[int | None] = mapped_column(SmallInteger)
+    reason: Mapped[str | None] = mapped_column(Text)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class TaxonomyResolution(Base):

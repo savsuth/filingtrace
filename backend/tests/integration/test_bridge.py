@@ -531,14 +531,15 @@ def test_six_companies_from_one_collection_to_validated_figures(
     assert (read.extracted, read.failed) == (30, 0)
 
     report, rules = real.validate(pages)
-    assert [c.ticker for c in report.companies] == [c.stands_for.ticker for c in CAST]
+    collected = [c for c in report.companies if c.content["inventory"]["filings"]]
+    assert {c.ticker for c in collected} == {c.stands_for.ticker for c in CAST}
     assert report.contradictions == []
-    for found in report.companies:
+    for found in collected:
         assert found.content["calendar"]["state"] == "agrees", found.ticker
         assert found.content["taxonomy"] == {"partial": 3, "resolved": 2}, found.ticker
         assert {c.status for c in found.conclusions} <= {"awaiting_evidence", "unsupported"}
 
-    # A person transcribes every report, and approves the mappings.
+    # A person transcribes every report, another reviews it, and the mappings are approved.
     figures = {f.key for f in rules.figures if f.concept is not None}
     config = tmp_path / "config"
     shutil.copytree(real.config_dir, config)
@@ -552,11 +553,13 @@ def test_six_companies_from_one_collection_to_validated_figures(
             if (ticker, company.bounds(index)[1]) in readable
         ]
         assert len(filings) == 5, ticker
+        review = {"reviewed_by": "second person", "reviewed_on": date(2026, 12, 23)}
         document = {
             "ticker": ticker,
             "origin": "manual",
             "prepared_by": "offline test",
-            "filings": filings,
+            "prepared_on": date(2026, 12, 22),
+            "filings": [{**f, "review": review} for f in filings],
         }
         (config / "validation" / f"{ticker}.yaml").write_text(yaml.safe_dump(document))
 
@@ -566,6 +569,7 @@ def test_six_companies_from_one_collection_to_validated_figures(
         return {
             c.ticker: {x.status for x in c.conclusions if x.figure in ("revenue", "net_income")}
             for c in report.companies
+            if c.ticker in everyone
         }
 
     everyone = [c.stands_for.ticker for c in CAST]

@@ -1,12 +1,16 @@
 """The fact sheet: everything one week's briefing may say, chosen and computed by code.
 
-Each item that can be cited has an evidence id: ``F<filing id>``, ``M<metric value id>`` or
-``H<hypothesis event id>``. The deterministic briefing is written from this sheet, and a
-model, when one is used, sees nothing else.
+Each item that can be cited has an evidence id: ``F<filing id>``, ``M<metric value id>``,
+``H<hypothesis event id>`` or ``X<fact id>``. The deterministic briefing is written from this
+sheet, and a model, when one is used, sees nothing else.
 
 A company's quarter is the one its latest filing by the end of the week covers. Values are
 the ones known when the briefing is made, so a briefing written late can show a figure that
 a later filing restated; ``later_filings`` counts those, and the briefing says so.
+
+The events of a week are its filings. The figures in them describe fiscal quarters that ended
+weeks before. A company's quarter counts as news only in the week of the report that covers it:
+an amendment of an older report brings its restatements, not the latest quarter again.
 """
 
 from __future__ import annotations
@@ -19,8 +23,19 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from weekly_intel.analyze.config import MetricsConfig
+from weekly_intel.db.vintage import restatements
 from weekly_intel.publish.basis import evidence_basis
-from weekly_intel.publish.format import format_change, format_value
+from weekly_intel.publish.format import format_value
+from weekly_intel.publish.segments import segment_growth
+from weekly_intel.publish.trends import (
+    Quarter,
+    breadth,
+    calendar_quarter,
+    group_trends,
+    movement,
+    quarter_label,
+    shown,
+)
 
 WEEK = timedelta(days=7)
 _AHEAD = timedelta(days=28)
@@ -45,7 +60,9 @@ def build_fact_sheet(
         "SELECT f.id, c.id AS company_id, c.ticker, c.name, f.form, f.accession_no, "
         "f.period_of_report, f.accepted_at, CASE WHEN f.collection_status = 'failed' "
         "THEN 'failed' ELSE (SELECT e.status FROM fact_extraction e "
-        "  WHERE e.filing_id = f.id ORDER BY e.id DESC LIMIT 1) END AS extraction "
+        "  WHERE e.filing_id = f.id ORDER BY e.id DESC LIMIT 1) END AS extraction, "
+        "(SELECT (e.cover->>'end')::date FROM fact_extraction e WHERE e.filing_id = f.id "
+        "  AND e.status = 'succeeded' AND e.ended_change_set_id IS NULL) AS covers "
         "FROM filing f JOIN company c ON c.id = f.company_id "
         "WHERE c.enabled AND f.accepted_at >= :start AND f.accepted_at < :end "
         "ORDER BY f.accepted_at, f.accession_no",
@@ -53,35 +70,51 @@ def build_fact_sheet(
         end=end,
     )
     values = _metric_values(connection, end)
-    reported = sorted({f["ticker"] for f in filings if f["extraction"] == "succeeded"})
-    names = {m.key: m for m in config.metrics}
+    latest = {ticker: max(series) for ticker, series in values.items()}
+    reports = {
+        f["ticker"]: f
+        for f in filings
+        if f["ticker"] in latest and f["covers"] == _period_end(values[f["ticker"]])
+    }
+    reported = sorted(reports)
+    metrics = {m.key: m for m in config.metrics}
+    groups = _groups(connection)
     companies: list[dict[str, Any]] = []
     signals: list[dict[str, Any]] = []
     for ticker in reported:
-        series = values.get(ticker)
-        if series is None:
-            continue
-        latest = max(series)
+        current = values[ticker][latest[ticker]]
         companies.append(
             {
                 "ticker": ticker,
-                "name": next(f["name"] for f in filings if f["ticker"] == ticker),
-                "quarter": _quarter_label(latest),
+                "name": reports[ticker]["name"],
+                "quarter": quarter_label(latest[ticker]),
+                "quarter_end": reports[ticker]["covers"].isoformat(),
                 "metrics": [
-                    _shown(series[latest][m.key], m.name, m.unit)
+                    shown(current[m.key], m.name, m.unit)
                     for m in config.metrics
-                    if m.key in series[latest] and series[latest][m.key]["state"] == "present"
+                    if m.key in current and current[m.key]["state"] == "present"
                 ],
                 "gaps": [
-                    {"metric": names[key].name, "state": row["state"], "reason": row["reason"]}
-                    for key, row in sorted(series[latest].items())
+                    {"metric": metrics[key].name, "state": row["state"], "reason": row["reason"]}
+                    for key, row in sorted(current.items())
                     if row["state"] in ("missing_input", "needs_review", "not_meaningful")
-                    and key in names
+                    and key in metrics
                 ],
+                "segments": segment_growth(connection, reports[ticker]["id"]),
             }
         )
-        signals += _signals(ticker, series, latest, config)
+        for rule in config.signals:
+            metric = metrics[rule.metric]
+            moved = movement(ticker, values[ticker], latest[ticker], rule, metric)
+            if moved is None or moved["moved"] == "flat":
+                continue
+            mine = [g for g in groups if ticker in g["tickers"]]
+            spread = [breadth(moved, g, values, latest[ticker], rule, metric) for g in mine]
+            signals.append({**moved, "breadth": [b for b in spread if b is not None]})
     signals.sort(key=lambda s: (-Decimal(s["materiality"]), s["ticker"], s["metric_key"]))
+    trends, waiting = group_trends(
+        groups, values, {t: latest[t] for t in reported}, config.signals, metrics
+    )
     return {
         "week_start": week_start.isoformat(),
         "week_end": (week_start + WEEK - timedelta(days=1)).isoformat(),
@@ -117,10 +150,18 @@ def build_fact_sheet(
         ],
         "companies": companies,
         "signals": signals,
-        "peers": _peers(connection, values, config, set(reported)),
+        "trends": trends,
+        "trends_waiting": waiting,
+        "restatements": _restatements(connection, filings, start, end),
+        "peers": _peers(
+            groups,
+            values,
+            config,
+            {t: calendar_quarter(values[t], latest[t]) for t in reported},
+        ),
         "review": _review(connection, reported),
         "upcoming": _upcoming(connection, week_start + WEEK),
-        "hypotheses": _hypotheses(connection),
+        "hypotheses": _hypotheses(connection, config, start, end),
         "basis": evidence_basis(connection, end),
     }
 
@@ -133,7 +174,7 @@ def _metric_values(
     rows = _rows(
         connection,
         "SELECT m.id, c.ticker, m.metric_key, m.state, m.reason, m.value, p.fiscal_year, "
-        "p.fiscal_quarter, p.calendar_quarter FROM metric_value m "
+        "p.fiscal_quarter, p.calendar_quarter, p.end_date FROM metric_value m "
         "JOIN company c ON c.id = m.company_id AND c.enabled "
         "JOIN fiscal_period p ON p.id = m.period_id "
         "WHERE m.ended_change_set_id IS NULL AND p.end_date <= ("
@@ -150,61 +191,6 @@ def _metric_values(
     return values
 
 
-def _quarter_label(quarter: tuple[int, int]) -> str:
-    return f"Q{quarter[1]} FY{quarter[0]}"
-
-
-def _back(quarter: tuple[int, int], count: int) -> tuple[int, int]:
-    index = quarter[0] * 4 + quarter[1] - 1 - count
-    return index // 4, index % 4 + 1
-
-
-def _shown(row: Row, name: str, unit: str) -> dict[str, Any]:
-    return {
-        "evidence": f"M{row['id']}",
-        "metric_key": row["metric_key"],
-        "name": name,
-        "quarter": _quarter_label((row["fiscal_year"], row["fiscal_quarter"])),
-        "value": format(row["value"], "f"),
-        "shown": format_value(row["value"], unit),
-    }
-
-
-def _signals(
-    ticker: str,
-    series: Mapping[tuple[int, int], Mapping[str, Row]],
-    latest: tuple[int, int],
-    config: MetricsConfig,
-) -> list[dict[str, Any]]:
-    found: list[dict[str, Any]] = []
-    for rule in config.signals:
-        earlier = _back(latest, 1 if rule.against == "previous_quarter" else 4)
-        now, before = series[latest].get(rule.metric), series.get(earlier, {}).get(rule.metric)
-        if not now or not before or {now["state"], before["state"]} != {"present"}:
-            continue
-        change = now["value"] - before["value"]
-        if abs(change) < rule.threshold:
-            continue
-        metric = config.metric(rule.metric)
-        better = {"up": change > 0, "down": change < 0}.get(metric.direction)
-        found.append(
-            {
-                "ticker": ticker,
-                "metric_key": rule.metric,
-                "name": metric.name,
-                "direction": "rose" if change > 0 else "fell",
-                "tone": "neutral" if better is None else "positive" if better else "negative",
-                "change": format(change, "f"),
-                "shown_change": format_change(change, metric.unit),
-                "against": rule.against,
-                "materiality": str(round(abs(change) / rule.threshold, 2)),
-                "now": _shown(now, metric.name, metric.unit),
-                "before": _shown(before, metric.name, metric.unit),
-            }
-        )
-    return found
-
-
 def median(values: Sequence[Decimal]) -> Decimal:
     ordered = sorted(values)
     middle = len(ordered) // 2
@@ -213,27 +199,92 @@ def median(values: Sequence[Decimal]) -> Decimal:
     return (ordered[middle - 1] + ordered[middle]) / 2
 
 
-def _peers(
-    connection: Connection,
-    values: Mapping[str, Mapping[tuple[int, int], Mapping[str, Row]]],
-    config: MetricsConfig,
-    reported: set[str],
-) -> list[dict[str, Any]]:
-    """Each group's latest calendar quarter with two or more members, one table per metric.
+def _period_end(series: Mapping[Quarter, Mapping[str, Row]]) -> date:
+    return next(iter(series[max(series)].values()))["end_date"]
 
-    Only groups a company reported in this week. Members that lack the value are named, so
-    a table never looks complete when it is not.
-    """
-    groups = _rows(
+
+def _groups(connection: Connection) -> list[Row]:
+    return _rows(
         connection,
         "SELECT g.slug, g.name, array_agg(c.ticker ORDER BY c.ticker) AS tickers "
         "FROM peer_group g JOIN company_peer_group m ON m.peer_group_id = g.id "
         "AND m.valid_to IS NULL JOIN company c ON c.id = m.company_id AND c.enabled "
         "GROUP BY g.id ORDER BY g.slug",
     )
+
+
+def _restatements(
+    connection: Connection, filings: Sequence[Row], start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    """Amounts of earlier periods that this week's filings state differently."""
+    names = {
+        int(concept): key.replace("_", " ")
+        for concept, key in connection.execute(
+            text(
+                "SELECT DISTINCT m.concept_id, k.key FROM concept_map m "
+                "JOIN canonical_concept k ON k.id = m.canonical_concept_id "
+                "WHERE k.unit_kind = 'monetary' ORDER BY k.key DESC"
+            )
+        )
+    }
+    by_id = {f["id"]: f for f in filings}
+    found: list[dict[str, Any]] = []
+    for company_id in sorted({f["company_id"] for f in filings}):
+        changed = [
+            r
+            for r in restatements(connection, company_id, start, end)
+            if r.concept_id in names and r.after.filing_id in by_id
+        ]
+        periods = {
+            row["id"]: row
+            for row in _rows(
+                connection,
+                "SELECT id, kind, start_date, end_date FROM fiscal_period WHERE id = ANY(:ids)",
+                ids=[r.period_id for r in changed],
+            )
+        }
+        for change in changed:
+            filing, period = by_id[change.after.filing_id], periods[change.period_id]
+            since = period["start_date"]
+            found.append(
+                {
+                    "evidence": f"F{filing['id']}",
+                    "facts": [f"X{change.after.fact_id}", f"X{change.before.fact_id}"],
+                    "ticker": filing["ticker"],
+                    "name": filing["name"],
+                    "form": filing["form"],
+                    "concept": names[change.concept_id],
+                    "period": f"{since} to {period['end_date']}"
+                    if since
+                    else f"at {period['end_date']}",
+                    "before": _millions(change.before.value),
+                    "after": _millions(change.after.value),
+                }
+            )
+    found.sort(key=lambda r: (r["ticker"], r["period"], r["concept"]))
+    return found
+
+
+def _millions(value: Decimal) -> str:
+    """Unrounded, so that a small restatement does not look like none."""
+    return f"${value / 1_000_000:,f} million".replace("$-", "-$")
+
+
+def _peers(
+    groups: Sequence[Row],
+    values: Mapping[str, Mapping[tuple[int, int], Mapping[str, Row]]],
+    config: MetricsConfig,
+    reported: Mapping[str, str | None],
+) -> list[dict[str, Any]]:
+    """Each group's latest calendar quarter with two or more members, one table per metric.
+
+    Only for the calendar quarter that a member reported this week. Members that lack the
+    value are named, so a table never looks complete when it is not.
+    """
     tables: list[dict[str, Any]] = []
     for group in groups:
-        if not reported & set(group["tickers"]):
+        this_week = {quarter for t, quarter in reported.items() if t in group["tickers"]}
+        if not this_week:
             continue
         for key in config.comparisons:
             metric = config.metric(key)
@@ -247,6 +298,8 @@ def _peers(
             if not shared:
                 continue
             quarter = max(shared)
+            if quarter not in this_week:
+                continue  # nothing in the table is new
             rows = sorted(by_quarter[quarter], key=lambda r: (-r["value"], r["ticker"]))
             middle = median([r["value"] for r in rows])
             tables.append(
@@ -259,7 +312,7 @@ def _peers(
                     "median": format(middle, "f"),
                     "shown_median": format_value(middle, metric.unit),
                     "rows": [
-                        {"ticker": r["ticker"], **_shown(r, metric.name, metric.unit)} for r in rows
+                        {"ticker": r["ticker"], **shown(r, metric.name, metric.unit)} for r in rows
                     ],
                     "without_value": sorted(set(group["tickers"]) - {r["ticker"] for r in rows}),
                 }
@@ -298,7 +351,7 @@ def _review(connection: Connection, reported: Sequence[str]) -> list[dict[str, A
         {
             "ticker": r["ticker"],
             "concept": r["key"],
-            "quarter": _quarter_label((r["fiscal_year"], r["fiscal_quarter"])),
+            "quarter": quarter_label((r["fiscal_year"], r["fiscal_quarter"])),
             "reason": r["reason"],
         }
         for r in rows
@@ -328,22 +381,65 @@ def _upcoming(connection: Connection, after: date) -> list[dict[str, Any]]:
     ]
 
 
-def _hypotheses(connection: Connection) -> list[dict[str, Any]]:
+def _hypotheses(
+    connection: Connection, config: MetricsConfig, start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    """Where each hypothesis stood at the end of the week, and what the week did to it. Only
+    evidence that was public by then counts, whenever this is run."""
     rows = _rows(
         connection,
-        "SELECT DISTINCT ON (h.id) h.slug, h.statement, c.ticker, e.id, e.to_status, "
-        "e.judgment, e.explanation FROM hypothesis h JOIN company c ON c.id = h.company_id "
-        "JOIN hypothesis_event e ON e.hypothesis_id = h.id ORDER BY h.id, e.id DESC",
+        "SELECT h.id AS hypothesis, h.slug, h.statement, h.test, h.identified_on, "
+        "h.resolve_by, c.ticker, e.id, e.kind, e.to_status, e.judgment, e.explanation, "
+        "e.reason, e.confidence, e.supporting, e.contradicting, e.neutral, e.observed_at "
+        "FROM hypothesis h JOIN company c ON c.id = h.company_id "
+        "JOIN hypothesis_event e ON e.hypothesis_id = h.id WHERE e.observed_at < :end "
+        "ORDER BY h.id, e.id",
+        end=end,
     )
-    return [
-        {
-            "evidence": f"H{r['id']}",
-            "slug": r["slug"],
-            "ticker": r["ticker"],
-            "statement": r["statement"],
-            "status": r["to_status"],
-            "judgment": r["judgment"],
-            "explanation": r["explanation"],
-        }
-        for r in rows
-    ]
+    by_hypothesis: dict[int, list[Row]] = {}
+    for row in rows:
+        by_hypothesis.setdefault(row["hypothesis"], []).append(row)
+    found: list[dict[str, Any]] = []
+    for events in by_hypothesis.values():
+        now = events[-1]
+        # What decided the status, not an indicator that arrived after it.
+        decided = next(
+            (e for e in reversed(events) if e["kind"] not in ("indicator", "background")), now
+        )
+        week = [e for e in events if e["observed_at"] >= start]
+        before = next((e for e in reversed(events) if e["observed_at"] < start), None)
+        test = now["test"]
+        metric = config.metric(test["metric"])
+        found.append(
+            {
+                "evidence": f"H{now['id']}",
+                "slug": now["slug"],
+                "ticker": now["ticker"],
+                "statement": now["statement"],
+                "status": now["to_status"],
+                "status_before": before["to_status"] if before else None,
+                "judgment": decided["judgment"],
+                "explanation": decided["explanation"],
+                "reason": now["reason"],
+                "confidence": now["confidence"],
+                "supporting": now["supporting"],
+                "contradicting": now["contradicting"],
+                "neutral": now["neutral"],
+                "identified_on": now["identified_on"].isoformat(),
+                "resolve_by": now["resolve_by"].isoformat(),
+                "test": f"{metric.name} {test['comparison']} "
+                f"{format_value(Decimal(test['threshold']), metric.unit)}",
+                "confirm_after": test["resolution"]["confirm_after"],
+                "reject_after": test["resolution"]["reject_after"],
+                "this_week": [
+                    {
+                        "evidence": f"H{e['id']}",
+                        "kind": e["kind"],
+                        "judgment": e["judgment"],
+                        "explanation": e["explanation"],
+                    }
+                    for e in week
+                ],
+            }
+        )
+    return found

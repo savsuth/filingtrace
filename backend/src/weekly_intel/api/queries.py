@@ -1,4 +1,5 @@
-"""Read-only queries behind the endpoints. Nothing here calculates a value."""
+"""Read-only queries behind the endpoints. A value comes from the database or from the module
+that calculates it, never from here."""
 
 from __future__ import annotations
 
@@ -10,10 +11,12 @@ from sqlalchemy import Connection, text
 
 from weekly_intel.analyze.config import Metric, MetricsConfig, parse_metrics
 from weekly_intel.api import schemas
+from weekly_intel.db.vintage import histories, vintage
 from weekly_intel.publish.basis import describe, warnings
-from weekly_intel.publish.claims import EMPTY, SECTIONS
+from weekly_intel.publish.claims import EMPTY, EMPTY_BEFORE_TRENDS, SECTIONS
 from weekly_intel.publish.factsheet import median
 from weekly_intel.publish.format import format_value
+from weekly_intel.publish.segments import segment_growth
 
 Row = Mapping[str, Any]
 
@@ -249,7 +252,11 @@ def coverage(connection: Connection) -> list[schemas.CoverageRow]:
         "   WHERE e.filing_id = f.id "
         "   ORDER BY e.id DESC LIMIT 1) = 'failed')) AS unreadable_filings, "
         "(SELECT coalesce(jsonb_object_agg(state, n), '{}') FROM (SELECT state, count(*) AS n "
-        "  FROM coverage_current v WHERE v.company_id = c.id GROUP BY state) s) AS cells "
+        "  FROM coverage_current v WHERE v.company_id = c.id GROUP BY state) s) AS cells, "
+        "(SELECT coalesce(jsonb_object_agg(status, n), '{}') FROM (SELECT status, count(*) AS n "
+        "  FROM (SELECT DISTINCT ON (v.figure) v.status FROM metric_validation v "
+        "        WHERE v.company_id = c.id ORDER BY v.figure, v.id DESC) latest "
+        "  GROUP BY status) s) AS validation "
         "FROM company c WHERE c.enabled ORDER BY c.ticker",
     )
     return [schemas.CoverageRow.model_validate(row) for row in rows]
@@ -258,7 +265,7 @@ def coverage(connection: Connection) -> list[schemas.CoverageRow]:
 _BRIEFINGS = """
 SELECT DISTINCT ON (b.week_start) b.id, b.week_start, b.revision, b.mode, b.is_synthetic,
   b.is_provisional, b.published_at, b.knowledge_seq, b.dropped_claims, b.llm_call_id, b.markdown,
-  b.fact_sheet->'basis' AS basis,
+  b.fact_sheet->'basis' AS basis, jsonb_exists(b.fact_sheet, 'trends') AS has_trends,
   (SELECT count(*) FROM claim c WHERE c.briefing_id = b.id) AS claims
 FROM briefing b
 """
@@ -314,7 +321,7 @@ def briefing(connection: Connection, week: object) -> schemas.Briefing | None:
                 {
                     "number": number,
                     "title": title,
-                    "empty_text": EMPTY[number],
+                    "empty_text": (EMPTY if row["has_trends"] else EMPTY_BEFORE_TRENDS)[number],
                     "claims": [c for c in claims if c["section"] == number],
                 }
                 for number, title in SECTIONS.items()
@@ -323,40 +330,119 @@ def briefing(connection: Connection, week: object) -> schemas.Briefing | None:
     )
 
 
+def segments(connection: Connection, ticker: str) -> list[schemas.SegmentReport]:
+    """One entry per report that gives revenue by segment, newest first."""
+    found: list[schemas.SegmentReport] = []
+    where = (
+        "c.ticker = :t AND e.status = 'succeeded' AND f.form IN ('10-K', '10-Q') "
+        "ORDER BY f.accepted_at DESC"
+    )
+    for filing in _filings(connection, where, t=ticker.upper()):
+        report = segment_growth(connection, int(filing.evidence_id[1:]))
+        if report is not None:
+            found.append(
+                schemas.SegmentReport(
+                    filing=filing,
+                    period_start=report["period"]["start"],
+                    period_end=report["period"]["end"],
+                    withheld=report["withheld"],
+                    segments=[schemas.SegmentGrowth.model_validate(s) for s in report["segments"]],
+                )
+            )
+    return found
+
+
+def _citations(connection: Connection, column: str, ids: Iterable[int]) -> list[schemas.Citation]:
+    """Where the latest revision of any briefing rests on one of these rows."""
+    rows = _rows(
+        connection,
+        "SELECT DISTINCT b.week_start, c.section, c.position, c.text FROM claim_evidence e "  # noqa: S608 (fixed column names)
+        "JOIN claim c ON c.id = e.claim_id JOIN briefing b ON b.id = c.briefing_id "
+        f"WHERE e.{column} = ANY(:ids) AND b.revision = (SELECT max(revision) FROM briefing o "
+        "  WHERE o.week_start = b.week_start) ORDER BY b.week_start DESC, c.section, c.position",
+        ids=sorted(ids),
+    )
+    return [schemas.Citation.model_validate(row) for row in rows]
+
+
 def hypotheses(connection: Connection, event_id: int | None = None) -> list[schemas.Hypothesis]:
     """Every hypothesis with its events, or only the one that ``event_id`` belongs to."""
     rows = _rows(
         connection,
-        "SELECT h.id, h.slug, c.ticker, h.statement, h.mechanism, e.id AS event_id, "
-        "e.to_status, e.judgment, e.explanation, e.metric_value_id FROM hypothesis h "
+        "SELECT h.id, h.slug, c.ticker, h.statement, h.mechanism, h.test, h.identified_on, "
+        "h.resolve_by, e.id AS event_id, e.kind, e.from_status, e.to_status, e.judgment, "
+        "e.explanation, e.reason, e.confidence, e.supporting, e.contradicting, e.neutral, "
+        "e.observed_at, e.metric_value_id, "
+        "ARRAY(SELECT DISTINCT f.filing_id FROM metric_input i LEFT JOIN calculation_input ci "
+        "  ON ci.calculation_id = i.calculation_id JOIN fact f "
+        "  ON f.id = coalesce(i.fact_id, ci.fact_id) "
+        "  WHERE i.metric_value_id = e.metric_value_id ORDER BY f.filing_id) AS filings "
+        "FROM hypothesis h "
         "JOIN company c ON c.id = h.company_id JOIN hypothesis_event e ON e.hypothesis_id = h.id "
         "WHERE CAST(:e AS bigint) IS NULL OR h.id = "
         "  (SELECT hypothesis_id FROM hypothesis_event WHERE id = :e) ORDER BY h.id, e.id",
         e=event_id,
     )
+    config = metrics_config(connection)
     grouped: dict[int, list[Row]] = {}
     for row in rows:
         grouped.setdefault(row["id"], []).append(row)
-    return [
-        schemas.Hypothesis(
-            slug=events[0]["slug"],
-            ticker=events[0]["ticker"],
-            statement=events[0]["statement"],
-            mechanism=events[0]["mechanism"],
-            status=events[-1]["to_status"],
-            events=[
-                schemas.HypothesisEvent(
-                    evidence_id=f"H{e['event_id']}",
-                    status=e["to_status"],
-                    judgment=e["judgment"],
-                    explanation=e["explanation"],
-                    metric_evidence_id=f"M{e['metric_value_id']}" if e["metric_value_id"] else None,
-                )
-                for e in events
-            ],
+    return [_hypothesis(connection, config, events) for events in grouped.values()]
+
+
+def _hypothesis(
+    connection: Connection, config: MetricsConfig | None, events: list[Row]
+) -> schemas.Hypothesis:
+    first, last = events[0], events[-1]
+    test: dict[str, Any] = first["test"]
+    resolution: dict[str, Any] = test.get("resolution", {})
+
+    def words(rule: Mapping[str, Any]) -> str:
+        known = config.metrics if config else ()
+        metric = next((m for m in known if m.key == rule["metric"]), None)
+        limit = (
+            format_value(Decimal(rule["threshold"]), metric.unit) if metric else rule["threshold"]
         )
-        for events in grouped.values()
-    ]
+        return f"{metric.name if metric else rule['metric']} {rule['comparison']} {limit}"
+
+    return schemas.Hypothesis(
+        slug=first["slug"],
+        ticker=first["ticker"],
+        statement=first["statement"],
+        mechanism=first["mechanism"],
+        status=last["to_status"],
+        confidence=last["confidence"],
+        identified_on=first["identified_on"],
+        resolve_by=first["resolve_by"],
+        metric_key=test["metric"],
+        test=words(test),
+        confirm_after=resolution.get("confirm_after"),
+        reject_after=resolution.get("reject_after"),
+        indicators=[
+            f"{i['ticker'] or first['ticker']}: {words(i)} {i['bearing']} it"
+            for i in test.get("indicators", ())
+        ],
+        events=[
+            schemas.HypothesisEvent(
+                evidence_id=f"H{e['event_id']}",
+                kind=e["kind"],
+                from_status=e["from_status"],
+                status=e["to_status"],
+                judgment=e["judgment"],
+                explanation=e["explanation"],
+                reason=e["reason"],
+                confidence=e["confidence"],
+                supporting=e["supporting"],
+                contradicting=e["contradicting"],
+                neutral=e["neutral"],
+                observed_at=e["observed_at"],
+                metric_evidence_id=f"M{e['metric_value_id']}" if e["metric_value_id"] else None,
+                filing_ids=[f"F{i}" for i in e["filings"]],
+            )
+            for e in events
+        ],
+        cited_by=_citations(connection, "hypothesis_event_id", {e["event_id"] for e in events}),
+    )
 
 
 def evidence(connection: Connection, kind: str, identity: int) -> schemas.Evidence | None:
@@ -374,8 +460,105 @@ def evidence(connection: Connection, kind: str, identity: int) -> schemas.Eviden
             if ledger
             else None
         )
+    if kind == "X":
+        fact = _fact_evidence(connection, identity)
+        return fact and schemas.Evidence(id=label, is_synthetic=synthetic, fact=fact)
     metric = _metric_evidence(connection, identity)
     return metric and schemas.Evidence(id=label, is_synthetic=synthetic, metric=metric)
+
+
+_FACT = (
+    "x.taxonomy, x.local_name, f.id, f.company_id, f.concept_id, f.period_id, "
+    "f.dimension_set_id, f.value, f.decimals_lexical, f.unit, fp.start_date, fp.end_date, "
+    "f.filing_id"
+)
+
+
+def _source_facts(connection: Connection, facts: list[Row]) -> list[schemas.SourceFact]:
+    """Facts of one company as filed, each with the version it replaced."""
+    if not facts:
+        return []
+    filed = histories(connection, facts[0]["company_id"])
+    first = {
+        f["id"]: vintage(filed[f["concept_id"], f["period_id"], f["unit"]])
+        for f in facts
+        if f["dimension_set_id"] == 0
+        and (f["concept_id"], f["period_id"], f["unit"]) in filed  # its extraction may have ended
+    }
+    filings = _filing_index(
+        connection,
+        {f["filing_id"] for f in facts} | {v.first.filing_id for v in first.values()},
+    )
+    found: list[schemas.SourceFact] = []
+    for f in facts:
+        history, unit = first.get(f["id"]), _display_unit(f["unit"])
+        restated = history is not None and history.restated is not None
+        found.append(
+            schemas.SourceFact(
+                role=f.get("role", "reported"),
+                concept=f"{f['taxonomy']}:{f['local_name']}",
+                value=format(f["value"], "f"),
+                shown=format_value(f["value"], unit),
+                decimals=f["decimals_lexical"],
+                unit=f["unit"],
+                period_start=f["start_date"],
+                period_end=f["end_date"],
+                filing=filings[f["filing_id"]],
+                original=schemas.FiledValue(
+                    value=format(history.first.value, "f"),
+                    shown=format_value(history.first.value, unit),
+                    filing=filings[history.first.filing_id],
+                )
+                if history is not None and restated and history.first.value != f["value"]
+                else None,
+            )
+        )
+    return found
+
+
+def _display_unit(unit: str) -> str:
+    return "shares" if unit == "xbrli:shares" else "USD"
+
+
+def _fact_evidence(connection: Connection, identity: int) -> schemas.FactEvidence | None:
+    rows = _rows(
+        connection,
+        f"SELECT {_FACT}, c.ticker, e.ended_change_set_id IS NOT NULL AS ended, "  # noqa: S608 (fixed text)
+        "(SELECT string_agg(m.local_name, ', ' ORDER BY m.local_name) "
+        "  FROM dimension_set_member d JOIN xbrl_concept m ON m.id = d.member_concept_id "
+        "  WHERE d.dimension_set_id = f.dimension_set_id) AS members FROM fact f "
+        "JOIN company c ON c.id = f.company_id JOIN fact_extraction e ON e.id = f.extraction_id "
+        "JOIN xbrl_concept x ON x.id = f.concept_id JOIN fiscal_period fp ON fp.id = f.period_id "
+        "WHERE f.id = :i",
+        i=identity,
+    )
+    if not rows:
+        return None
+    row = rows[0]
+    limits: list[str] = []
+    if row["ended"]:
+        limits.append("The filing was read again since. This is the earlier reading.")
+    if row["members"]:
+        limits.append("A part of the consolidated amount. It is not checked by `wi validate`.")
+    return schemas.FactEvidence(
+        ticker=row["ticker"],
+        fact=_source_facts(connection, rows)[0],
+        segment=row["members"],
+        limitations=limits,
+        cited_by=_citations(connection, "fact_id", {identity}),
+    )
+
+
+def validations(connection: Connection, ticker: str) -> dict[str, schemas.FigureValidation]:
+    rows = _rows(
+        connection,
+        "SELECT DISTINCT ON (v.figure) v.figure, v.status, v.reason, "
+        "v.evidence_origin AS origin FROM metric_validation v "
+        "JOIN company c ON c.id = v.company_id AND c.ticker = :t "
+        "ORDER BY v.figure, v.id DESC",
+        t=ticker,
+    )
+    return {row["figure"]: schemas.FigureValidation.model_validate(row) for row in rows}
 
 
 def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvidence | None:
@@ -383,7 +566,11 @@ def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvi
     found = _rows(
         connection,
         f"SELECT c.ticker, m.metric_key, m.run_id, m.engine_version, "  # noqa: S608 (fixed text)
-        f"m.ended_change_set_id IS NULL AS is_current, {_POINT} FROM metric_value m "
+        f"m.ended_change_set_id IS NULL AS is_current, {_POINT}, "
+        "coalesce((SELECT array_agg(g.slug ORDER BY g.slug) FROM company_peer_group n "
+        "  JOIN peer_group g ON g.id = n.peer_group_id "
+        "  WHERE n.company_id = c.id AND n.valid_to IS NULL), '{}') AS peer_groups "
+        "FROM metric_value m "
         "JOIN company c ON c.id = m.company_id JOIN fiscal_period p ON p.id = m.period_id "
         "WHERE m.id = :m",
         m=identity,
@@ -396,7 +583,7 @@ def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvi
         raise LookupError(f"metric value {identity} has no configuration")
     inputs = _rows(
         connection,
-        "SELECT i.alias, k.key AS concept, i.value, i.fact_id, i.calculation_id, "
+        "SELECT i.alias, k.key AS concept, k.unit_kind, i.value, i.fact_id, i.calculation_id, "
         "p.fiscal_year, p.fiscal_quarter FROM metric_input i "
         "JOIN canonical_concept k ON k.id = i.canonical_concept_id "
         "JOIN fiscal_period p ON p.id = i.period_id WHERE i.metric_value_id = :m "
@@ -405,8 +592,7 @@ def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvi
     )
     facts = _rows(
         connection,
-        "SELECT i.alias, coalesce(ci.role, 'reported') AS role, x.taxonomy, x.local_name, "
-        "f.value, f.decimals_lexical, f.unit, fp.start_date, fp.end_date, f.filing_id "
+        f"SELECT i.alias, coalesce(ci.role, 'reported') AS role, {_FACT} "  # noqa: S608 (fixed text)
         "FROM metric_input i LEFT JOIN calculation_input ci "
         "ON ci.calculation_id = i.calculation_id "
         "JOIN fact f ON f.id = coalesce(i.fact_id, ci.fact_id) "
@@ -414,41 +600,69 @@ def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvi
         "WHERE i.metric_value_id = :m ORDER BY ci.role",
         m=identity,
     )
-    filings = _filing_index(connection, {f["filing_id"] for f in facts})
+    sources: dict[str, list[schemas.SourceFact]] = {}
+    for fact, source in zip(facts, _source_facts(connection, facts), strict=True):
+        sources.setdefault(fact["alias"], []).append(source)
     names = {c.key: c.name for c in config.canonical_concepts}
+    checked = validations(connection, row["ticker"])
     return schemas.MetricEvidence(
         ticker=row["ticker"],
         metric=definition(config.metric(row["metric_key"])),
         point=_point(row),
         engine_version=row["engine_version"],
         is_current=row["is_current"],
+        validation=checked.get(row["metric_key"]),
+        limitations=_limitations(row, inputs, sources, checked),
+        peer_groups=row["peer_groups"],
+        cited_by=_citations(connection, "metric_value_id", {identity}),
         inputs=[
             schemas.MetricInput(
                 alias=item["alias"],
                 concept=names[item["concept"]],
+                validation=checked.get(item["concept"]),
                 quarter=_quarter(item),
                 source="calculated" if item["calculation_id"] else "reported",
                 value=format(item["value"], "f"),
-                shown=format_value(item["value"], "USD"),
-                facts=[
-                    schemas.SourceFact(
-                        role=f["role"],
-                        concept=f"{f['taxonomy']}:{f['local_name']}",
-                        value=format(f["value"], "f"),
-                        shown=format_value(f["value"], "USD"),
-                        decimals=f["decimals_lexical"],
-                        unit=f["unit"],
-                        period_start=f["start_date"],
-                        period_end=f["end_date"],
-                        filing=filings[f["filing_id"]],
-                    )
-                    for f in facts
-                    if f["alias"] == item["alias"]
-                ],
+                shown=format_value(
+                    item["value"], "shares" if item["unit_kind"] == "shares" else "USD"
+                ),
+                facts=sources[item["alias"]],
             )
             for item in inputs
         ],
     )
+
+
+def _limitations(
+    row: Row,
+    inputs: list[Row],
+    sources: Mapping[str, list[schemas.SourceFact]],
+    checked: Mapping[str, schemas.FigureValidation],
+) -> list[str]:
+    """What a reader should know before relying on the value."""
+    found: list[str] = []
+    if not row["is_current"]:
+        found.append("Replaced since: an input was restated or its rule changed.")
+    unchecked = sorted(
+        {
+            i["concept"].replace("_", " ")
+            for i in inputs
+            if i["concept"] not in checked or checked[i["concept"]].status != "validated"
+        }
+    )
+    if unchecked:
+        found.append(
+            f"Not validated against a printed statement of a real filing: {', '.join(unchecked)}."
+        )
+    derived = [i["alias"] for i in inputs if i["calculation_id"]]
+    if derived:
+        found.append(
+            f"No filing states {', '.join(derived)}: each is one reported period less another."
+        )
+    restated = [alias for alias, facts in sources.items() if any(f.original for f in facts)]
+    if restated:
+        found.append(f"Uses restated amounts, not the ones first reported: {', '.join(restated)}.")
+    return found
 
 
 def _filing_index(connection: Connection, ids: Iterable[int]) -> dict[int, schemas.Filing]:

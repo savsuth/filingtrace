@@ -80,7 +80,7 @@ class MetricDefinition(BaseModel):
     key: str
     name: str
     category: str
-    unit: Literal["ratio", "USD"]
+    unit: Literal["ratio", "multiple", "USD"]
     formula: str
 
 
@@ -131,6 +131,8 @@ class CoverageRow(BaseModel):
     filings: int
     unreadable_filings: int
     cells: dict[CoverageState, int]
+    validation: dict[str, int]
+    """Checked figures by their latest `wi validate` status; empty if it never ran."""
 
 
 class BriefingSummary(BaseModel):
@@ -177,6 +179,20 @@ class Briefing(BriefingSummary):
     sections: list[Section]
 
 
+class Citation(BaseModel):
+    """A claim of a briefing's latest revision that cites something."""
+
+    week_start: date
+    section: int
+    text: str
+
+
+class FiledValue(BaseModel):
+    value: str
+    shown: str
+    filing: Filing
+
+
 class SourceFact(BaseModel):
     """A value exactly as a filing states it."""
 
@@ -189,11 +205,23 @@ class SourceFact(BaseModel):
     period_start: date | None
     period_end: date
     filing: Filing
+    original: FiledValue | None
+    """What the first filing said, if a later one restated it; None if nothing changed."""
+
+
+class FigureValidation(BaseModel):
+    """What `wi validate` last concluded about one figure of the company."""
+
+    figure: str
+    status: str
+    reason: str
+    origin: Literal["manual", "synthetic"] | None
 
 
 class MetricInput(BaseModel):
     alias: str
     concept: str
+    validation: FigureValidation | None
     quarter: str
     source: Literal["reported", "calculated"]
     value: str
@@ -207,15 +235,32 @@ class MetricEvidence(BaseModel):
     point: MetricPoint
     engine_version: str
     is_current: bool
+    validation: FigureValidation | None
+    """Of the metric itself, where it is a checked figure."""
+    limitations: list[str]
     inputs: list[MetricInput]
+    peer_groups: list[str]
+    cited_by: list[Citation]
 
 
 class HypothesisEvent(BaseModel):
+    """One observation and the evaluation it left behind. The kind and the evaluation are None
+    for events stored before revision 0007."""
+
     evidence_id: str
+    kind: Literal["opened", "test", "background", "indicator", "withdrawn", "deadline"] | None
+    from_status: str | None
     status: str
     judgment: Literal["supports", "contradicts", "neutral"] | None
     explanation: str
+    reason: str | None
+    confidence: Literal["low", "medium", "high"] | None
+    supporting: int | None
+    contradicting: int | None
+    neutral: int | None
+    observed_at: datetime | None
     metric_evidence_id: str | None
+    filing_ids: list[str]
 
 
 class Hypothesis(BaseModel):
@@ -224,14 +269,59 @@ class Hypothesis(BaseModel):
     statement: str
     mechanism: str
     status: str
+    confidence: Literal["low", "medium", "high"] | None
+    identified_on: date | None
+    resolve_by: date | None
+    metric_key: str
+    test: str
+    confirm_after: int | None
+    reject_after: int | None
+    indicators: list[str]
     events: list[HypothesisEvent]  # oldest first
+    cited_by: list[Citation]
+
+
+class ValidationReport(BaseModel):
+    """Every checked figure of a company. Empty if `wi validate` never ran."""
+
+    figures: list[FigureValidation]
+
+
+class SegmentGrowth(BaseModel):
+    segment: str
+    revenue: str
+    shown_revenue: str
+    growth: str | None
+    growth_low: str | None
+    growth_high: str | None
+    shown_growth: str | None
+    evidence: list[str]
+
+
+class SegmentReport(BaseModel):
+    """Revenue growth by segment, both years from one filing, or why it is withheld."""
+
+    filing: Filing
+    period_start: date
+    period_end: date
+    withheld: str | None
+    segments: list[SegmentGrowth]
+
+
+class FactEvidence(BaseModel):
+    ticker: str
+    fact: SourceFact
+    segment: str | None
+    limitations: list[str]
+    cited_by: list[Citation]
 
 
 class Evidence(BaseModel):
-    """What one evidence id stands for: exactly one of the three is set."""
+    """What one evidence id stands for: exactly one of the four is set."""
 
     id: str
     is_synthetic: bool
     metric: MetricEvidence | None = None
     filing: Filing | None = None
     hypothesis: Hypothesis | None = None
+    fact: FactEvidence | None = None

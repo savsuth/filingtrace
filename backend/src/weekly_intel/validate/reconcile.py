@@ -11,6 +11,10 @@ Two comparisons, both exact decimal arithmetic:
 
 A difference is reported with what it looks like, for example a changed sign or a value found
 under another tag. A look-alike is a lead for a person; it is never applied.
+
+A restated amount can lie so close to the first one that rounding would explain the difference.
+So agreement is not enough: where the product or a later filing rests on another filing than
+the transcribed one, the two filings' own facts must give the same amount (``other_vintage``).
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Context, Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -40,7 +44,7 @@ from weekly_intel.validate.config import (
 )
 from weekly_intel.validate.evidence import EvidenceError, Page
 
-RULES_VERSION = "validation/1"
+RULES_VERSION = "validation/2"
 
 Outcome = Literal[
     "matched",
@@ -59,10 +63,14 @@ Outcome = Literal[
     "filing_not_stored",
     "withheld",
     "not_answered",
-    # The product rests on a filing that nobody transcribed, so the two may both be right.
+    # Another filing than the transcribed one gives another amount: both may be right, and
+    # the transcribed one says nothing about the version in force.
     "other_vintage",
+    # The value has a tolerance that a person set, and lies within it. No agreement.
+    "within_tolerance",
     # The expected value itself does not stand.
     "evidence_not_found",
+    "rejected_by_reviewer",
 ]
 CONTRADICTIONS: frozenset[Outcome] = frozenset(
     {"value_mismatch", "sign_mismatch", "scale_mismatch"}
@@ -75,8 +83,22 @@ Status = Literal[
     "awaiting_evidence",
     "unsupported",
 ]
+State = Literal[
+    "validated",
+    "reconciled",  # all agree and were reviewed; an approval or a report is still missing
+    "reconciled_synthetic",
+    "unreviewed",  # transcribed, and no second person has looked
+    "unresolved",  # reviewed, and not everything could be matched
+    "rejected",
+    "contradicted",
+    "awaiting_evidence",
+    "not_applicable",
+]
+"""Where a figure stands in the work of the people who validate it, for the report. The
+database keeps only the coarser ``Status``."""
 PROVEN: frozenset[Status] = frozenset({"validated", "reconciled_synthetic"})
 Span = tuple[date | None, date]
+Word = tuple[str, str, Span]  # filing, figure and period of a transcribed value
 Row = Mapping[str, Any]
 _EXACT = Context(prec=200)
 _CANDIDATES = 5
@@ -116,12 +138,93 @@ class Conclusion:
     evidence_origin: str | None
     expected_count: int
     matched_count: int
+    state: State
 
 
 def agrees(expected: Reported | Derived, low: Decimal, high: Decimal, value: Decimal) -> bool:
     """Whether both can be the same amount, given how far each was rounded. Neighbouring
     values at one precision only touch, so they do not agree."""
     return expected.value == value or (expected.low < high and low < expected.high)
+
+
+# --- What each filing says of an amount --------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Amount:
+    """A consolidated fact of one filing."""
+
+    accession_no: str
+    accepted_at: datetime
+    tag: str
+    span: Span
+    unit: str
+    value: Decimal
+    low: Decimal
+    high: Decimal
+
+    def same_as(self, other: Amount) -> bool:
+        """Whether one filing repeats the other. At one precision any difference is another
+        amount; at two, the finer one must lie within the rounding of the coarser."""
+        return self.value == other.value or (
+            self.high - self.low != other.high - other.low
+            and self.low < other.high
+            and other.low < self.high
+        )
+
+
+class Amounts:
+    """Every filing's word on every amount of a company, by fact and by figure."""
+
+    def __init__(self, connection: Connection, company_id: int, tags: Mapping[str, list[str]]):
+        self._tags = tags
+        self.facts: dict[int, Amount] = {}
+        self._filed: dict[tuple[str, Span, str], list[Amount]] = defaultdict(list)
+        rows = connection.execute(
+            text(
+                "SELECT k.id, g.accession_no, g.accepted_at, k.unit, k.value, k.value_low, "
+                "k.value_high, x.taxonomy || ':' || x.local_name AS tag, p.start_date, "
+                "p.end_date, e.ended_change_set_id IS NULL AS current FROM fact k "
+                "JOIN fact_extraction e ON e.id = k.extraction_id JOIN filing g "
+                "ON g.id = k.filing_id JOIN xbrl_concept x ON x.id = k.concept_id "
+                "JOIN fiscal_period p ON p.id = k.period_id "
+                "WHERE k.company_id = :c AND k.dimension_set_id = 0 ORDER BY k.id"
+            ),
+            {"c": company_id},
+        ).mappings()
+        for r in rows:
+            span = (r["start_date"], r["end_date"])
+            amount = Amount(
+                r["accession_no"],
+                r["accepted_at"],
+                r["tag"],
+                span,
+                r["unit"],
+                r["value"],
+                r["value_low"],
+                r["value_high"],
+            )
+            self.facts[int(r["id"])] = amount
+            if r["current"]:
+                self._filed[amount.tag, span, amount.unit].append(amount)
+
+    def of(self, figure: str, span: Span, unit: str) -> dict[str, Amount]:
+        """By filing, under the first mapped tag that the filing uses."""
+        found: dict[str, Amount] = {}
+        for tag in self._tags[figure]:
+            for amount in self._filed.get((tag, span, unit), ()):
+                found.setdefault(amount.accession_no, amount)
+        return found
+
+    def figure(self, amount: Amount, among: Iterable[str]) -> str | None:
+        return next((key for key in among if amount.tag in self._tags[key]), None)
+
+
+def _differ(one: Amount, other: Amount) -> str:
+    return (
+        f"{one.accession_no} gives {format(one.value, 'f')} and "
+        f"{other.accession_no} gives {format(other.value, 'f')}"
+    )
 
 
 # --- Expected values against the facts of the same filing ------------------------------------
@@ -219,11 +322,37 @@ def _absent(
     return "concept_missing", None, "no fact under " + ", ".join(tags)
 
 
+def _superseded(
+    value: ExpectedValue, accession: str, amounts: Amounts, transcribed: Collection[Word]
+) -> str | None:
+    """The latest filing that gives the amount, if it gives another one and nobody has
+    transcribed that: then the printed page speaks for accounts no longer in force."""
+    span = (value.start, value.end)
+    filed = amounts.of(value.figure, span, UNITS[value.unit])
+    latest = max(filed.values(), key=lambda a: (a.accepted_at, a.accession_no))
+    mine = filed[accession]
+    if mine.same_as(latest) or (latest.accession_no, value.figure, span) in transcribed:
+        return None
+    return f"{_differ(mine, latest)}, which is later and not transcribed"
+
+
+def _tolerated(
+    outcome: Outcome, expected: Decimal, found: Decimal | None, allowance: Decimal | None
+) -> bool:
+    """A value with a tolerance is never counted as agreeing, even if it does."""
+    if allowance is None or found is None:
+        return False
+    difference = abs(_EXACT.subtract(expected, found))
+    return outcome == "matched" or (outcome == "value_mismatch" and difference <= allowance)
+
+
 def _check_filing(
     connection: Connection,
     filing: ExpectedFiling,
     evidence: Path,
     tags: Mapping[str, Sequence[str]],
+    amounts: Amounts,
+    transcribed: Collection[Word],
 ) -> list[Check]:
     state = _filing_state(connection, filing.accession_no)
     facts: Sequence[Row] = ()
@@ -243,13 +372,25 @@ def _check_filing(
     checks: list[Check] = []
     for value in filing.values:
         found: Decimal | None = None
-        if page is None or not page.prints(value.label, value.printed):
+        outcome: Outcome
+        if (rejection := filing.rejection(value)) is not None:
+            outcome, detail = "rejected_by_reviewer", rejection
+        elif page is None or not page.prints(value.label, value.printed):
             detail = no_page or f"no row {value.label!r} with {value.printed}"
-            outcome: Outcome = "evidence_not_found"
+            outcome = "evidence_not_found"
         elif problem is not None:
             outcome, detail = problem
         else:
             outcome, found, detail = compare_fact(value, tags[value.figure], facts)
+            later = None
+            if outcome == "matched":
+                later = _superseded(value, filing.accession_no, amounts, transcribed)
+            if later is not None:
+                outcome, detail = "other_vintage", later
+            elif value.tolerance and _tolerated(
+                outcome, value.reported.value, found, value.allowance
+            ):
+                outcome, detail = "within_tolerance", value.tolerance.reason
         checks.append(
             Check(
                 value.figure,
@@ -269,17 +410,27 @@ def _check_filing(
 # --- The product's quarters against the expected values ---------------------------------------
 
 
+@dataclass(frozen=True)
+class _Quarter:
+    amount: Derived
+    allowance: Decimal | None  # the tolerances of the values it is made of, added up
+
+
 class _Book:
     """Expected values by figure and period, the last filing's word for each."""
 
     def __init__(self, filings: Iterable[ExpectedFiling], calendar: FiscalCalendar) -> None:
-        self._values: dict[tuple[str, Span], Reported] = {}
+        self._values: dict[tuple[str, Span], ExpectedValue] = {}
+        self._source: dict[tuple[str, Span], str] = {}
         self._per_share: set[str] = set()
         self.accessions: set[str] = set()
         for filing in filings:
-            self.accessions.add(filing.accession_no)
             for value in filing.values:
-                self._values[value.figure, (value.start, value.end)] = value.reported
+                if filing.rejection(value) is not None:
+                    continue
+                self.accessions.add(filing.accession_no)
+                self._values[value.figure, (value.start, value.end)] = value
+                self._source[value.figure, (value.start, value.end)] = filing.accession_no
                 if value.unit != "USD":
                     self._per_share.add(value.figure)
         self.quarters = [y.quarter_bounds(q) for y in calendar.years for q in (1, 2, 3, 4)]
@@ -287,11 +438,15 @@ class _Book:
             y.quarter_bounds(q)[1]: y.start for y in calendar.years for q in (1, 2, 3, 4)
         }
 
-    def quarter(self, figure: str, start: date, end: date) -> Derived | None:
+    def source(self, figure: str, span: Span) -> str | None:
+        """The transcribed filing whose word on the amount is used here."""
+        return self._source.get((figure, span))
+
+    def quarter(self, figure: str, start: date, end: date) -> _Quarter | None:
         """The discrete quarter, printed or as a difference of year-to-date amounts."""
         for span in ((start, end), (None, end)):
             if (value := self._values.get((figure, span))) is not None:
-                return Derived(value.value, value.low, value.high)
+                return _combine([value], [])
         opening = self._year_start[end]
         whole = self._values.get((figure, (opening, end)))
         before = self._values.get((figure, (opening, start - timedelta(days=1))))
@@ -299,7 +454,7 @@ class _Book:
             return None
         return _combine([whole], [before])
 
-    def calculated(self, figure: Figure, start: date, end: date) -> Derived | None:
+    def calculated(self, figure: Figure, start: date, end: date) -> _Quarter | None:
         plus = [self.quarter(key, start, end) for key in figure.plus]
         minus = [self.quarter(key, start, end) for key in figure.minus]
         if None in plus or None in minus:
@@ -307,7 +462,12 @@ class _Book:
         return _combine([v for v in plus if v], [v for v in minus if v])
 
 
-def _combine(plus: Sequence[Reported | Derived], minus: Sequence[Reported | Derived]) -> Derived:
+def _combine(
+    plus: Sequence[ExpectedValue | _Quarter], minus: Sequence[ExpectedValue | _Quarter]
+) -> _Quarter:
+    def amount(part: ExpectedValue | _Quarter) -> Reported | Derived:
+        return part.reported if isinstance(part, ExpectedValue) else part.amount
+
     def total(ups: Iterable[Decimal], downs: Iterable[Decimal]) -> Decimal:
         result = Decimal(0)
         for amount in ups:
@@ -316,19 +476,23 @@ def _combine(plus: Sequence[Reported | Derived], minus: Sequence[Reported | Deri
             result = _EXACT.subtract(result, amount)
         return result
 
-    return Derived(
-        total((p.value for p in plus), (m.value for m in minus)),
-        total((p.low for p in plus), (m.high for m in minus)),
-        total((p.high for p in plus), (m.low for m in minus)),
+    ups, downs = [amount(p) for p in plus], [amount(m) for m in minus]
+    allowances = [p.allowance for p in (*plus, *minus) if p.allowance is not None]
+    return _Quarter(
+        Derived(
+            total((p.value for p in ups), (m.value for m in downs)),
+            total((p.low for p in ups), (m.high for m in downs)),
+            total((p.high for p in ups), (m.low for m in downs)),
+        ),
+        total(allowances, ()) if allowances else None,
     )
 
 
 _CELLS = """
 SELECT k.key, p.end_date, v.state, v.reason, coalesce(f.value, c.value) AS value,
   coalesce(f.value_low, c.value_low) AS low, coalesce(f.value_high, c.value_high) AS high,
-  ARRAY(SELECT g.accession_no FROM fact s JOIN filing g ON g.id = s.filing_id
-    WHERE s.id = v.fact_id OR s.id IN (SELECT fact_id FROM calculation_input
-      WHERE calculation_id = v.calculation_id) ORDER BY 1) AS sources
+  ARRAY(SELECT s.id FROM fact s WHERE s.id = v.fact_id OR s.id IN (SELECT fact_id
+    FROM calculation_input WHERE calculation_id = v.calculation_id) ORDER BY 1) AS sources
 FROM coverage_current v JOIN fiscal_period p ON p.id = v.period_id
 JOIN canonical_concept k ON k.id = v.canonical_concept_id
 LEFT JOIN fact f ON f.id = v.fact_id LEFT JOIN calculation c ON c.id = v.calculation_id
@@ -337,9 +501,9 @@ WHERE v.company_id = :c
 _METRICS = """
 SELECT m.metric_key AS key, p.end_date, m.state, m.reason, m.value, m.value_low AS low,
   m.value_high AS high,
-  ARRAY(SELECT DISTINCT g.accession_no FROM metric_input i JOIN fact s ON s.id = i.fact_id
+  ARRAY(SELECT DISTINCT s.id FROM metric_input i JOIN fact s ON s.id = i.fact_id
     OR s.id IN (SELECT fact_id FROM calculation_input WHERE calculation_id = i.calculation_id)
-    JOIN filing g ON g.id = s.filing_id WHERE i.metric_value_id = m.id ORDER BY 1) AS sources
+    WHERE i.metric_value_id = m.id ORDER BY 1) AS sources
 FROM metric_value m JOIN fiscal_period p ON p.id = m.period_id
 WHERE m.company_id = :c AND m.ended_change_set_id IS NULL
 """
@@ -350,6 +514,7 @@ def _check_quarters(
     company: CompanyRow,
     figures: Iterable[Figure],
     book: _Book,
+    amounts: Amounts,
 ) -> list[Check]:
     answers: dict[tuple[bool, str, date], Row] = {}
     for is_metric, sql in ((False, _CELLS), (True, _METRICS)):
@@ -368,30 +533,73 @@ def _check_quarters(
             row = answers.get(
                 (figure.metric is not None, figure.metric or figure.concept or "", end)
             )
-            outcome, found, detail = _compare_quarter(expected, row, book.accessions)
+            others = _other_filings(figure, row, book, amounts) if row else ()
+            outcome, found, detail = compare_quarter(expected.amount, row, others)
+            amount = expected.amount.value
+            if _tolerated(outcome, amount, found, expected.allowance):
+                outcome, detail = "within_tolerance", "a tolerance was set for a printed value"
             checks.append(
-                Check(
-                    figure.key, "quarter", None, start, end, expected.value, found, outcome, detail
-                )
+                Check(figure.key, "quarter", None, start, end, amount, found, outcome, detail)
             )
     return checks
 
 
-def _compare_quarter(
-    expected: Derived, row: Row | None, transcribed: Collection[str]
+@dataclass(frozen=True)
+class OtherFiling:
+    """An amount the product rests on, from another filing than the one transcribed for it."""
+
+    detail: str
+    transcribed: bool  # something of that filing was; if not, the difference may be its own
+    known_to_differ: bool  # both filings give the amount, and not the same
+
+
+def _other_filings(
+    figure: Figure, row: Row, book: _Book, amounts: Amounts
+) -> tuple[OtherFiling, ...]:
+    found: list[OtherFiling] = []
+    for used in (amounts.facts[f] for f in row["sources"] if f in amounts.facts):
+        key = amounts.figure(used, figure.reported_figures)
+        source = book.source(key, used.span) if key else None
+        if key is None or source == used.accession_no:
+            continue
+        transcribed = used.accession_no in book.accessions
+        if source is None:  # the expected quarter is made of other amounts
+            if not transcribed:
+                detail = f"rests on {used.accession_no}, not transcribed"
+                found.append(OtherFiling(detail, False, False))
+            continue
+        page = amounts.of(key, used.span, used.unit).get(source)
+        if page is None:
+            detail = f"rests on {used.accession_no}; transcribed is {source}"
+            found.append(OtherFiling(detail, transcribed, False))
+        elif not used.same_as(page):
+            detail = f"rests on {used.accession_no}: {_differ(used, page)}, the transcribed one"
+            found.append(OtherFiling(detail, transcribed, True))
+    return tuple(found)
+
+
+def compare_quarter(
+    expected: Derived, row: Row | None, others: Sequence[OtherFiling]
 ) -> tuple[Outcome, Decimal | None, str]:
+    """The product's quarter against the expected one. Rounding never explains a restatement,
+    so agreement counts only if no other filing with another amount is behind it."""
     if row is None:
         return "not_answered", None, "the product has no row for the quarter"
     if row["state"] == "needs_review":
         return "withheld", None, str(row["reason"])
     if row["state"] != "present":
         return "not_answered", None, f"{row['state']}: {row['reason']}"
-    if agrees(expected, row["low"], row["high"], row["value"]):
-        exact = expected.value == row["value"]
-        return "matched", row["value"], "" if exact else "equal within rounding"
-    if unread := [a for a in row["sources"] if a not in transcribed]:
-        return "other_vintage", row["value"], f"rests on {', '.join(unread)}, not transcribed"
-    return "value_mismatch", row["value"], ""
+    value: Decimal = row["value"]
+    exact = expected.value == value
+    if agrees(expected, row["low"], row["high"], value):
+        doubtful = [o for o in others if o.known_to_differ or not exact]
+        if not doubtful:
+            return "matched", value, "" if exact else "equal within rounding"
+    else:
+        doubtful = [o for o in others if not o.transcribed]
+        if not doubtful:
+            return "value_mismatch", value, ""
+    return "other_vintage", value, "; ".join(dict.fromkeys(o.detail for o in doubtful))
 
 
 # --- What it adds up to ------------------------------------------------------------------------
@@ -417,8 +625,10 @@ def reconcile_company(
     }
     usable = [f for f in rules.figures if applies[f.concept or f.metric or ""]]
     checks: list[Check] = []
-    annual = interim = False
+    kinds: dict[str, set[str]] = defaultdict(set)
+    unreviewed: dict[str, set[str]] = defaultdict(set)
     if expected is not None:
+        order = {a: s["accepted_at"] for a, s in _states(connection, expected).items()}
         tags = {
             f.key: [
                 str(concept_ref(tag, company.cik))
@@ -427,24 +637,34 @@ def reconcile_company(
             for f in usable
             if f.concept is not None
         }
+        amounts = Amounts(connection, company.id, tags)
+        transcribed = {
+            (f.accession_no, v.figure, (v.start, v.end))
+            for f in expected.filings
+            for v in f.values
+            if f.rejection(v) is None
+        }
         for filing in expected.filings:
             if unusable := {v.figure for v in filing.values} - set(tags):
                 raise ValueError(
                     f"{filing.accession_no}: {sorted(unusable)} not used for {company.archetype}"
                 )
-            checks += _check_filing(connection, filing, evidence, tags)
+            checks += _check_filing(connection, filing, evidence, tags, amounts, transcribed)
             longest = max(
                 ((v.end - v.start).days for v in filing.values if v.start is not None), default=0
             )
-            annual, interim = annual or longest > 300, interim or longest <= 300
+            for value in filing.values:
+                if filing.rejection(value) is None:
+                    kinds[value.figure].add("annual" if longest > 300 else "quarterly")
+                    if filing.review is None:
+                        unreviewed[value.figure].add(filing.accession_no)
         calendar = company_calendar(connection, company.id)
         if calendar is not None:
-            order = {a: s["accepted_at"] for a, s in _states(connection, expected).items()}
             read = sorted(
                 (f for f in expected.filings if f.accession_no in order),
                 key=lambda f: order[f.accession_no],
             )
-            checks += _check_quarters(connection, company, usable, _Book(read, calendar))
+            checks += _check_quarters(connection, company, usable, _Book(read, calendar), amounts)
     by_figure: dict[str, list[Check]] = defaultdict(list)
     for check in checks:
         by_figure[check.figure].append(check)
@@ -454,7 +674,8 @@ def reconcile_company(
             by_figure[figure.key],
             None if figure in usable else f"not used for {company.archetype} companies",
             expected.origin if expected is not None else None,
-            both_kinds=annual and interim,
+            unreviewed=set[str]().union(*(unreviewed[key] for key in figure.reported_figures)),
+            both_kinds=all(len(kinds[key]) == 2 for key in figure.reported_figures),
         )
         for figure in rules.figures
     }
@@ -473,7 +694,16 @@ def no_better_than_inputs(figure: Figure, found: Mapping[str, Conclusion]) -> Co
     ]
     if mine.status not in PROVEN or not weaker:
         return mine
-    return replace(mine, status="provisional", reason=f"{mine.reason}; but {', '.join(weaker)}")
+    settled = {found[key].state for key in (*figure.plus, *figure.minus)} <= {
+        "validated",
+        "reconciled",
+    }
+    return replace(
+        mine,
+        status="provisional",
+        reason=f"{mine.reason}; but {', '.join(weaker)}",
+        state="reconciled" if settled else "unresolved",
+    )
 
 
 def _states(connection: Connection, expected: ExpectedValues) -> dict[str, Row]:
@@ -488,31 +718,47 @@ def conclude(
     unsupported: str | None,
     origin: str | None,
     *,
+    unreviewed: Collection[str],
     both_kinds: bool,
 ) -> Conclusion:
+    """``unreviewed``: the filings behind the figure whose transcription nobody reviewed."""
     counts = Counter(c.outcome for c in checks)
     total, matched = len(checks), counts["matched"]
 
-    def conclusion(status: Status, reason: str) -> Conclusion:
-        return Conclusion(figure.key, status, reason, origin if checks else None, total, matched)
+    def conclusion(status: Status, state: State, reason: str) -> Conclusion:
+        evidence = origin if checks else None
+        return Conclusion(figure.key, status, reason, evidence, total, matched, state)
 
     if unsupported is not None:
-        return conclusion("unsupported", unsupported)
+        return conclusion("unsupported", "not_applicable", unsupported)
     if not checks:
-        return conclusion("awaiting_evidence", "no printed value has been transcribed")
+        reason = "no printed value has been transcribed"
+        return conclusion("awaiting_evidence", "awaiting_evidence", reason)
+    rejected = counts["rejected_by_reviewer"]
+    if rejected == total:
+        reason = f"the reviewer rejected every transcribed value ({total})"
+        return conclusion("awaiting_evidence", "rejected", reason)
+    alone = origin == "manual" and bool(unreviewed)
+    no_review = f"not reviewed: {', '.join(sorted(unreviewed))}"
     others = ", ".join(
         f"{n} {o.replace('_', ' ')}" for o, n in sorted(counts.items()) if o != "matched"
     )
     if any(outcome in CONTRADICTIONS for outcome in counts):
-        return conclusion("contradicted", f"{matched} of {total} agree; {others}")
+        reason = f"{matched} of {total} agree; {others}"
+        return conclusion("contradicted", "contradicted", reason)
     if others:
-        return conclusion("provisional", f"{matched} of {total} agree; {others}")
+        reason = f"{matched} of {total} agree; {others}" + (f"; {no_review}" if alone else "")
+        state = "rejected" if rejected else "unreviewed" if alone else "unresolved"
+        return conclusion("provisional", state, reason)
     if origin == "synthetic":
-        return conclusion("reconciled_synthetic", f"all {total} agree, on invented data")
+        reason = f"all {total} agree, on invented data"
+        return conclusion("reconciled_synthetic", "reconciled_synthetic", reason)
+    missing = [no_review] if alone else []
     if figure.mapping != "approved":
-        return conclusion("provisional", f"all {total} agree; the mapping is not approved")
+        missing.append("the mapping is not approved")
     if not both_kinds:
-        return conclusion(
-            "provisional", f"all {total} agree; needs an annual and a quarterly report"
-        )
-    return conclusion("validated", f"all {total} agree")
+        missing.append("needs an annual and a quarterly report")
+    if missing:
+        reason = f"all {total} agree; {'; '.join(missing)}"
+        return conclusion("provisional", "unreviewed" if alone else "reconciled", reason)
+    return conclusion("validated", "validated", f"all {total} agree")

@@ -27,7 +27,7 @@ from decimal import (
 
 from weekly_intel.extract.intervals import Derived
 
-FORMULA_ENGINE_VERSION = "metrics/1"
+FORMULA_ENGINE_VERSION = "metrics/2"
 
 _DIGITS = 40
 _TRAPS = [InvalidOperation, DivisionByZero, Overflow]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -16,9 +16,12 @@ from pydantic import ValidationError
 from tests.conftest import REPO_DIR
 from tests.fiscal_expectations import load_expected as load_fiscal_table
 from weekly_intel.analyze.config import load_metrics
+from weekly_intel.extract.intervals import Derived
+from weekly_intel.spike_a.scope import SPIKE_A
 from weekly_intel.universe import load_universe
 from weekly_intel.validate.config import (
     ExpectedValue,
+    ExpectedValues,
     Figure,
     FiscalYearEnd,
     Source,
@@ -28,18 +31,21 @@ from weekly_intel.validate.config import (
 )
 from weekly_intel.validate.evidence import EvidenceError, Page
 from weekly_intel.validate.reconcile import (
+    Amount,
     Check,
     Conclusion,
+    OtherFiling,
     Outcome,
+    State,
     Status,
     compare_fact,
+    compare_quarter,
     conclude,
     no_better_than_inputs,
 )
 
 CONFIG = REPO_DIR / "config"
 Q1 = (date(2026, 1, 1), date(2026, 3, 31))
-MISSION = ("NVDA", "MSFT", "AMZN", "ORCL", "CAT", "JPM")
 
 
 def expected(printed: str = "1,234", **changes: Any) -> ExpectedValue:
@@ -58,11 +64,12 @@ def expected(printed: str = "1,234", **changes: Any) -> ExpectedValue:
 # --- The product's own configuration -------------------------------------------------------
 
 
-def test_the_rules_cover_the_six_companies_and_every_named_figure() -> None:
-    rules = load_rules(CONFIG)
-    rules.check(load_metrics(CONFIG), load_universe(CONFIG))
+def test_the_rules_cover_the_whole_universe_and_every_named_figure() -> None:
+    rules, universe = load_rules(CONFIG), load_universe(CONFIG)
+    rules.check(load_metrics(CONFIG), universe)
 
-    assert tuple(rules.companies) == MISSION
+    assert set(rules.companies) == {c.ticker for c in universe.companies}
+    assert tuple(rules.companies)[:6] == tuple(c.ticker for c in SPIKE_A.companies)
     assert {f.key for f in rules.figures} >= {
         "revenue",
         "cost_of_revenue",
@@ -253,6 +260,7 @@ def test_expected_values_for_an_unknown_figure_are_refused(tmp_path: Path) -> No
         "ticker": "MSFT",
         "origin": "manual",
         "prepared_by": "a person",
+        "prepared_on": "2026-12-22",
         "filings": [
             {
                 "accession_no": "0000000000-26-000001",
@@ -266,6 +274,142 @@ def test_expected_values_for_an_unknown_figure_are_refused(tmp_path: Path) -> No
         load_expected(tmp_path, rules)
 
 
+# --- Who transcribed, who reviewed ---------------------------------------------------------------
+
+FILING = {
+    "accession_no": "0000000000-26-000001",
+    "source": {"file": "a.htm", "sha256": "0" * 64},
+}
+REVIEW = {"reviewed_by": "R. Second", "reviewed_on": date(2026, 12, 23)}
+
+
+def transcription(filing: Mapping[str, Any] | None = None, **changes: Any) -> ExpectedValues:
+    given = {
+        "ticker": "MSFT",
+        "origin": "manual",
+        "prepared_by": "A. First",
+        "prepared_on": date(2026, 12, 22),
+        "filings": [{**FILING, "values": [expected().model_dump()], **(filing or {})}],
+    }
+    return ExpectedValues.model_validate({**given, **changes})
+
+
+@pytest.mark.parametrize("name", ["A. First", "a first", " A.FIRST "])
+def test_nobody_reviews_their_own_transcription(name: str) -> None:
+    with pytest.raises(ValidationError, match="cannot review their own"):
+        transcription({"review": {**REVIEW, "reviewed_by": name}})
+
+
+@pytest.mark.parametrize("name", ["AF, 2026-12-22", "AF 2", "", " "])
+def test_a_name_cannot_hide_a_date_that_would_make_it_look_like_another(name: str) -> None:
+    with pytest.raises(ValidationError):
+        transcription(prepared_by=name)
+
+
+def test_a_transcription_says_when_it_was_made_and_a_review_comes_later() -> None:
+    with pytest.raises(ValidationError, match="prepared_on"):
+        transcription(prepared_on=None)
+    with pytest.raises(ValidationError, match="before it was transcribed"):
+        transcription({"review": {**REVIEW, "reviewed_on": date(2026, 12, 21)}})
+    [filing] = transcription({"review": REVIEW}).attributed
+    assert (filing.prepared_by, filing.prepared_on) == ("A. First", date(2026, 12, 22))
+
+
+def test_a_rejection_needs_a_reviewer_and_a_reason() -> None:
+    value = expected(rejected="another column was read").model_dump()
+    with pytest.raises(ValidationError, match="only a review"):
+        transcription({"values": [value]})
+    with pytest.raises(ValidationError):
+        expected(rejected=" ")
+    [filing] = transcription({"values": [value], "review": REVIEW}).filings
+    assert filing.rejection(filing.values[0]) == "another column was read"
+    [filing] = transcription({"review": {**REVIEW, "rejected": "wrong report"}}).filings
+    assert filing.rejection(filing.values[0]) == "wrong report"
+
+
+def test_a_tolerance_is_an_amount_with_a_reason() -> None:
+    value = expected(tolerance={"plus_minus": "2", "reason": "typeset by hand"})
+    assert (value.allowance, expected().allowance) == (2_000_000, None)
+    for wrong in ({"plus_minus": "2"}, {"plus_minus": "0", "reason": "x"}, {"reason": "x"}):
+        with pytest.raises(ValidationError):
+            expected(tolerance=wrong)
+
+
+def test_one_company_can_have_a_file_per_transcription(tmp_path: Path) -> None:
+    (tmp_path / "validation").mkdir()
+    for serial, person in ((1, "A. First"), (2, "B. Third")):
+        accession = f"0000000000-26-00000{serial}"
+        document = transcription({"accession_no": accession}, prepared_by=person)
+        path = tmp_path / "validation" / f"MSFT.{accession}.yaml"
+        path.write_text(yaml.safe_dump(document.model_dump(mode="json")))
+    found = load_expected(tmp_path, load_rules(CONFIG))["MSFT"]
+    assert [f.prepared_by for f in found.filings] == ["A. First", "B. Third"]
+
+    path.rename(path.with_name("MSFTX.yaml"))
+    with pytest.raises(ValueError, match="MSFTX"):
+        load_expected(tmp_path, load_rules(CONFIG))
+
+
+# --- Two versions of one amount ------------------------------------------------------------------
+
+
+def amount(value: int, half: int = 500_000, accession: str = "a") -> Amount:
+    number = Decimal(value)
+    filed = datetime(2026, 5, 1, tzinfo=UTC)
+    return Amount(accession, filed, TAG, Q1, "USD", number, number - half, number + half)
+
+
+def test_a_filing_repeats_another_only_if_rounding_alone_tells_them_apart() -> None:
+    million = amount(1_235_000_000)
+    assert million.same_as(amount(1_235_000_000))
+    assert million.same_as(amount(1_234_567_000, 500))  # the same, printed in thousands
+    assert not million.same_as(amount(1_236_000_000))  # one unit away is another amount
+    assert not amount(1_234_567_000, 500).same_as(amount(1_234_568_000, 500))
+    assert not million.same_as(amount(1_234_100_000, 500))
+
+
+def product(value: int, spread: int = 1_000_000) -> dict[str, Any]:
+    number = Decimal(value)
+    return {
+        "state": "present",
+        "reason": None,
+        "value": number,
+        "low": number - spread,
+        "high": number + spread,
+    }
+
+
+RESTATED = OtherFiling("b gives 101 and a gives 100", False, True)
+SUPERSEDED = OtherFiling("a gives 100 and b gives 101", True, True)
+REPEATED = ()  # another filing that gives the same amount is not reported at all
+
+
+@pytest.mark.parametrize(
+    ("value", "others", "outcome"),
+    [
+        (100_000_000, REPEATED, "matched"),
+        (101_000_000, REPEATED, "matched"),  # rounding explains it, and nothing else is there
+        (101_000_000, [RESTATED], "other_vintage"),  # rounding would explain it: not accepted
+        (100_000_000, [RESTATED], "other_vintage"),  # not even if the totals are equal
+        (101_000_000, [SUPERSEDED], "other_vintage"),  # the product on the first version
+        (150_000_000, [RESTATED], "other_vintage"),
+        (150_000_000, [SUPERSEDED], "value_mismatch"),  # the later page is known and disagrees
+        (150_000_000, REPEATED, "value_mismatch"),
+        (101_000_000, [OtherFiling("rests on c", False, False)], "other_vintage"),
+        (100_000_000, [OtherFiling("rests on c", False, False)], "matched"),
+    ],
+)
+def test_a_restated_amount_never_passes_as_the_first_one(
+    value: int, others: list[OtherFiling], outcome: str
+) -> None:
+    spread = Decimal(1_000_000)
+    printed = Derived(Decimal(100_000_000), 100_000_000 - spread, 100_000_000 + spread)
+    found, _, detail = compare_quarter(printed, product(value), others)
+    assert found == outcome
+    if found == "other_vintage":
+        assert detail == others[0].detail
+
+
 # --- What the checks add up to ----------------------------------------------------------------
 
 
@@ -274,39 +418,70 @@ def figure(mapping: str = "approved", **changes: Any) -> Figure:
     return Figure.model_validate({**base, "mapping": mapping, **changes})
 
 
+REJECTED: list[Outcome] = ["matched", "rejected_by_reviewer"]
+
+
 def check(outcome: Outcome) -> Check:
     return Check("revenue", "filing", "a", *Q1, Decimal(1), None, outcome)
 
 
 @pytest.mark.parametrize(
-    ("mapping", "origin", "both_kinds", "outcomes", "status"),
+    ("mapping", "origin", "reviewed", "both_kinds", "outcomes", "status", "state"),
     [
-        ("approved", "manual", True, ["matched"], "validated"),
-        ("proposed", "manual", True, ["matched"], "provisional"),
-        ("approved", "manual", False, ["matched"], "provisional"),
-        ("approved", "synthetic", True, ["matched"], "reconciled_synthetic"),
-        ("approved", "manual", True, ["matched", "withheld"], "provisional"),
-        ("approved", "manual", True, ["matched", "evidence_not_found"], "provisional"),
-        ("approved", "manual", True, ["matched", "other_vintage"], "provisional"),
-        ("approved", "manual", True, ["matched", "value_mismatch"], "contradicted"),
-        ("approved", "synthetic", True, ["sign_mismatch"], "contradicted"),
-        ("approved", "manual", True, [], "awaiting_evidence"),
+        ("approved", "manual", True, True, ["matched"], "validated", "validated"),
+        ("approved", "manual", False, True, ["matched"], "provisional", "unreviewed"),
+        ("proposed", "manual", True, True, ["matched"], "provisional", "reconciled"),
+        ("approved", "manual", True, False, ["matched"], "provisional", "reconciled"),
+        ("approved", "synthetic", False, True, ["matched"], *["reconciled_synthetic"] * 2),
+        ("approved", "synthetic", True, True, ["matched"], *["reconciled_synthetic"] * 2),
+        ("approved", "manual", True, True, ["matched", "withheld"], "provisional", "unresolved"),
+        ("approved", "manual", False, True, ["matched", "withheld"], "provisional", "unreviewed"),
+        (
+            "approved",
+            "manual",
+            True,
+            True,
+            ["matched", "evidence_not_found"],
+            "provisional",
+            "unresolved",
+        ),
+        ("approved", "manual", True, True, ["other_vintage"], "provisional", "unresolved"),
+        ("approved", "manual", True, True, ["within_tolerance"], "provisional", "unresolved"),
+        ("approved", "manual", True, True, REJECTED, "provisional", "rejected"),
+        ("approved", "synthetic", True, True, REJECTED, "provisional", "rejected"),
+        ("approved", "manual", True, True, REJECTED[1:], "awaiting_evidence", "rejected"),
+        ("approved", "manual", True, True, ["matched", "value_mismatch"], *["contradicted"] * 2),
+        ("approved", "manual", False, True, ["value_mismatch"], *["contradicted"] * 2),
+        ("approved", "synthetic", True, True, ["sign_mismatch"], *["contradicted"] * 2),
+        ("approved", "manual", True, True, [], *["awaiting_evidence"] * 2),
     ],
 )
-def test_validated_needs_approval_a_person_and_full_agreement(
-    mapping: str, origin: str, both_kinds: bool, outcomes: list[Outcome], status: Status
+def test_validated_needs_approval_two_people_and_full_agreement(
+    mapping: str,
+    origin: str,
+    reviewed: bool,
+    both_kinds: bool,
+    outcomes: list[Outcome],
+    status: Status,
+    state: State,
 ) -> None:
     found = conclude(
-        figure(mapping), [check(o) for o in outcomes], None, origin, both_kinds=both_kinds
+        figure(mapping),
+        [check(o) for o in outcomes],
+        None,
+        origin,
+        unreviewed=() if reviewed else ("0000000000-26-000001",),
+        both_kinds=both_kinds,
     )
-    assert found.status == status
+    assert (found.status, found.state) == (status, state)
+    if state == "unreviewed":
+        assert "not reviewed: 0000000000-26-000001" in found.reason
     assert (found.expected_count, found.matched_count) == (len(outcomes), outcomes.count("matched"))
 
 
 def test_a_figure_that_does_not_apply_is_unsupported() -> None:
-    assert (
-        conclude(figure(), [], "not used for banks", None, both_kinds=True).status == "unsupported"
-    )
+    found = conclude(figure(), [], "not used for banks", None, unreviewed=(), both_kinds=True)
+    assert (found.status, found.state) == ("unsupported", "not_applicable")
 
 
 def test_a_calculated_figure_is_no_better_than_its_inputs() -> None:
@@ -314,8 +489,20 @@ def test_a_calculated_figure_is_no_better_than_its_inputs() -> None:
 
     def found(status: Status) -> dict[str, Conclusion]:
         statuses: dict[str, Status] = {"total": "validated", "a": "validated", "b": status}
-        return {k: Conclusion(k, s, "all 4 agree", "manual", 4, 4) for k, s in statuses.items()}
+        return {
+            k: Conclusion(
+                k,
+                s,
+                "all 4 agree",
+                "manual",
+                4,
+                4,
+                "validated" if s == "validated" else "unreviewed",
+            )
+            for k, s in statuses.items()
+        }
 
     assert no_better_than_inputs(total, found("validated")).status == "validated"
     weak = no_better_than_inputs(total, found("provisional"))
     assert (weak.status, weak.reason) == ("provisional", "all 4 agree; but b is provisional")
+    assert weak.state == "unresolved"

@@ -75,17 +75,38 @@ contradicted. Per company it reports:
 
 ### Where expected values come from
 
-A person reads them from the statement a filing prints, and writes them to
-`config/validation/<TICKER>.yaml`. Never copy them from this program, its database, the XBRL
-file or Company Facts: then they would confirm nothing.
+Two people make them. Never copy a value from this program, its database, the XBRL file or
+Company Facts: then it would confirm nothing.
+
+1. Save the statement page of a stored filing under the evidence directory and ask for a form:
+
+   ```bash
+   wi transcription-template --accession <accession number> --page <file> --comparatives
+   ```
+
+   It names the figures that apply to the company and the exact fiscal periods, and hashes the
+   page. Label, printed value, scale and direction are empty. The form lies beside the pages,
+   where `wi validate` does not read it. An existing file is never replaced.
+2. The first person fills it in from the page, deletes what the statement does not print, and
+   moves it to `config/validation/<TICKER>.<accession>.yaml`. A form with an empty entry is
+   refused. One company can have one file per transcription, or one `<TICKER>.yaml` for all.
+3. A second person compares it with the page and adds `review`. The program refuses a review by
+   the person who transcribed, or one dated before the transcription.
 
 ```yaml
 ticker: EXMPL
 origin: manual
-prepared_by: initials, date
+prepared_by: First Person        # a name, without a date
+prepared_on: 2026-12-22
 filings:
   - accession_no: 0000000000-26-000001
     source: {file: exmpl-10q.htm, sha256: <sha256 of the page>}
+    review:                      # absent until somebody else has looked
+      reviewed_by: Second Person
+      reviewed_on: 2026-12-23
+      notes: ""
+      evidence: [page 4]
+      # rejected: <reason>       # sets the whole transcription aside
     values:
       - {figure: revenue, label: Total revenue, printed: "1,234", scale: 1000000, unit: USD,
          start: 2026-01-01, end: 2026-03-31}
@@ -96,6 +117,17 @@ must hold both the label and the printed value, or the value does not count. `ou
 for a payment printed as a negative number, which is tagged as a positive one. A balance has
 `start: null`.
 
+A value can carry two more fields:
+
+- `rejected: <reason>`: the reviewer does not accept it. It is used for nothing and stays
+  listed, and its figure cannot be validated until a corrected value replaces it.
+- `tolerance: {plus_minus: "2", reason: <reason>}`: a difference beyond rounding that a person
+  accepts, in the printed scale. There is none by default. Every value that has one is listed in
+  the report, and its figure can no longer be validated, even if the two happen to agree.
+
+The names are what people wrote. The program cannot check who they are, nor whether a value was
+changed after its review; the version history of the file shows that.
+
 ### What is compared
 
 1. Each expected value with the fact extracted **from the same filing**, so an original and its
@@ -104,22 +136,50 @@ for a payment printed as a negative number, which is tagged as a positive one. A
    worked out from the expected values alone. This code is separate from the code it checks.
 
 All arithmetic is exact decimal. Two values agree if both can be the same amount given how each
-was rounded. A difference is named: wrong value, sign, scale, unit or period; given for segments
-only; found under another tag. A value found under another tag is a lead for a person. It is
-never applied.
+was rounded. Every check has one outcome:
+
+| Outcome | Meaning | Contradicts |
+|---|---|---|
+| matched | The same amount | |
+| value, sign, scale mismatch | The database holds another number than the page | Yes |
+| unit mismatch, period mismatch | The amount is there in another unit, or for another period | |
+| concept missing | No fact under the mapped tags | |
+| concept mismatch | The value stands under another tag: a lead for a person, never applied | |
+| dimension only | Given for segments or other members only | |
+| rejected fact | The filing contradicts itself on the amount | |
+| filing not stored, filing not read | Nothing to compare with | |
+| withheld, not answered | The product shows no value for the quarter | |
+| other vintage | Another filing than the transcribed one gives another amount | |
+| within tolerance | Accepted by a person beyond rounding | |
+| evidence not found | The page is missing, altered, or has no row with that label and value | |
+| rejected by reviewer | Set aside, with the reason | |
+
+**Restatements.** A restated amount can differ so little that rounding would explain it, above
+all in a quarter worked out as a difference. So agreement alone is not enough. If the product
+rests on another filing than the transcribed one, the two filings' own facts for that period must
+be the same amount. If a later filing that nobody transcribed gives another amount, the earlier
+page no longer proves the figure. Both give `other vintage`, which names both filings and rules
+out validation. Transcribing the later filing settles it.
 
 ### Statuses
 
 | Status | Needs |
 |---|---|
-| validated | Manual evidence, an approved mapping, an annual and a quarterly report, and every check agreeing. A calculated figure also needs validated inputs |
+| validated | Manual evidence that a second person reviewed, an approved mapping, an annual and a quarterly report that give the figure, and every check agreeing. A calculated figure also needs validated inputs |
 | provisional | Checks exist, and something of the above is missing. The reason says what |
 | reconciled_synthetic | All agree, on invented data. Proves the program, not a figure |
 | contradicted | A printed number says otherwise. The briefing warns against using it |
-| awaiting_evidence | Nobody has transcribed a value |
+| awaiting_evidence | Nobody has transcribed a value, or the reviewer rejected all of them |
 | unsupported | The figure is not used for this kind of company |
 
-The database itself refuses `validated` without manual evidence and full agreement.
+The database itself refuses `validated` without manual evidence and full agreement. It does not
+know about reviews: the program checks those, and the report it stores says who reviewed.
+
+The report splits these further, by where the figure stands in the work of the two people:
+validated, reconciled (reviewed and agreeing, an approval or a kind of report still missing),
+reconciled synthetic, unresolved (something could not be matched), unreviewed, rejected,
+contradicted, awaiting evidence and not applicable. It begins with how many figures are
+validated, and lists every transcription, its reviewer, each rejection and each tolerance.
 
 ### The figures
 
@@ -166,8 +226,20 @@ report must show no contradiction and name each of these gaps.
 The six real companies (NVIDIA, Microsoft, Amazon, Oracle, Caterpillar, JPMorgan Chase) use the
 same code with `config/`. `tests/integration/test_bridge.py` takes all six from an offline
 collection run to a conclusion and a briefing on invented documents. One of them restates a
-quarter; what depends on both versions is withheld and stays `provisional`. To add a company, add it to
-`config/universe.yaml` and `config/validation.yaml`.
+quarter; what depends on both versions is withheld and stays `provisional`.
+
+`tests/integration/test_universe_growth.py` takes all twenty configured companies to metrics,
+also on invented documents. To add a company, add it to `config/universe.yaml` and
+`config/validation.yaml`; the same test adds a further one that way. Stage 1 still collects its
+six: that scope is fixed in `spike_a/scope.py`. To review what is configured:
+
+```bash
+wi universe
+```
+
+It shows identifiers, archetype, groups, expected year end, whether a company is in Stage 1,
+which metrics do not apply and why, the groups too small for a comparison, and that no tag
+mapping has been confirmed.
 
 ## 5. What stands between this and a validated figure
 
@@ -181,6 +253,6 @@ quarter; what depends on both versions is withheld and stays `provisional`. To a
    for again with `wi spike-a resume`, within the same limit.
 3. **Standard taxonomies** for each release the filings use, supplied as in section 2.
 4. **Printed statements.** The plan does not collect them. A person saves the pages and
-   transcribes the values.
+   transcribes the values, and a second person reviews them.
 5. **Approval of each mapping**, once real values agree.
 6. **Decisions that only real filings can settle**: D2, D3, D7, D9, D35 and D40 in ADR 0001.

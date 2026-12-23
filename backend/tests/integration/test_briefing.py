@@ -93,7 +93,7 @@ def test_the_briefing_says_what_it_rests_on(computed: Pipeline) -> None:
     basis = rest.partition("## What this briefing rests on")[2]
     assert "Elm Systems (synthetic): the 10-Q for the period ended 2026-07-31 is not read" in basis
     assert "Birch Silicon (synthetic): the 10-Q for the period ended 2026-05-02 was read" in basis
-    assert "ZALDR: 16 figure(s) agreeing with invented statements." in basis
+    assert "ZALDR: 21 figure(s) agreeing with invented statements." in basis
     assert "validated against" not in basis
 
 
@@ -217,7 +217,7 @@ def test_supported_claims_are_stored_and_the_rest_dropped(computed: Pipeline) ->
             ),
             {"b": briefing.id},
         ).one()
-    assert tuple(call) == ("claude-opus-5-6", "test-double", "synthesis/2", True, 100, 1)
+    assert tuple(call) == ("claude-opus-5-6", "test-double", "synthesis/3", True, 100, 1)
 
     again = computed.briefing(WEEK, gateway=gateway)
     assert again.id == briefing.id

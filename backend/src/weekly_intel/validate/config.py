@@ -2,12 +2,14 @@
 
 The first holds the rules per figure and the expectations per company. The second holds
 expected values: numbers a person transcribed from the printed statement of a filing, each
-with the row label beside it and the hash of the page it stands on. They are configuration,
-so every run records exactly the ones it used.
+with the row label beside it and the hash of the page it stands on, and what a second person
+said of them. They are configuration, so every run records exactly the ones it used.
+A company can have several files, ``<TICKER>.<anything>.yaml``: one per transcription.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -21,7 +23,14 @@ from weekly_intel.extract.intervals import Reported
 from weekly_intel.universe import Universe
 
 MonthDay = Annotated[str, StringConstraints(pattern=r"^(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$")]
-UNITS = {"USD": "iso4217:USD", "USD/share": "iso4217:USD/xbrli:shares"}
+Said = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+# No digit or comma: a date beside the name would make one person look like two.
+Person = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\W\d][^\d,;]*$")]
+UNITS = {
+    "USD": "iso4217:USD",
+    "USD/share": "iso4217:USD/xbrli:shares",
+    "shares": "xbrli:shares",
+}
 
 
 class _Model(BaseModel):
@@ -40,6 +49,11 @@ class Figure(_Model):
     mapping: Literal["proposed", "approved"]
     sign: str
     limits: str
+
+    @property
+    def reported_figures(self) -> tuple[Key, ...]:
+        """The figures a person reads from a page for this one: itself, or its inputs."""
+        return (self.key,) if self.concept is not None else (*self.plus, *self.minus)
 
     @model_validator(mode="after")
     def _one_source(self) -> Self:
@@ -112,16 +126,32 @@ class Source(_Model):
         return self
 
 
+class Tolerance(_Model):
+    """A difference beyond rounding that a person accepts. The default is none: two amounts
+    agree if both can be the same number, given how each was rounded. A figure with a value
+    that needs this is never validated."""
+
+    plus_minus: Decimal = Field(gt=0)  # in the printed unit and scale
+    reason: Said
+
+
 class ExpectedValue(_Model):
     figure: Key
     label: str = Field(min_length=1)
     printed: str = Field(pattern=r"^\(?\$?-?[0-9][0-9,]*(\.[0-9]+)?\)?$")
     scale: Literal[1, 1_000, 1_000_000, 1_000_000_000]
-    unit: Literal["USD", "USD/share"]
+    unit: Literal["USD", "USD/share", "shares"]
     outflow: bool = False
     """The statement prints a payment as a negative number; the tagged fact is positive."""
     start: date | None  # None for a balance
     end: date
+    tolerance: Tolerance | None = None
+    rejected: Said | None = None
+    """Why the reviewer does not accept it. It stays listed and proves nothing."""
+
+    @property
+    def allowance(self) -> Decimal | None:
+        return None if self.tolerance is None else self.tolerance.plus_minus * self.scale
 
     @property
     def reported(self) -> Reported:
@@ -133,9 +163,24 @@ class ExpectedValue(_Model):
         return Reported(-number if negative != self.outflow else number, places)
 
 
+class Review(_Model):
+    """A second person compared the transcription with the page."""
+
+    reviewed_by: Person
+    reviewed_on: date
+    notes: str = ""
+    evidence: tuple[Said, ...] = ()
+    """What the reviewer looked at, for example the page number of the printed report."""
+    rejected: Said | None = None
+    """Why nothing of this transcription may be used."""
+
+
 class ExpectedFiling(_Model):
     accession_no: str = Field(pattern=r"^\d{10}-\d{2}-\d{6}$")
     source: Source
+    prepared_by: Person | None = None  # default: the file's
+    prepared_on: date | None = None
+    review: Review | None = None
     values: tuple[ExpectedValue, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -143,14 +188,54 @@ class ExpectedFiling(_Model):
         keys = [(v.figure, v.start, v.end) for v in self.values]
         if len(set(keys)) != len(keys):
             raise ValueError(f"{self.accession_no}: a figure is given twice for one period")
+        if self.review is None and any(v.rejected for v in self.values):
+            raise ValueError(f"{self.accession_no}: only a review can reject a value")
         return self
+
+    def rejection(self, value: ExpectedValue) -> str | None:
+        return value.rejected or (self.review.rejected if self.review else None)
 
 
 class ExpectedValues(_Model):
     ticker: str
     origin: Literal["manual", "synthetic"]
-    prepared_by: str = Field(min_length=1)
+    prepared_by: Person
+    prepared_on: date | None = None
     filings: tuple[ExpectedFiling, ...]
+
+    @model_validator(mode="after")
+    def _two_people(self) -> Self:
+        if len({f.accession_no for f in self.filings}) != len(self.filings):
+            raise ValueError(f"{self.ticker}: a filing is transcribed twice")
+        for filing in self.attributed:
+            name, on, review = filing.accession_no, filing.prepared_on, filing.review
+            if self.origin == "manual" and on is None:
+                raise ValueError(f"{name}: say when it was transcribed (prepared_on)")
+            if review is None:
+                continue
+            if _same_person(review.reviewed_by, filing.prepared_by or ""):
+                raise ValueError(f"{name}: {review.reviewed_by} cannot review their own work")
+            if on is not None and review.reviewed_on < on:
+                raise ValueError(f"{name}: reviewed before it was transcribed")
+        return self
+
+    @property
+    def attributed(self) -> tuple[ExpectedFiling, ...]:
+        """The filings, each with who transcribed it and when."""
+        return tuple(
+            f.model_copy(
+                update={
+                    "prepared_by": f.prepared_by or self.prepared_by,
+                    "prepared_on": f.prepared_on or self.prepared_on,
+                }
+            )
+            for f in self.filings
+        )
+
+
+def _same_person(one: str, other: str) -> bool:
+    first, second = (re.sub(r"[\W_]+", "", name).casefold() for name in (one, other))
+    return first == second
 
 
 def load_rules(config_dir: Path) -> ValidationRules:
@@ -165,9 +250,20 @@ def load_expected(config_dir: Path, rules: ValidationRules) -> dict[str, Expecte
     found: dict[str, ExpectedValues] = {}
     for path in sorted((config_dir / "validation").glob("*.yaml")):
         expected = ExpectedValues.model_validate(yaml.safe_load(path.read_text("utf-8")))
-        if expected.ticker != path.stem or expected.ticker not in rules.companies:
+        named = path.stem == expected.ticker or path.stem.startswith(f"{expected.ticker}.")
+        if not named or expected.ticker not in rules.companies:
             raise ValueError(f"{path.name} is for {expected.ticker}, or for no expected company")
         if unknown := {v.figure for f in expected.filings for v in f.values} - reported:
             raise ValueError(f"{path.name} names no reported figure: {sorted(unknown)}")
-        found[expected.ticker] = expected
+        if (other := found.get(expected.ticker)) is None:
+            found[expected.ticker] = expected
+        elif other.origin != expected.origin:
+            raise ValueError(f"{path.name}: {expected.ticker} has values of two origins")
+        else:
+            found[expected.ticker] = ExpectedValues(
+                ticker=expected.ticker,
+                origin=expected.origin,
+                prepared_by=other.prepared_by,
+                filings=(*other.attributed, *expected.attributed),
+            )
     return found

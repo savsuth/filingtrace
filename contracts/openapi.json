@@ -144,6 +144,31 @@
         "title": "BriefingSummary",
         "type": "object"
       },
+      "Citation": {
+        "description": "A claim of a briefing's latest revision that cites something.",
+        "properties": {
+          "section": {
+            "title": "Section",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "week_start": {
+            "format": "date",
+            "title": "Week Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "week_start",
+          "section",
+          "text"
+        ],
+        "title": "Citation",
+        "type": "object"
+      },
       "Claim": {
         "properties": {
           "author": {
@@ -403,6 +428,13 @@
           "unreadable_filings": {
             "title": "Unreadable Filings",
             "type": "integer"
+          },
+          "validation": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Validation",
+            "type": "object"
           }
         },
         "required": [
@@ -410,14 +442,25 @@
           "name",
           "filings",
           "unreadable_filings",
-          "cells"
+          "cells",
+          "validation"
         ],
         "title": "CoverageRow",
         "type": "object"
       },
       "Evidence": {
-        "description": "What one evidence id stands for: exactly one of the three is set.",
+        "description": "What one evidence id stands for: exactly one of the four is set.",
         "properties": {
+          "fact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "filing": {
             "anyOf": [
               {
@@ -462,6 +505,113 @@
           "is_synthetic"
         ],
         "title": "Evidence",
+        "type": "object"
+      },
+      "FactEvidence": {
+        "properties": {
+          "cited_by": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Cited By",
+            "type": "array"
+          },
+          "fact": {
+            "$ref": "#/components/schemas/SourceFact"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "fact",
+          "segment",
+          "limitations",
+          "cited_by"
+        ],
+        "title": "FactEvidence",
+        "type": "object"
+      },
+      "FigureValidation": {
+        "description": "What `wi validate` last concluded about one figure of the company.",
+        "properties": {
+          "figure": {
+            "title": "Figure",
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manual",
+                  "synthetic"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "figure",
+          "status",
+          "reason",
+          "origin"
+        ],
+        "title": "FigureValidation",
+        "type": "object"
+      },
+      "FiledValue": {
+        "properties": {
+          "filing": {
+            "$ref": "#/components/schemas/Filing"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "shown",
+          "filing"
+        ],
+        "title": "FiledValue",
         "type": "object"
       },
       "Filing": {
@@ -579,6 +729,40 @@
       },
       "Hypothesis": {
         "properties": {
+          "cited_by": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Cited By",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "confirm_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm After"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/HypothesisEvent"
@@ -586,9 +770,55 @@
             "title": "Events",
             "type": "array"
           },
+          "identified_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identified On"
+          },
+          "indicators": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Indicators",
+            "type": "array"
+          },
           "mechanism": {
             "title": "Mechanism",
             "type": "string"
+          },
+          "metric_key": {
+            "title": "Metric Key",
+            "type": "string"
+          },
+          "reject_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject After"
+          },
+          "resolve_by": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolve By"
           },
           "slug": {
             "title": "Slug",
@@ -602,6 +832,10 @@
             "title": "Status",
             "type": "string"
           },
+          "test": {
+            "title": "Test",
+            "type": "string"
+          },
           "ticker": {
             "title": "Ticker",
             "type": "string"
@@ -613,13 +847,50 @@
           "statement",
           "mechanism",
           "status",
-          "events"
+          "confidence",
+          "identified_on",
+          "resolve_by",
+          "metric_key",
+          "test",
+          "confirm_after",
+          "reject_after",
+          "indicators",
+          "events",
+          "cited_by"
         ],
         "title": "Hypothesis",
         "type": "object"
       },
       "HypothesisEvent": {
+        "description": "One observation and the evaluation it left behind. The kind and the evaluation are None\nfor events stored before revision 0007.",
         "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "contradicting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contradicting"
+          },
           "evidence_id": {
             "title": "Evidence Id",
             "type": "string"
@@ -627,6 +898,24 @@
           "explanation": {
             "title": "Explanation",
             "type": "string"
+          },
+          "filing_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Filing Ids",
+            "type": "array"
+          },
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
           },
           "judgment": {
             "anyOf": [
@@ -644,6 +933,25 @@
             ],
             "title": "Judgment"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "opened",
+                  "test",
+                  "background",
+                  "indicator",
+                  "withdrawn",
+                  "deadline"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "metric_evidence_id": {
             "anyOf": [
               {
@@ -655,17 +963,71 @@
             ],
             "title": "Metric Evidence Id"
           },
+          "neutral": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Neutral"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "supporting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting"
           }
         },
         "required": [
           "evidence_id",
+          "kind",
+          "from_status",
           "status",
           "judgment",
           "explanation",
-          "metric_evidence_id"
+          "reason",
+          "confidence",
+          "supporting",
+          "contradicting",
+          "neutral",
+          "observed_at",
+          "metric_evidence_id",
+          "filing_ids"
         ],
         "title": "HypothesisEvent",
         "type": "object"
@@ -691,6 +1053,7 @@
           "unit": {
             "enum": [
               "ratio",
+              "multiple",
               "USD"
             ],
             "title": "Unit",
@@ -709,6 +1072,13 @@
       },
       "MetricEvidence": {
         "properties": {
+          "cited_by": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Cited By",
+            "type": "array"
+          },
           "engine_version": {
             "title": "Engine Version",
             "type": "string"
@@ -724,8 +1094,22 @@
             "title": "Is Current",
             "type": "boolean"
           },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
           "metric": {
             "$ref": "#/components/schemas/MetricDefinition"
+          },
+          "peer_groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Peer Groups",
+            "type": "array"
           },
           "point": {
             "$ref": "#/components/schemas/MetricPoint"
@@ -733,6 +1117,16 @@
           "ticker": {
             "title": "Ticker",
             "type": "string"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FigureValidation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -741,7 +1135,11 @@
           "point",
           "engine_version",
           "is_current",
-          "inputs"
+          "validation",
+          "limitations",
+          "inputs",
+          "peer_groups",
+          "cited_by"
         ],
         "title": "MetricEvidence",
         "type": "object"
@@ -779,6 +1177,16 @@
             "title": "Source",
             "type": "string"
           },
+          "validation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FigureValidation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "value": {
             "title": "Value",
             "type": "string"
@@ -787,6 +1195,7 @@
         "required": [
           "alias",
           "concept",
+          "validation",
           "quarter",
           "source",
           "value",
@@ -1173,6 +1582,130 @@
         "title": "Section",
         "type": "object"
       },
+      "SegmentGrowth": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth"
+          },
+          "growth_high": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth High"
+          },
+          "growth_low": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth Low"
+          },
+          "revenue": {
+            "title": "Revenue",
+            "type": "string"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "string"
+          },
+          "shown_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Growth"
+          },
+          "shown_revenue": {
+            "title": "Shown Revenue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "segment",
+          "revenue",
+          "shown_revenue",
+          "growth",
+          "growth_low",
+          "growth_high",
+          "shown_growth",
+          "evidence"
+        ],
+        "title": "SegmentGrowth",
+        "type": "object"
+      },
+      "SegmentReport": {
+        "description": "Revenue growth by segment, both years from one filing, or why it is withheld.",
+        "properties": {
+          "filing": {
+            "$ref": "#/components/schemas/Filing"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentGrowth"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "withheld": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withheld"
+          }
+        },
+        "required": [
+          "filing",
+          "period_start",
+          "period_end",
+          "withheld",
+          "segments"
+        ],
+        "title": "SegmentReport",
+        "type": "object"
+      },
       "SourceFact": {
         "description": "A value exactly as a filing states it.",
         "properties": {
@@ -1186,6 +1719,16 @@
           },
           "filing": {
             "$ref": "#/components/schemas/Filing"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiledValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "period_end": {
             "format": "date",
@@ -1235,7 +1778,8 @@
           "unit",
           "period_start",
           "period_end",
-          "filing"
+          "filing",
+          "original"
         ],
         "title": "SourceFact",
         "type": "object"
@@ -1320,6 +1864,23 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationReport": {
+        "description": "Every checked figure of a company. Empty if `wi validate` never ran.",
+        "properties": {
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/FigureValidation"
+            },
+            "title": "Figures",
+            "type": "array"
+          }
+        },
+        "required": [
+          "figures"
+        ],
+        "title": "ValidationReport",
         "type": "object"
       }
     }
@@ -1596,6 +2157,116 @@
         ]
       }
     },
+    "/api/v1/companies/{ticker}/segments": {
+      "get": {
+        "operationId": "get_company_segments_api_v1_companies__ticker__segments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9.-]{0,9}$",
+              "title": "Ticker",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SegmentReport"
+                  },
+                  "title": "Response Get Company Segments Api V1 Companies  Ticker  Segments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revenue growth by segment, from each report's own figures",
+        "tags": [
+          "companies"
+        ]
+      }
+    },
+    "/api/v1/companies/{ticker}/validation": {
+      "get": {
+        "operationId": "get_company_validation_api_v1_companies__ticker__validation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9.-]{0,9}$",
+              "title": "Ticker",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Which figures were checked against printed statements, and with what result",
+        "tags": [
+          "companies"
+        ]
+      }
+    },
     "/api/v1/coverage": {
       "get": {
         "operationId": "get_coverage_api_v1_coverage_get",
@@ -1630,7 +2301,7 @@
             "name": "evidence_id",
             "required": true,
             "schema": {
-              "pattern": "^[MFH][1-9]\\d{0,17}$",
+              "pattern": "^[MFHX][1-9]\\d{0,17}$",
               "title": "Evidence Id",
               "type": "string"
             }

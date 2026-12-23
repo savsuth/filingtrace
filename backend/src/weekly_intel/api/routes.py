@@ -57,6 +57,30 @@ def get_company_metrics(db: Db, ticker: Ticker) -> list[schemas.MetricSeries]:
     return queries.metric_series(db, ticker)
 
 
+@router.get(
+    "/companies/{ticker}/segments",
+    tags=["companies"],
+    responses=NOT_FOUND,
+    summary="Revenue growth by segment, from each report's own figures",
+)
+def get_company_segments(db: Db, ticker: Ticker) -> list[schemas.SegmentReport]:
+    _found(queries.company(db, ticker), f"company {ticker}")
+    return queries.segments(db, ticker)
+
+
+@router.get(
+    "/companies/{ticker}/validation",
+    tags=["companies"],
+    responses=NOT_FOUND,
+    summary="Which figures were checked against printed statements, and with what result",
+)
+def get_company_validation(db: Db, ticker: Ticker) -> schemas.ValidationReport:
+    _found(queries.company(db, ticker), f"company {ticker}")
+    return schemas.ValidationReport(
+        figures=sorted(queries.validations(db, ticker.upper()).values(), key=lambda v: v.figure)
+    )
+
+
 @router.get("/metrics", tags=["companies"], summary="Definitions of the calculated metrics")
 def list_metrics(db: Db) -> list[schemas.MetricDefinition]:
     return queries.metric_definitions(db)
@@ -120,7 +144,7 @@ def list_hypotheses(db: Db) -> list[schemas.Hypothesis]:
     summary="What a claim rests on, back to the filed facts",
 )
 def get_evidence(
-    db: Db, evidence_id: Annotated[str, Path(pattern=r"^[MFH][1-9]\d{0,17}$")]
+    db: Db, evidence_id: Annotated[str, Path(pattern=r"^[MFHX][1-9]\d{0,17}$")]
 ) -> schemas.Evidence:
     found = queries.evidence(db, evidence_id[0], int(evidence_id[1:]))
     return _found(found, f"evidence {evidence_id}")

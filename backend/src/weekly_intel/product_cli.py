@@ -6,6 +6,7 @@ Only ``--ai`` sends anything anywhere: the fact sheet, to the Anthropic API.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -13,6 +14,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from weekly_intel.analyze.config import load_metrics
 from weekly_intel.db.runs import runtime_provenance
 from weekly_intel.db.session import create_db_engine
 from weekly_intel.document_store import DocumentStore
@@ -29,8 +31,13 @@ from weekly_intel.pipeline import MixedDataError, Pipeline, last_full_week
 from weekly_intel.publish.briefing import Published
 from weekly_intel.reports import coverage_report
 from weekly_intel.settings import Settings, load_settings
+from weekly_intel.spike_a.scope import SPIKE_A
 from weekly_intel.synthetic.dataset import write_dataset
+from weekly_intel.universe import load_universe
+from weekly_intel.universe_report import render_universe
+from weekly_intel.validate.config import load_rules
 from weekly_intel.validate.report import render
+from weekly_intel.validate.template import TemplateError, render_template, write_template
 
 AddParser = Callable[..., argparse.ArgumentParser]
 
@@ -201,6 +208,41 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 1 if report.contradictions else 0
 
 
+def cmd_transcription_template(args: argparse.Namespace) -> int:
+    evidence = Path(args.evidence)
+    try:
+        with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+            ticker, form = render_template(
+                connection,
+                args.accession,
+                load_rules(pipeline.config_dir),
+                pipeline.metrics,
+                evidence=evidence,
+                page=args.page,
+                comparatives=args.comparatives,
+            )
+        out = Path(args.out) if args.out else evidence / f"{ticker}.{args.accession}.yaml"
+        write_template(out, form)
+    except (TemplateError, OSError) as exc:
+        print(f"no template: {exc}", file=sys.stderr)
+        return 1
+    print(f"ok: empty form written to {out}; what to do with it is at its top")
+    return 0
+
+
+def cmd_universe(args: argparse.Namespace) -> int:
+    """Only configuration is read, so it works without a database."""
+    config_dir = Path(os.environ.get("WI_CONFIG_DIR", "config"))
+    universe, metrics = load_universe(config_dir), load_metrics(config_dir)
+    rules = load_rules(config_dir)
+    metrics.check_universe(universe)
+    rules.check(metrics, universe)
+    scope = {c.cik for c in SPIKE_A.companies}
+    stage_1 = [c.ticker for c in universe.companies if c.cik in scope]
+    print(render_universe(universe, metrics, rules, stage_1), end="")
+    return 0
+
+
 def cmd_synthetic_write(args: argparse.Namespace) -> int:
     settings = load_settings()
     out = Path(args.out)
@@ -284,6 +326,24 @@ def add_product_commands(add_parser: AddParser) -> None:
     )
     validate.add_argument("--out", help="write validation.md and validation.json here")
     validate.set_defaults(func=cmd_validate)
+
+    template = add_parser(
+        "transcription-template", help="an empty form for reading one filing's printed statements"
+    )
+    template.add_argument("--accession", required=True, help="a stored filing")
+    template.add_argument(
+        "--evidence", default="data/evidence", help="where the pages are (default: %(default)s)"
+    )
+    template.add_argument("--page", help="the saved page in it, to fill in its hash")
+    template.add_argument(
+        "--comparatives", action="store_true", help="also the same periods of the year before"
+    )
+    template.add_argument("--out", help="the form (default: beside the pages); never replaced")
+    template.set_defaults(func=cmd_transcription_template)
+
+    add_parser(
+        "universe", help="the configured companies, what applies to each and what does not"
+    ).set_defaults(func=cmd_universe)
 
     briefing = add_parser("briefing", help="publish one week's briefing")
     _add_week_options(briefing)

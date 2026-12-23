@@ -6,8 +6,16 @@
 #     ticker: NVDA
 #     statement: What is claimed.
 #     mechanism: Why it would be true.
-#     metric: operating_margin          (a key of metrics.yaml)
+#     metric: operating_margin          (a key of metrics.yaml; it decides the status)
 #     comparison: above                 (above or below)
 #     threshold: "0.30"
-#     since: 2026-10-01                 (quarters ending before this are not evidence)
+#     identified_on: 2026-10-01         (the day it is written; what was public by then is
+#                                        recorded as background and never counts for it)
+#     since: 2026-01-01                 (quarters ending before this are not looked at)
+#     resolution:                       (set before the evidence arrives)
+#       confirm_after: 6                (supporting quarters in all that settle it)
+#       reject_after: 3                 (contradicting quarters in all that settle it)
+#       by: 2028-12-31                  (the horizon: undecided by then is inconclusive)
+#     indicators:                       (optional; they change the confidence, not the status)
+#       - {ticker: AMD, metric: operating_margin, comparison: above, threshold: "0.10", bearing: supports}
 hypotheses: []

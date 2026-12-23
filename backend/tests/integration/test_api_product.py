@@ -22,6 +22,7 @@ WEEK = "2026-12-14"
 
 @pytest.fixture(scope="module")
 def client(computed: Pipeline) -> Iterator[TestClient]:
+    computed.briefing(date(2026, 8, 10))
     computed.briefing(date.fromisoformat(WEEK))
     url = computed.engine.url.render_as_string(hide_password=False)
     app = create_app(
@@ -67,9 +68,63 @@ def test_every_claim_leads_to_filings(client: TestClient) -> None:
         if identity.startswith("M"):
             inputs = found["metric"]["inputs"]
             assert inputs
+            assert found["metric"]["cited_by"]
+            assert found["metric"]["limitations"]  # nothing synthetic is ever validated
             for item in inputs:
                 assert len(item["facts"]) == (2 if item["source"] == "calculated" else 1)
                 assert all(f["filing"]["accession_no"] for f in item["facts"])
+
+
+def test_a_restated_fact_shows_the_amount_it_replaced(client: TestClient) -> None:
+    report = next(
+        claim
+        for section in get(client, "briefings/2026-08-10")["sections"]
+        for claim in section["claims"]
+        if "restated revenue for" in claim["text"]
+    )
+    latest = next(i for i in report["evidence_ids"] if i.startswith("X"))
+    found = get(client, f"evidence/{latest}")["fact"]
+
+    assert found["segment"] is None
+    assert found["fact"]["original"]["value"] != found["fact"]["value"]
+    first, now = found["fact"]["original"]["filing"], found["fact"]["filing"]
+    assert first["accepted_at"] < now["accepted_at"]
+
+
+def test_a_hypothesis_leads_to_filings_and_briefings(client: TestClient) -> None:
+    found = {h["slug"]: h for h in get(client, "hypotheses")}["dogwood-margin-widens"]
+
+    assert (found["status"], found["confirm_after"]) == ("confirmed", 3)
+    tests = [e for e in found["events"] if e["kind"] == "test"]
+    assert all(e["filing_ids"] and e["reason"] for e in tests)
+    assert found["cited_by"]
+    assert get(client, f"evidence/{tests[0]['filing_ids'][0]}")["filing"]["ticker"] == "ZDOGW"
+
+
+def test_shares_are_not_shown_as_dollars(client: TestClient) -> None:
+    metrics = {s["metric"]["key"]: s for s in get(client, "companies/ZALDR/metrics")}
+    latest = metrics["diluted_share_change_yoy"]["points"][-1]
+    found = get(client, f"evidence/{latest['evidence_id']}")["metric"]
+
+    assert {i["shown"].rpartition(" ")[2] for i in found["inputs"]} == {"shares"}
+    assert {f["shown"].rpartition(" ")[2] for i in found["inputs"] for f in i["facts"]} == {
+        "shares"
+    }
+
+
+def test_segments_come_from_one_report_each(client: TestClient) -> None:
+    reports = get(client, "companies/ZALDR/segments")
+
+    assert reports[0]["withheld"] is None
+    for segment in reports[0]["segments"]:
+        [now, _] = (get(client, f"evidence/{i}")["fact"] for i in segment["evidence"])
+        assert now["segment"] == f"{segment['segment']}Member"
+        assert now["fact"]["value"] == segment["revenue"]
+
+
+def test_figures_never_checked_say_so(client: TestClient) -> None:
+    assert get(client, "companies/ZALDR/validation") == {"figures": []}
+    assert {str(row["validation"]) for row in get(client, "coverage")} == {"{}"}
 
 
 def test_exact_values_travel_as_strings(client: TestClient) -> None:
@@ -127,6 +182,9 @@ def test_the_markdown_is_the_stored_briefing(client: TestClient) -> None:
         "evidence/M999999",
         "evidence/F999999",
         "evidence/H999999",
+        "evidence/X999999",
+        "companies/NOPE/segments",
+        "companies/NOPE/validation",
     ],
 )
 def test_unknown_things_are_problem_details(client: TestClient, path: str) -> None:

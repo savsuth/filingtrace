@@ -38,7 +38,7 @@ class Metric(_Model):
     name: str = Field(min_length=1)
     category: Literal["growth", "margin", "cash_flow", "balance_sheet", "investment"]
     applies_to: tuple[Archetype, ...] = Field(min_length=1)
-    unit: Literal["ratio", "USD"]
+    unit: Literal["ratio", "multiple", "USD"]
     formula: str
     direction: Literal["up", "down", "none"]
 
@@ -55,8 +55,10 @@ class Metric(_Model):
 
 class SignalRule(_Model):
     metric: Key
-    against: Literal["previous_quarter", "year_ago"]
+    against: Literal["previous_quarter", "year_ago", "zero"]
     threshold: Decimal = Field(gt=0)
+    up: str = Field(min_length=1)
+    down: str = Field(min_length=1)
 
 
 class MetricsConfig(_Model):

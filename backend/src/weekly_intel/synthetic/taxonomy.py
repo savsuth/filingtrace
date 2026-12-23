@@ -79,6 +79,7 @@ US_GAAP = (
     Element("OperatingIncomeLoss", balance="credit"),
     Element("NetIncomeLoss", balance="credit"),
     Element("EarningsPerShareDiluted", type="perShare"),
+    Element("WeightedAverageNumberOfDilutedSharesOutstanding", type="shares"),
     Element("NetCashProvidedByUsedInOperatingActivities"),
     Element("PaymentsToAcquirePropertyPlantAndEquipment", balance="credit"),
     Element("InterestIncomeExpenseNet", balance="credit"),
@@ -89,6 +90,10 @@ US_GAAP = (
     _instant("DebtCurrent", "credit"),
     _instant("LongTermDebtNoncurrent", "credit"),
     _instant("StockholdersEquity", "credit"),
+    _instant("AssetsCurrent", "debit"),
+    _instant("LiabilitiesCurrent", "credit"),
+    _instant("AccountsReceivableNetCurrent", "debit"),
+    _instant("InventoryNet", "debit"),
     _instant("Deposits", "credit"),
     Element(
         "StatementBusinessSegmentsAxis",
@@ -194,7 +199,8 @@ def linkbase(*links: str) -> bytes:
 
 
 def _core() -> bytes:
-    types = {"monetary": "xs:decimal", "perShare": "xs:decimal", "string": "xs:string"}
+    numeric = dict.fromkeys(("monetary", "perShare", "shares"), "xs:decimal")
+    types = {**numeric, "string": "xs:string"}
     extra = "\n".join(
         f'<xs:complexType name="{name}ItemType"><xs:simpleContent><xs:extension base="{base}"/>'
         "</xs:simpleContent></xs:complexType>"

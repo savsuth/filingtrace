@@ -62,6 +62,7 @@ STANDARD_TAGS = {
     "operating_income": "OperatingIncomeLoss",
     "net_income": "NetIncomeLoss",
     "eps_diluted": "EarningsPerShareDiluted",
+    "diluted_shares": "WeightedAverageNumberOfDilutedSharesOutstanding",
     "operating_cash_flow": "NetCashProvidedByUsedInOperatingActivities",
     "capital_expenditure": "PaymentsToAcquirePropertyPlantAndEquipment",
 }
@@ -71,6 +72,10 @@ STANDARD_BALANCES = {
     "debt_current": "DebtCurrent",
     "long_term_debt": "LongTermDebtNoncurrent",
     "stockholders_equity": "StockholdersEquity",
+    "current_assets": "AssetsCurrent",
+    "current_liabilities": "LiabilitiesCurrent",
+    "receivables": "AccountsReceivableNetCurrent",
+    "inventory": "InventoryNet",
 }
 BANK_TAGS = {
     "revenue": "Revenues",
@@ -79,6 +84,7 @@ BANK_TAGS = {
     "credit_loss_provision": "ProvisionForLoanLeaseAndOtherLosses",
     "net_income": "NetIncomeLoss",
     "eps_diluted": "EarningsPerShareDiluted",
+    "diluted_shares": "WeightedAverageNumberOfDilutedSharesOutstanding",
 }
 BANK_BALANCES = {
     "total_assets": "Assets",
@@ -94,6 +100,7 @@ LABELS = {
     "operating_income": "Operating income",
     "net_income": "Net income",
     "eps_diluted": "Diluted earnings per share",
+    "diluted_shares": "Weighted average diluted shares",
     "operating_cash_flow": "Net cash provided by operating activities",
     "capital_expenditure": "Purchases of property and equipment",
     "total_assets": "Total assets",
@@ -101,6 +108,10 @@ LABELS = {
     "debt_current": "Short-term debt and current portion of long-term debt",
     "long_term_debt": "Long-term debt",
     "stockholders_equity": "Total stockholders' equity",
+    "current_assets": "Total current assets",
+    "current_liabilities": "Total current liabilities",
+    "receivables": "Accounts receivable, net",
+    "inventory": "Inventories",
     "net_interest_income": "Net interest income",
     "noninterest_expense": "Total noninterest expense",
     "credit_loss_provision": "Provision for credit losses",
@@ -121,7 +132,7 @@ class SyntheticCompany:
     first_start: date
     week_based: bool
     filing_lag: int  # days from quarter end to a 10-Q; a 10-K takes 14 more
-    shares: int  # diluted, in millions
+    shares: int  # diluted, in millions, in the first quarter
     revenue: tuple[int, ...]  # USD millions, one per fiscal quarter
     ratios: Mapping[str, tuple[int, int]]  # percent of revenue in the first and last quarter
     balances: Mapping[str, tuple[int, int]]  # percent of revenue in the first and last quarter
@@ -130,8 +141,10 @@ class SyntheticCompany:
     """Quarter index: (first filing index that shows it, change in revenue and income)."""
     unreadable: frozenset[int] = frozenset()  # filings using a namespace nobody knows
     unlabelled: frozenset[int] = frozenset()  # filings whose label linkbase is not at hand
-    segments: Mapping[str, int] = field(default_factory=lambda: {})
-    """Extension member: its percent of revenue."""
+    segments: Mapping[str, tuple[int, int]] = field(default_factory=lambda: {})
+    """Extension member: its percent of revenue in the first and last quarter. The last member
+    has what the others leave."""
+    share_drift: int = 0  # tenths of a percent a quarter: buybacks below zero, dilution above
 
     @property
     def cik(self) -> str:
@@ -158,6 +171,20 @@ class SyntheticCompany:
             result["gross_profit"] = result["revenue"] - result["cost_of_revenue"]
             result["operating_expenses"] = result["gross_profit"] - result["operating_income"]
         return {k: v for k, v in result.items() if k not in self.omitted}
+
+    def shares_at(self, index: int) -> int:
+        return self.shares + self.shares * self.share_drift * index // 1000
+
+    def segment_revenue(self, index: int, filing: int) -> dict[str, int]:
+        whole = self.values(index, filing)["revenue"]
+        last = len(self.revenue) - 1
+        *others, rest = self.segments
+        found = {
+            m: whole * (a * (last - index) + b * index) // (100 * last)
+            for m, (a, b) in self.segments.items()
+            if m in others
+        }
+        return {**found, rest: whole - sum(found.values())}
 
     def balance(self, index: int) -> dict[str, int]:
         return self._shares(self.balances, index)
@@ -188,8 +215,11 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
         {
             "total_assets": (520, 480), "cash_and_equivalents": (90, 110), "debt_current": (9, 6),
             "long_term_debt": (60, 30), "stockholders_equity": (330, 350),
+            "current_assets": (210, 230), "current_liabilities": (100, 95),
+            "receivables": (55, 58), "inventory": (40, 41),
         },
-        segments={"ComputeMember": 70, "DevicesMember": 30},
+        segments={"ComputeMember": (62, 78), "DevicesMember": (38, 22)},
+        share_drift=-5,
     ),
     SyntheticCompany(
         "ZBRCH", "Birch Silicon (synthetic)", 2, "standard", "synthetic_chips",
@@ -203,6 +233,8 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
         {
             "total_assets": (610, 640), "cash_and_equivalents": (120, 70), "debt_current": (14, 22),
             "long_term_debt": (110, 150), "stockholders_equity": (340, 320),
+            "current_assets": (240, 250), "current_liabilities": (110, 140),
+            "receivables": (50, 66), "inventory": (45, 85),
         },
         unlabelled=frozenset({8}),
     ),
@@ -218,6 +250,8 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
         {
             "total_assets": (700, 680), "cash_and_equivalents": (60, 75), "debt_current": (20, 17),
             "long_term_debt": (180, 160), "stockholders_equity": (300, 320),
+            "current_assets": (200, 205), "current_liabilities": (120, 118),
+            "receivables": (60, 60), "inventory": (70, 88),
         },
         restated={5: (9, -40)},
     ),
@@ -233,6 +267,8 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
         {
             "total_assets": (450, 500), "cash_and_equivalents": (100, 80), "debt_current": (11, 16),
             "long_term_debt": (90, 120), "stockholders_equity": (260, 270),
+            "current_assets": (180, 170), "current_liabilities": (105, 120),
+            "receivables": (70, 72),
         },
         omitted=frozenset({"gross_profit"}),
     ),
@@ -248,7 +284,10 @@ COMPANIES: tuple[SyntheticCompany, ...] = (
         {
             "total_assets": (560, 540), "cash_and_equivalents": (80, 95), "debt_current": (5, 5),
             "long_term_debt": (70, 60), "stockholders_equity": (330, 340),
+            "current_assets": (170, 175), "current_liabilities": (90, 92),
+            "receivables": (65, 66),
         },
+        share_drift=9,
         omitted=frozenset({"research_and_development"}),
         unreadable=frozenset({9}),
     ),
@@ -273,28 +312,90 @@ GROUPS = {
     "synthetic_banks": ("Synthetic banks", "One invented bank."),
 }
 
-HYPOTHESES = [
+_INVENTED = "Invented for the synthetic dataset. Not a research claim."
+HYPOTHESES = [  # one for each way a hypothesis can go
     {
         "slug": "alder-growth-persists",
         "ticker": "ZALDR",
         "statement": "Alder Devices (synthetic) keeps growing revenue by more than 30% a year.",
-        "mechanism": "Invented for the synthetic dataset. Not a research claim.",
+        "mechanism": _INVENTED,
         "metric": "revenue_growth_yoy",
         "comparison": "above",
         "threshold": "0.30",
-        "since": date(2025, 7, 1),
+        "identified_on": date(2025, 7, 1),
+        "since": date(2025, 1, 1),
+        "resolution": {"confirm_after": 8, "reject_after": 3, "by": date(2027, 12, 31)},
+        "indicators": [
+            {"metric": "capex_growth_gap_yoy", "comparison": "above", "threshold": "0.25",
+             "bearing": "contradicts"},
+        ],
     },
     {
         "slug": "birch-margin-holds",
         "ticker": "ZBRCH",
         "statement": "Birch Silicon (synthetic) keeps its operating margin above 28%.",
-        "mechanism": "Invented for the synthetic dataset. Not a research claim.",
+        "mechanism": _INVENTED,
         "metric": "operating_margin",
         "comparison": "above",
         "threshold": "0.28",
-        "since": date(2025, 2, 1),
+        "identified_on": date(2025, 3, 1),
+        "since": date(2025, 1, 1),
+        "resolution": {"confirm_after": 8, "reject_after": 6, "by": date(2027, 12, 31)},
+        "indicators": [
+            {"metric": "inventory_growth_gap_yoy", "comparison": "below", "threshold": "0.10"},
+            {"ticker": "ZALDR", "metric": "operating_margin", "comparison": "above",
+             "threshold": "0.30"},
+        ],
     },
-]
+    {
+        "slug": "cedar-growth-returns",
+        "ticker": "ZCEDR",
+        "statement": "Cedar Chips (synthetic) grows revenue by more than 3% a year.",
+        "mechanism": _INVENTED,
+        "metric": "revenue_growth_yoy",
+        "comparison": "above",
+        "threshold": "0.03",
+        "identified_on": date(2025, 4, 1),
+        "since": date(2025, 1, 1),
+        "resolution": {"confirm_after": 6, "reject_after": 4, "by": date(2027, 12, 31)},
+    },
+    {
+        "slug": "dogwood-margin-widens",
+        "ticker": "ZDOGW",
+        "statement": "Dogwood Software (synthetic) earns an operating margin above 31%.",
+        "mechanism": _INVENTED,
+        "metric": "operating_margin",
+        "comparison": "above",
+        "threshold": "0.31",
+        "identified_on": date(2025, 10, 1),
+        "since": date(2025, 7, 1),
+        "resolution": {"confirm_after": 3, "reject_after": 3, "by": date(2027, 6, 30)},
+    },
+    {
+        "slug": "elm-margin-doubles",
+        "ticker": "ZELMS",
+        "statement": "Elm Systems (synthetic) earns an operating margin above 40%.",
+        "mechanism": _INVENTED,
+        "metric": "operating_margin",
+        "comparison": "above",
+        "threshold": "0.40",
+        "identified_on": date(2025, 7, 1),
+        "since": date(2025, 7, 1),
+        "resolution": {"confirm_after": 3, "reject_after": 3, "by": date(2026, 12, 31)},
+    },
+    {
+        "slug": "fir-costs-fall",
+        "ticker": "ZFIRB",
+        "statement": "Fir Bank (synthetic) brings its efficiency ratio below 57%.",
+        "mechanism": _INVENTED,
+        "metric": "efficiency_ratio",
+        "comparison": "below",
+        "threshold": "0.57",
+        "identified_on": date(2025, 4, 1),
+        "since": date(2025, 1, 1),
+        "resolution": {"confirm_after": 5, "reject_after": 5, "by": date(2025, 12, 31)},
+    },
+]  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -309,6 +410,11 @@ class _Fact:
     @property
     def per_share(self) -> bool:
         return self.key == "eps_diluted"
+
+    @property
+    def unit(self) -> str:
+        """The id of its unit in the instance."""
+        return {"eps_diluted": "usdPerShare", "diluted_shares": "shares"}.get(self.key, "usd")
 
     @property
     def lexical(self) -> str:
@@ -335,13 +441,16 @@ def _filing_facts(company: SyntheticCompany, index: int) -> list[_Fact]:
         start, end = company.bounds(first)[0], company.bounds(last)[1]
         rows = [company.values(i, index) for i in range(first, last + 1)]
         totals = {key: Decimal(sum(row[key] for row in rows)) for key in rows[0]}
-        totals["eps_diluted"] = round(totals["net_income"] / company.shares, 2)
+        average = Decimal(sum(map(company.shares_at, range(first, last + 1)))) / (last + 1 - first)
+        totals["diluted_shares"] = Decimal(round(average))
+        totals["eps_diluted"] = round(totals["net_income"] / totals["diluted_shares"], 2)
         facts.extend(_Fact(k, tags[k], start, end, v) for k, v in totals.items() if k in keys)
-        facts.extend(
-            _Fact("revenue", tags["revenue"], start, end, totals["revenue"] * share / 100, member)
-            for member, share in company.segments.items()
-            if last == index and totals["revenue"] * share % 100 == 0
-        )
+        if company.segments:  # this year and, as filings do, the same months a year before
+            parts = [company.segment_revenue(i, index) for i in range(first, last + 1)]
+            facts.extend(
+                _Fact("revenue", tags["revenue"], start, end, Decimal(sum(p[m] for p in parts)), m)
+                for m in company.segments
+            )
 
     everything = set(tags)
     for year_back in (0, 4):
@@ -407,7 +516,7 @@ def _instance(company: SyntheticCompany, index: int, facts: Sequence[_Fact]) -> 
     }
     rows = [f'<dei:{k} contextRef="{cover}">{v}</dei:{k}>' for k, v in labels.items()]
     for fact in facts:
-        unit, decimals = ("usdPerShare", "2") if fact.per_share else ("usd", "-6")
+        unit, decimals = fact.unit, "2" if fact.per_share else "-6"
         context = names[fact.start or date.min, fact.end, fact.member or ""]
         rows.append(
             f'<us-gaap:{fact.tag} contextRef="{context}" '
@@ -440,7 +549,10 @@ def _instance(company: SyntheticCompany, index: int, facts: Sequence[_Fact]) -> 
         '<xbrli:unit id="usdPerShare"><xbrli:divide><xbrli:unitNumerator>'
         "<xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unitNumerator><xbrli:unitDenominator>"
         "<xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator></xbrli:divide>"
-        "</xbrli:unit>\n" + "\n".join(rows) + "\n</xbrli:xbrl>\n"
+        "</xbrli:unit>\n"
+        '<xbrli:unit id="shares"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>\n'
+        + "\n".join(rows)
+        + "\n</xbrli:xbrl>\n"
     ).encode()
 
 
@@ -529,7 +641,7 @@ def _statement(company: SyntheticCompany, form: str, end: date, facts: Sequence[
     return (
         f"<!DOCTYPE html>\n{BANNER}\n<title>{company.name} {form}</title>\n"
         f"<p>SYNTHETIC {form} of {company.name} for the period ended {end}. "
-        "In millions of US dollars, except per share.</p>\n"
+        "In millions of US dollars and of shares, except per share.</p>\n"
         f"<table>\n<tr><th></th>{head}</tr>\n{rows}\n</table>\n"
     ).encode()
 
@@ -593,7 +705,7 @@ def _write_filing(
                 "label": LABELS[f.key],
                 "printed": f.printed,
                 "scale": 1 if f.per_share else 1_000_000,
-                "unit": "USD/share" if f.per_share else "USD",
+                "unit": {"usdPerShare": "USD/share", "shares": "shares"}.get(f.unit, "USD"),
                 "outflow": f.key == "capital_expenditure",
                 "start": f.start,
                 "end": f.end,
