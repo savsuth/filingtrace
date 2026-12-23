@@ -16,7 +16,11 @@ from pathlib import Path
 from weekly_intel.db.runs import runtime_provenance
 from weekly_intel.db.session import create_db_engine
 from weekly_intel.document_store import DocumentStore
-from weekly_intel.extract.taxonomy_library import TaxonomyLibrary
+from weekly_intel.extract.taxonomy_library import (
+    TaxonomyLibrary,
+    TaxonomyLibraryError,
+    add_documents,
+)
 from weekly_intel.ingest.bridge import BridgeError, assess, read_collection, write_packages
 from weekly_intel.ingest.filings import SYNTHETIC_CIK_PREFIX, FilingPackageError, read_packages
 from weekly_intel.llm.gateway import ModelGateway, anthropic_transport
@@ -84,14 +88,21 @@ def cmd_bridge_inspect(args: argparse.Namespace) -> int:
     library = TaxonomyLibrary.open(load_settings().taxonomies_dir)
     print(f"run {collection.run_id}: {collection.mode}, {collection.state}")
     print(f"standard taxonomies: {len(library)} documents, {library.origin or 'none supplied'}")
+    not_supplied: set[str] = set()
     for filing in collection.filings:
         package = filing.package
+        found = assess(collection, filing, library)
+        not_supplied.update(found.not_supplied)
         print(
             f"{filing.ticker:>6}  {package.form:<6} {package.period_of_report}  "
-            f"{package.accession_no}  {assess(collection, filing, library)}"
+            f"{package.accession_no}  {found.text}"
         )
         if filing.not_collected:
             print(f"{'':>8}listed but not collected: {', '.join(filing.not_collected)}")
+    if not_supplied:
+        print("standard documents to supply with wi taxonomy add (they may name more):")
+        for location in sorted(not_supplied):
+            print(f"  {location}")
     if collection.refusal is not None:
         print(f"cannot be packaged: {collection.refusal}")
     return 0
@@ -113,6 +124,17 @@ def cmd_bridge_package(args: argparse.Namespace) -> int:
                 f"{filing.package.unavailable}"
             )
     print(f"next: wi ingest --from {args.out}")
+    return 0
+
+
+def cmd_taxonomy_add(args: argparse.Namespace) -> int:
+    root = load_settings().taxonomies_dir
+    try:
+        added = add_documents(root, Path(args.source), args.base_url)
+    except TaxonomyLibraryError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    print(f"ok: {added} new documents, {len(TaxonomyLibrary.open(root))} in {root}")
     return 0
 
 
@@ -230,6 +252,13 @@ def add_product_commands(add_parser: AddParser) -> None:
     package.add_argument("--run", required=True, help="the run's directory, <root>/runs/<id>")
     package.add_argument("--out", required=True, help="the package directory; kept between runs")
     package.set_defaults(func=cmd_bridge_package)
+
+    taxonomy = add_parser("taxonomy", help="standard taxonomies that filings import")
+    library = taxonomy.add_subparsers(dest="action", required=True)
+    add = library.add_parser("add", help="add a directory you downloaded; fetches nothing")
+    add.add_argument("--from", dest="source", required=True, help="the unpacked directory")
+    add.add_argument("--base-url", required=True, help="the address its content is published at")
+    add.set_defaults(func=cmd_taxonomy_add)
 
     extract = add_parser("extract-facts", help="read stored filings into facts")
     extract.add_argument("--retry-failed", action="store_true", help="read failed filings again")

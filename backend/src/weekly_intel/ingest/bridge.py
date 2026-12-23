@@ -26,6 +26,8 @@ from typing import Literal
 
 from weekly_intel.document_store import DocumentStore
 from weekly_intel.extract.facts import ExtractionError, extract_instance
+from weekly_intel.extract.filing_taxonomy import FilingTaxonomy
+from weekly_intel.extract.locations import is_url
 from weekly_intel.extract.taxonomy_library import TaxonomyLibrary
 from weekly_intel.ingest.extract_facts import ANNUAL, TAXONOMY_TYPES, check_library
 from weekly_intel.ingest.filings import (
@@ -184,11 +186,17 @@ def _bridged(
     return BridgedFiling(company.ticker, package, tuple(sorted(listed - {d.name for d in held})))
 
 
-def assess(collection: Collection, filing: BridgedFiling, library: TaxonomyLibrary) -> str:
+@dataclass(frozen=True)
+class Assessment:
+    text: str
+    not_supplied: tuple[str, ...] = ()  # standard documents a person has to add to the library
+
+
+def assess(collection: Collection, filing: BridgedFiling, library: TaxonomyLibrary) -> Assessment:
     """What extraction would say of the filing, without a database."""
     package = filing.package
     if package.unavailable is not None:
-        return f"unavailable: {package.unavailable}"
+        return Assessment(f"unavailable: {package.unavailable}")
     data = {f.filename: collection.store.read(f.sha256) for f in package.files}
     [instance] = (f.filename for f in package.files if f.sec_type in ("XML", "EX-101.INS"))
     try:
@@ -203,8 +211,20 @@ def assess(collection: Collection, filing: BridgedFiling, library: TaxonomyLibra
             annual=package.form in ANNUAL,
         )
     except ExtractionError as exc:
-        return f"refused: {exc}"
-    return f"readable: taxonomy {read.taxonomy.status}, {len(read.facts)} facts"
+        return Assessment(f"refused: {exc}", _not_supplied(exc.taxonomy))
+    text = f"readable: taxonomy {read.taxonomy.status}, {len(read.facts)} facts"
+    return Assessment(text, _not_supplied(read.taxonomy))
+
+
+def _not_supplied(taxonomy: FilingTaxonomy | None) -> tuple[str, ...]:
+    if taxonomy is None:
+        return ()
+    missing = (
+        f.subject
+        for f in taxonomy.findings
+        if f.code in ("missing_schema", "missing_linkbase") and is_url(f.subject)
+    )
+    return tuple(dict.fromkeys(missing))
 
 
 Written = Literal["written", "extended", "unchanged"]

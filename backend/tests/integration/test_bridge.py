@@ -36,8 +36,14 @@ from tests.spike_a_helpers import (
     snapshot_of,
 )
 from weekly_intel.collect.campaign import SecLedger
-from weekly_intel.extract.taxonomy_library import TaxonomyLibrary
-from weekly_intel.ingest.bridge import BridgeError, assess, read_collection, write_packages
+from weekly_intel.extract.taxonomy_library import TaxonomyLibrary, add_documents
+from weekly_intel.ingest.bridge import (
+    Assessment,
+    BridgeError,
+    assess,
+    read_collection,
+    write_packages,
+)
 from weekly_intel.ingest.filings import FilingPackageError
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.product_cli import cmd_bridge_inspect
@@ -377,12 +383,34 @@ def test_the_inspection_says_whether_each_filing_could_be_read(
     library = TaxonomyLibrary.open(real.taxonomies)
 
     answers = {
-        f.package.period_of_report: assess(collection, f, library) for f in collection.filings
+        f.package.period_of_report: assess(collection, f, library).text for f in collection.filings
     }
     assert answers[QUARTERS[4]].startswith("readable: taxonomy resolved")
     assert "missing_linkbase" in answers[QUARTERS[0]]
     bare = assess(collection, collection.filings[-1], TaxonomyLibrary.open(real.taxonomies / "x"))
-    assert "missing_schema" in bare
+    assert "missing_schema" in bare.text
+    assert "http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd" in bare.not_supplied
+    assert len(bare.not_supplied) > 3  # all of them, where the text names three
+
+
+def test_a_person_supplies_the_named_documents_and_the_filing_can_be_read(
+    corpus: dict[str, bytes], collector: Collector, tmp_path: Path
+) -> None:
+    collection = read_collection(collector.collect(corpus).run_dir)
+    published = standard_documents([2025, 2026])
+    library = tmp_path / "library"
+
+    def look() -> Assessment:
+        return assess(collection, collection.filings[-1], TaxonomyLibrary.open(library))
+
+    while missing := look().not_supplied:  # a supplied schema can import further ones
+        for location in missing:
+            base, _, name = location.rpartition("/")
+            download = tmp_path / "downloads" / hashlib.sha256(location.encode()).hexdigest()
+            download.mkdir(parents=True)  # fails if a document is asked for twice
+            (download / name).write_bytes(published[location])
+            assert add_documents(library, download, base) == 1
+    assert look().text.startswith("readable: taxonomy resolved")
 
 
 # --- The six companies of the mission, with the product's own configuration --------------------

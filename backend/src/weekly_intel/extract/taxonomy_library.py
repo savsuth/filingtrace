@@ -93,6 +93,9 @@ class TaxonomyLibrary(Mapping[str, bytes]):
             raise TaxonomyLibraryError(f"{path} does not match its sha256")
         return data
 
+    def document(self, location: str) -> _Document:
+        return self._documents[location]
+
     def __iter__(self) -> Iterator[str]:
         return iter(self._documents)
 
@@ -101,3 +104,40 @@ class TaxonomyLibrary(Mapping[str, bytes]):
 
     def __contains__(self, location: object) -> bool:
         return location in self._documents
+
+
+def add_documents(root: Path, source: Path, base_url: str) -> int:
+    """Copy every schema and linkbase under ``source`` into the ``official`` library ``root``.
+
+    ``source`` is a directory a person downloaded, and ``base_url`` the address its content
+    has at the publisher: ``source/elts/a.xsd`` becomes ``<base_url>/elts/a.xsd``. A location
+    that is already there keeps its bytes; other bytes for it are refused. Returns how many
+    were new.
+    """
+    base = base_url.rstrip("/")
+    if not is_url(base) or not source.is_dir():
+        raise TaxonomyLibraryError("give a directory, and the URL its content has")
+    library = TaxonomyLibrary.open(root)
+    if library.origin == "synthetic":
+        raise TaxonomyLibraryError(f"{root} holds invented taxonomies")
+    documents = {location: library.document(location) for location in library}
+    added = 0
+    for path in sorted(p for p in source.rglob("*") if p.suffix in (".xsd", ".xml")):
+        data = path.read_bytes()
+        location = f"{base}/{path.relative_to(source).as_posix()}"
+        digest = hashlib.sha256(data).hexdigest()
+        if (known := documents.get(location)) is not None:
+            if known.sha256 != digest:
+                raise TaxonomyLibraryError(f"{location} is already there with other content")
+            continue
+        file = f"files/{digest}{path.suffix}"
+        documents[location] = _Document(location=location, file=file, sha256=digest)
+        (root / "files").mkdir(parents=True, exist_ok=True)
+        (root / file).write_bytes(data)
+        added += 1
+    if added:
+        manifest = _Manifest(origin="official", documents=tuple(documents.values()))
+        temporary = root / f".{MANIFEST}.partial"
+        temporary.write_text(manifest.model_dump_json(indent=2) + "\n", "utf-8")
+        temporary.replace(root / MANIFEST)
+    return added

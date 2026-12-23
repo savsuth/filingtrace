@@ -16,7 +16,11 @@ import pytest
 from weekly_intel.extract.filing_taxonomy import FilingTaxonomy, resolve_filing_taxonomy
 from weekly_intel.extract.instance import read_instance_bytes
 from weekly_intel.extract.normalize import NormalizationConfig, normalize
-from weekly_intel.extract.taxonomy_library import TaxonomyLibrary, TaxonomyLibraryError
+from weekly_intel.extract.taxonomy_library import (
+    TaxonomyLibrary,
+    TaxonomyLibraryError,
+    add_documents,
+)
 from weekly_intel.synthetic.taxonomy import (
     ARCROLE,
     CORE,
@@ -446,3 +450,31 @@ def test_a_library_entry_must_be_a_url_and_a_file_inside(
     )
     with pytest.raises(TaxonomyLibraryError):
         TaxonomyLibrary.open(tmp_path)
+
+
+def test_a_downloaded_directory_becomes_part_of_the_library(tmp_path: Path) -> None:
+    download, library = tmp_path / "us-gaap", tmp_path / "library"
+    (download / "elts").mkdir(parents=True)
+    (download / "elts" / "a.xsd").write_bytes(b"<a/>")
+    (download / "readme.txt").write_bytes(b"not a taxonomy document")
+
+    assert add_documents(library, download, "https://taxonomy.example/2026/") == 1
+    assert add_documents(library, download, "https://taxonomy.example/2026") == 0
+    found = TaxonomyLibrary.open(library)
+    assert (found.origin, dict(found)) == (
+        "official",
+        {"https://taxonomy.example/2026/elts/a.xsd": b"<a/>"},
+    )
+
+    (download / "elts" / "a.xsd").write_bytes(b"<changed/>")
+    with pytest.raises(TaxonomyLibraryError, match="other content"):
+        add_documents(library, download, "https://taxonomy.example/2026")
+    with pytest.raises(TaxonomyLibraryError, match="URL"):
+        add_documents(library, download, "elts")
+
+
+def test_official_documents_are_not_added_to_an_invented_library(tmp_path: Path) -> None:
+    write_library(tmp_path / "library", standard_documents([2026]))
+    (tmp_path / "download").mkdir()
+    with pytest.raises(TaxonomyLibraryError, match="invented"):
+        add_documents(tmp_path / "library", tmp_path / "download", "https://taxonomy.example")
