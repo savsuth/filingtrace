@@ -1,0 +1,69 @@
+"""The ``wi`` product commands as an operator runs them, from dataset to Markdown."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine
+
+from tests.conftest import REPO_DIR
+from tests.integration.helpers import scalar
+from weekly_intel.cli import main
+from weekly_intel.pipeline import MixedDataError, UniverseNotLoadedError
+from weekly_intel.reports import coverage_report
+from weekly_intel.universe import load_universe
+
+pytestmark = pytest.mark.db
+
+
+def test_a_weekly_cycle_from_the_command_line(
+    migrated_database: str,
+    engine: Engine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data = tmp_path / "synthetic"
+    monkeypatch.setenv("WI_DATABASE_URL", migrated_database)
+    monkeypatch.setenv("WI_DOCUMENTS_DIR", str(tmp_path / "documents"))
+    monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
+    assert main(["synthetic", "write", "--out", str(data)]) == 0
+
+    with pytest.raises(MixedDataError):  # the real universe is configured
+        main(["synthetic", "load", "--data", str(data)])
+
+    with pytest.raises(UniverseNotLoadedError, match="wi ingest"):  # nothing is loaded yet
+        main(["weekly"])
+
+    monkeypatch.setenv("WI_CONFIG_DIR", str(data / "config"))
+    assert main(["ingest", "--from", str(data / "filings"), "--until", "2026-03-01"]) == 0
+    weekly = ["weekly", "--week", "2026-02-23", "--out", str(tmp_path / "briefing.md")]
+    assert main(weekly) == 0
+    assert "revision 1: written" in capsys.readouterr().out
+    assert main(weekly) == 0
+    assert "revision 1: unchanged" in capsys.readouterr().out
+    assert "SYNTHETIC DATA" in (tmp_path / "briefing.md").read_text("utf-8")
+    assert scalar(engine, "SELECT count(*) FROM briefing") == 1
+    assert scalar(engine, "SELECT count(*) FROM run WHERE status <> 'succeeded'") == 0
+
+    monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
+    with pytest.raises(MixedDataError):  # the real universe over synthetic rows
+        main(["weekly"])
+
+
+def test_a_week_must_be_a_monday(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["briefing", "--week", "2026-12-15"])
+    assert "not a Monday" in capsys.readouterr().err
+
+
+def test_coverage_names_every_company_without_data(engine: Engine) -> None:
+    """The real universe, of which nothing has been collected."""
+    universe = load_universe(REPO_DIR / "config")
+
+    report = coverage_report(engine, universe)
+
+    assert len(universe.enabled) == 20
+    assert report.count("no filings collected") == 20
+    assert report.endswith("0 of 20 companies have data")

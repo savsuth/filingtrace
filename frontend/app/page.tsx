@@ -1,46 +1,84 @@
-import { MetricLineChart } from "@/components/charts/metric-line-chart";
+import { ClaimList, PageHeader, Tag, TextLink, formatDate } from "@/components/page";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { apiGet } from "@/lib/api/client";
 
-export const dynamic = "force-dynamic";
-
-async function apiStatus(): Promise<string> {
-  try {
-    const health = await apiGet("/api/v1/health");
-    return `${health.status} (version ${health.version})`;
-  } catch {
-    return "unreachable";
-  }
+async function LatestBriefing({ week }: { week: string }) {
+  const briefing = await apiGet("/api/v1/briefings/{week}", { path: { week } });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Week of {formatDate(week)}</CardTitle>
+        <CardDescription>
+          Executive summary. <TextLink href={`/briefings/${week}`}>Read the whole briefing</TextLink>
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ClaimList claims={briefing.sections[0].claims} />
+      </CardContent>
+    </Card>
+  );
 }
 
-export default async function Home() {
-  const status = await apiStatus();
+export default async function Overview() {
+  const [status, companies] = await Promise.all([
+    apiGet("/api/v1/status"),
+    apiGet("/api/v1/companies"),
+  ]);
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-8">
-      <header>
-        <h1 className="text-2xl font-semibold">weekly-intel</h1>
-        <p className="text-muted-foreground">
-          Evidence-backed weekly company and industry intelligence. Milestone M0: foundations.
-        </p>
-      </header>
+    <>
+      <PageHeader title="Overview">
+        <span data-testid="data-status">
+          {status.companies_with_data} of {status.companies} companies have data, from{" "}
+          {status.filings} filings.
+        </span>
+      </PageHeader>
+      {status.latest_briefing_week ? (
+        <LatestBriefing week={status.latest_briefing_week} />
+      ) : (
+        <p>No briefing has been published yet.</p>
+      )}
       <Card>
         <CardHeader>
-          <CardTitle>System status</CardTitle>
-          <CardDescription>Read from the FastAPI backend through generated types.</CardDescription>
+          <CardTitle>Companies</CardTitle>
         </CardHeader>
         <CardContent>
-          <p data-testid="api-status">API: {status}</p>
+          {companies.length === 0 ? (
+            <p>No companies are loaded.</p>
+          ) : (
+            <Table>
+              <thead>
+                <TableRow>
+                  <TableHead>Ticker</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Latest quarter</TableHead>
+                  <TableHead>Latest filing</TableHead>
+                  <TableHead>Peer groups</TableHead>
+                </TableRow>
+              </thead>
+              <tbody>
+                {companies.map((company) => (
+                  <TableRow key={company.ticker}>
+                    <TableCell>
+                      <TextLink href={`/companies/${company.ticker}`}>{company.ticker}</TextLink>
+                    </TableCell>
+                    <TableCell>{company.name}</TableCell>
+                    <TableCell>{company.latest_quarter ?? "no data"}</TableCell>
+                    <TableCell>
+                      {company.latest_filing ? formatDate(company.latest_filing) : "none collected"}
+                    </TableCell>
+                    <TableCell className="flex flex-wrap gap-1">
+                      {company.peer_groups.map((group) => (
+                        <Tag key={group}>{group.replaceAll("_", " ")}</Tag>
+                      ))}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </tbody>
+            </Table>
+          )}
         </CardContent>
       </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Revenue</CardTitle>
-          <CardDescription>Charts appear once M1 has loaded filings.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <MetricLineChart label="Revenue" points={[]} />
-        </CardContent>
-      </Card>
-    </main>
+    </>
   );
 }

@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import ProgrammingError
 
-from tests.integration.helpers import insert_run
-from tests.integration.test_migrations import insert_fact, restate, seed
+from tests.integration.helpers import insert_run, role_engine
+from tests.integration.test_fact_lifecycle import CASH, Q1, Book
 
 pytestmark = pytest.mark.db
 
@@ -21,9 +21,7 @@ def execute_as(engine: Engine, role: str, statement: str, params: dict[str, obje
 
 
 def test_api_role_can_read_but_not_write(engine: Engine) -> None:
-    with engine.begin() as connection:
-        ids = seed(connection)
-        insert_fact(connection, ids, "1")
+    Book(engine).file({(CASH, Q1): "100"})
 
     with engine.begin() as connection:
         connection.execute(text("SET LOCAL ROLE weekly_intel_api"))
@@ -43,15 +41,17 @@ def test_api_role_can_read_but_not_write(engine: Engine) -> None:
     ["UPDATE fact SET value = 99 WHERE id = :id", "DELETE FROM fact WHERE id = :id"],
 )
 def test_pipeline_role_can_restate_but_never_rewrite_or_delete_facts(
-    engine: Engine, statement: str
+    migrated_database: str, engine: Engine, statement: str
 ) -> None:
-    with engine.begin() as connection:
-        ids = seed(connection)
-        original = insert_fact(connection, ids, "1")
-
-    with engine.begin() as connection:
-        connection.execute(text("SET LOCAL ROLE weekly_intel_pipeline"))
-        restate(connection, ids, original, "2")
+    pipeline = role_engine(migrated_database, "weekly_intel_pipeline")
+    try:
+        book = Book(engine, writer=pipeline)
+        book.file({(CASH, Q1): "100"})
+        original = book.current(CASH, Q1)["claim_id"]
+        book.file({(CASH, Q1): "200"})
+        assert book.current(CASH, Q1)["value"] == 200
+    finally:
+        pipeline.dispose()
 
     with pytest.raises(ProgrammingError, match="permission denied"):
         execute_as(engine, "weekly_intel_pipeline", statement, {"id": original})

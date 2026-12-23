@@ -1,0 +1,13 @@
+# Tracked hypotheses. Each needs a test that code can evaluate on a metric.
+#
+# Empty on purpose: a hypothesis is a research claim, and none can be written responsibly
+# before real filings have been collected. The format, one entry each:
+#   - slug: lower-case-with-dashes      (its identity; never reuse one)
+#     ticker: NVDA
+#     statement: What is claimed.
+#     mechanism: Why it would be true.
+#     metric: operating_margin          (a key of metrics.yaml)
+#     comparison: above                 (above or below)
+#     threshold: "0.30"
+#     since: 2026-10-01                 (quarters ending before this are not evidence)
+hypotheses: []

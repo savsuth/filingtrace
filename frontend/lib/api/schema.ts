@@ -4,6 +4,142 @@
  */
 
 export interface paths {
+    "/api/v1/briefings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Briefings */
+        get: operations["list_briefings_api_v1_briefings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/briefings/{week}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Briefing */
+        get: operations["get_briefing_api_v1_briefings__week__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/briefings/{week}.md": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The briefing as Markdown */
+        get: operations["download_briefing_api_v1_briefings__week__md_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Companies */
+        get: operations["list_companies_api_v1_companies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Company */
+        get: operations["get_company_api_v1_companies__ticker__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{ticker}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Company Metrics */
+        get: operations["get_company_metrics_api_v1_companies__ticker__metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Coverage */
+        get: operations["get_coverage_api_v1_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evidence/{evidence_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a claim rests on, back to the filed facts */
+        get: operations["get_evidence_api_v1_evidence__evidence_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -38,10 +174,281 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hypotheses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Hypotheses */
+        get: operations["list_hypotheses_api_v1_hypotheses_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Definitions of the calculated metrics */
+        get: operations["list_metrics_api_v1_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/peer-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Peer Groups */
+        get: operations["list_peer_groups_api_v1_peer_groups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/peer-groups/{slug}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare Peers */
+        get: operations["compare_peers_api_v1_peer_groups__slug__compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Status */
+        get: operations["get_status_api_v1_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Briefing */
+        Briefing: {
+            /** Claims */
+            claims: number;
+            /** Dropped Claims */
+            dropped_claims: number;
+            /** Is Provisional */
+            is_provisional: boolean;
+            /** Is Synthetic */
+            is_synthetic: boolean;
+            /** Knowledge Seq */
+            knowledge_seq: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "deterministic" | "ai";
+            model_call: components["schemas"]["ModelCall"] | null;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Revision */
+            revision: number;
+            /** Sections */
+            sections: components["schemas"]["Section"][];
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+        };
+        /** BriefingSummary */
+        BriefingSummary: {
+            /** Claims */
+            claims: number;
+            /** Is Provisional */
+            is_provisional: boolean;
+            /** Is Synthetic */
+            is_synthetic: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "deterministic" | "ai";
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+        };
+        /** Claim */
+        Claim: {
+            /**
+             * Author
+             * @enum {string}
+             */
+            author: "code" | "model";
+            /** Confidence */
+            confidence: ("low" | "medium" | "high") | null;
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Id */
+            id: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "fact" | "calculated" | "interpretation" | "hypothesis";
+            /** Text */
+            text: string;
+            /** Ticker */
+            ticker: string | null;
+        };
+        /** Company */
+        Company: {
+            /** Archetype */
+            archetype: string;
+            /** Cik */
+            cik: string;
+            /** Filings */
+            filings: number;
+            /** Is Synthetic */
+            is_synthetic: boolean;
+            /** Latest Filing */
+            latest_filing: string | null;
+            /** Latest Quarter */
+            latest_quarter: string | null;
+            /** Name */
+            name: string;
+            /** Peer Groups */
+            peer_groups: string[];
+            /** Ticker */
+            ticker: string;
+        };
+        /** CompanyDetail */
+        CompanyDetail: {
+            /** Archetype */
+            archetype: string;
+            /** Cik */
+            cik: string;
+            /** Filing List */
+            filing_list: components["schemas"]["Filing"][];
+            /** Filings */
+            filings: number;
+            /** Is Synthetic */
+            is_synthetic: boolean;
+            /** Latest Filing */
+            latest_filing: string | null;
+            /** Latest Quarter */
+            latest_quarter: string | null;
+            /** Name */
+            name: string;
+            /** Peer Groups */
+            peer_groups: string[];
+            /** Ticker */
+            ticker: string;
+        };
+        /** CoverageRow */
+        CoverageRow: {
+            /** Cells */
+            cells: {
+                [key: string]: number;
+            };
+            /** Filings */
+            filings: number;
+            /** Name */
+            name: string;
+            /** Ticker */
+            ticker: string;
+            /** Unreadable Filings */
+            unreadable_filings: number;
+        };
+        /**
+         * Evidence
+         * @description What one evidence id stands for: exactly one of the three is set.
+         */
+        Evidence: {
+            filing?: components["schemas"]["Filing"] | null;
+            hypothesis?: components["schemas"]["Hypothesis"] | null;
+            /** Id */
+            id: string;
+            /** Is Synthetic */
+            is_synthetic: boolean;
+            metric?: components["schemas"]["MetricEvidence"] | null;
+        };
+        /** Filing */
+        Filing: {
+            /**
+             * Accepted At
+             * Format: date-time
+             */
+            accepted_at: string;
+            /** Accession No */
+            accession_no: string;
+            /** Error */
+            error: string | null;
+            /** Evidence Id */
+            evidence_id: string;
+            /**
+             * Extraction
+             * @enum {string}
+             */
+            extraction: "succeeded" | "failed" | "not extracted";
+            /** Form */
+            form: string;
+            /** Period End */
+            period_end: string | null;
+            /** Ticker */
+            ticker: string;
+            /** Url */
+            url: string | null;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** Health */
         Health: {
             /**
@@ -51,6 +458,163 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /** Hypothesis */
+        Hypothesis: {
+            /** Events */
+            events: components["schemas"]["HypothesisEvent"][];
+            /** Mechanism */
+            mechanism: string;
+            /** Slug */
+            slug: string;
+            /** Statement */
+            statement: string;
+            /** Status */
+            status: string;
+            /** Ticker */
+            ticker: string;
+        };
+        /** HypothesisEvent */
+        HypothesisEvent: {
+            /** Evidence Id */
+            evidence_id: string;
+            /** Explanation */
+            explanation: string;
+            /** Judgment */
+            judgment: ("supports" | "contradicts" | "neutral") | null;
+            /** Metric Evidence Id */
+            metric_evidence_id: string | null;
+            /** Status */
+            status: string;
+        };
+        /** MetricDefinition */
+        MetricDefinition: {
+            /** Category */
+            category: string;
+            /** Formula */
+            formula: string;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "ratio" | "USD";
+        };
+        /** MetricEvidence */
+        MetricEvidence: {
+            /** Engine Version */
+            engine_version: string;
+            /** Inputs */
+            inputs: components["schemas"]["MetricInput"][];
+            /** Is Current */
+            is_current: boolean;
+            metric: components["schemas"]["MetricDefinition"];
+            point: components["schemas"]["MetricPoint"];
+            /** Ticker */
+            ticker: string;
+        };
+        /** MetricInput */
+        MetricInput: {
+            /** Alias */
+            alias: string;
+            /** Concept */
+            concept: string;
+            /** Facts */
+            facts: components["schemas"]["SourceFact"][];
+            /** Quarter */
+            quarter: string;
+            /** Shown */
+            shown: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "reported" | "calculated";
+            /** Value */
+            value: string;
+        };
+        /** MetricPoint */
+        MetricPoint: {
+            /** Calendar Quarter */
+            calendar_quarter: string | null;
+            /** Evidence Id */
+            evidence_id: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Quarter */
+            quarter: string;
+            /** Reason */
+            reason: string | null;
+            /** Shown */
+            shown: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "present" | "missing_input" | "needs_review" | "not_meaningful" | "not_applicable";
+            /** Value */
+            value: string | null;
+            /** Value High */
+            value_high: string | null;
+            /** Value Low */
+            value_low: string | null;
+        };
+        /** MetricSeries */
+        MetricSeries: {
+            metric: components["schemas"]["MetricDefinition"];
+            /** Points */
+            points: components["schemas"]["MetricPoint"][];
+        };
+        /** ModelCall */
+        ModelCall: {
+            /** Model Requested */
+            model_requested: string;
+            /** Model Returned */
+            model_returned: string;
+            /** Prompt Version */
+            prompt_version: string;
+            /** Simulated */
+            simulated: boolean;
+        };
+        /** PeerComparison */
+        PeerComparison: {
+            /** Calendar Quarter */
+            calendar_quarter: string | null;
+            group: components["schemas"]["PeerGroup"];
+            /** Median */
+            median: string | null;
+            metric: components["schemas"]["MetricDefinition"];
+            /** Quarters */
+            quarters: string[];
+            /** Rows */
+            rows: components["schemas"]["PeerRow"][];
+            /** Shown Median */
+            shown_median: string | null;
+        };
+        /** PeerGroup */
+        PeerGroup: {
+            /** Description */
+            description: string | null;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            /** Tickers */
+            tickers: string[];
+        };
+        /** PeerRow */
+        PeerRow: {
+            /** Name */
+            name: string;
+            point: components["schemas"]["MetricPoint"] | null;
+            /** Ticker */
+            ticker: string;
         };
         /**
          * Problem
@@ -82,6 +646,75 @@ export interface components {
              */
             status: "ready";
         };
+        /** Section */
+        Section: {
+            /** Claims */
+            claims: components["schemas"]["Claim"][];
+            /** Empty Text */
+            empty_text: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+        };
+        /**
+         * SourceFact
+         * @description A value exactly as a filing states it.
+         */
+        SourceFact: {
+            /** Concept */
+            concept: string;
+            /** Decimals */
+            decimals: string;
+            filing: components["schemas"]["Filing"];
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Period Start */
+            period_start: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "reported" | "minuend" | "subtrahend";
+            /** Shown */
+            shown: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * Status
+         * @description What this database holds, for the banner every page shows.
+         */
+        Status: {
+            /** Companies */
+            companies: number;
+            /** Companies With Data */
+            companies_with_data: number;
+            /** Filings */
+            filings: number;
+            /** Is Synthetic */
+            is_synthetic: boolean;
+            /** Latest Briefing Week */
+            latest_briefing_week: string | null;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -91,6 +724,266 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_briefings_api_v1_briefings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefingSummary"][];
+                };
+            };
+        };
+    };
+    get_briefing_api_v1_briefings__week__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                week: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Briefing"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_briefing_api_v1_briefings__week__md_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                week: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_companies_api_v1_companies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Company"][];
+                };
+            };
+        };
+    };
+    get_company_api_v1_companies__ticker__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyDetail"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_company_metrics_api_v1_companies__ticker__metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricSeries"][];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_coverage_api_v1_coverage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverageRow"][];
+                };
+            };
+        };
+    };
+    get_evidence_api_v1_evidence__evidence_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evidence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -136,6 +1029,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_hypotheses_api_v1_hypotheses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hypothesis"][];
+                };
+            };
+        };
+    };
+    list_metrics_api_v1_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricDefinition"][];
+                };
+            };
+        };
+    };
+    list_peer_groups_api_v1_peer_groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerGroup"][];
+                };
+            };
+        };
+    };
+    compare_peers_api_v1_peer_groups__slug__compare_get: {
+        parameters: {
+            query: {
+                metric: string;
+                quarter?: string | null;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerComparison"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_status_api_v1_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Status"];
                 };
             };
         };

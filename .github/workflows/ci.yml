@@ -44,6 +44,18 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    # The browser tests read a synthetic database (backend/tests/serve_synthetic.py).
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: weekly_intel
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: weekly_intel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U weekly_intel -d weekly_intel"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: frontend
@@ -66,6 +78,8 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+        env:
+          WI_TEST_ADMIN_DATABASE_URL: postgresql+psycopg://weekly_intel:ci-only-password@127.0.0.1:5432/postgres
 
   # Build provenance (ADR 0001, section 3.1). Every event builds a *verification* image with
   # BUILD_SOURCE=local, which is never production-eligible. Only a push to main gets

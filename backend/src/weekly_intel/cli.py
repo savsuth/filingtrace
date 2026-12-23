@@ -14,6 +14,7 @@ from sqlalchemy import text
 from weekly_intel.api.app import openapi_document
 from weekly_intel.db.config_snapshots import export_snapshot
 from weekly_intel.db.session import create_db_engine
+from weekly_intel.product_cli import add_product_commands
 from weekly_intel.settings import load_settings
 from weekly_intel.spike_a.cli import add_spike_a_actions
 from weekly_intel.universe import load_universe
@@ -94,6 +95,8 @@ def build_parser() -> argparse.ArgumentParser:
     openapi = commands.add_parser("openapi", help="write the OpenAPI document")
     openapi.add_argument("--out", help="file to write (default: stdout)")
     openapi.set_defaults(func=cmd_openapi)
+
+    add_product_commands(commands.add_parser)
     return parser
 
 

@@ -3,7 +3,7 @@
 <p align="center">
 Evidence-backed weekly company and industry intelligence from public filings.
 <br>
-Status: milestone M0 (foundations) complete. No financial data is collected yet.
+Status: works end to end on synthetic data. No real financial data is collected yet.
 </p>
 
 ---
@@ -39,9 +39,9 @@ Repository layout:
 |---|---|
 | `backend/` | Python package `weekly_intel`: pipeline, FastAPI API, Alembic migrations, tests |
 | `frontend/` | Next.js App Router frontend (TypeScript, Tailwind CSS, shadcn/ui, Recharts) |
-| `config/` | `universe.yaml` (the 20 companies) and `peer_groups.yaml` |
+| `config/` | The 20 companies, peer groups, metric definitions and tracked hypotheses |
 | `contracts/openapi.json` | The API contract; frontend types are generated from it |
-| `deploy/` | Docker Compose files, Caddy configuration, PostgreSQL role setup |
+| `deploy/` | Docker Compose files, Caddy configuration, PostgreSQL role setup, weekly timer |
 
 ## Getting Started
 
@@ -124,8 +124,9 @@ UV_PROJECT_ENVIRONMENT=.venv312 uv sync --python 3.12
 
 ### End-to-end tests (Playwright)
 
-Playwright starts the FastAPI backend and the production Next.js standalone
-server itself:
+Playwright starts the FastAPI backend, on a synthetic database that it creates and
+drops, and the production Next.js standalone server. It needs
+`WI_TEST_ADMIN_DATABASE_URL` as above:
 
 ```bash
 cd frontend
@@ -152,7 +153,8 @@ cd frontend && npm run gen:api
 
 ## Usage
 
-The `wi` command line grows with each milestone. In M0:
+The pipeline from stored filings to the weekly briefing, and a synthetic dataset to try
+it with, are described in [docs/product.md](docs/product.md). Basic checks:
 
 ```bash
 cd backend
@@ -184,8 +186,9 @@ docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.dev.yaml
 
 Example one-shot command: `docker compose --env-file .env -f deploy/compose.yaml --profile pipeline run --rm pipeline wi db check`.
 
-TLS, basic authentication, systemd timers and backups arrive with the VPS
-deployment in milestone M8.
+The weekly run is a systemd timer in `deploy/systemd` ([how to install
+it](docs/product.md#every-monday)). TLS, basic authentication and backups arrive with the
+VPS deployment in milestone M8.
 
 ## Built Using
 

@@ -23,11 +23,11 @@ from dataclasses import dataclass
 from sqlalchemy import Connection, Engine, text
 
 # Checks that read only this transaction's own rows and immutable rows. Only these may
-# run before the clock lock. calculation_inputs_complete joins this list with 0003.
-IMMEDIATE_ALLOWLIST: tuple[str, ...] = ()
+# run before the clock lock.
+IMMEDIATE_ALLOWLIST: tuple[str, ...] = ("calculation_inputs_complete",)
 
 # Checks that read rows other transactions can change. They must stay deferred so they
-# run after step 5. They arrive with migrations 0003 and 0004.
+# run after step 5.
 CROSS_TRANSACTION_TRIGGERS = frozenset(
     {
         "calculation_input_eligible",
@@ -35,6 +35,8 @@ CROSS_TRANSACTION_TRIGGERS = frozenset(
         "restatement_dependents",
         "extraction_end_dependents",
         "calculation_end_dependents",
+        "coverage_rejection_dependents",
+        "metric_inputs_eligible",
     }
 )
 

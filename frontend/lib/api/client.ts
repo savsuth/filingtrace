@@ -1,5 +1,9 @@
 // Typed access to the FastAPI backend. Types come only from the generated schema.
-import type { paths } from "./schema";
+import { notFound } from "next/navigation";
+
+import type { components, paths } from "./schema";
+
+export type Schemas = components["schemas"];
 
 type GetPath = {
   [P in keyof paths]: paths[P] extends { get: unknown } ? P : never;
@@ -25,10 +29,45 @@ export function apiBaseUrl(): string {
   return process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8000";
 }
 
-export async function apiGet<P extends GetPath>(path: P): Promise<GetResponse<P>> {
-  const response = await fetch(`${apiBaseUrl()}${path}`, { cache: "no-store" });
+type Params<P extends GetPath, K extends "path" | "query"> = paths[P]["get"] extends {
+  parameters: { [key in K]?: infer Values };
+}
+  ? NonNullable<Values>
+  : never;
+
+/** The URL of an endpoint, with its path parameters filled in and query appended. */
+function urlFor(path: string, params: Record<string, string>, query: Record<string, unknown>) {
+  const filled = path.replace(/\{(\w+)\}/g, (_, name) => encodeURIComponent(params[name]));
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null) search.set(name, String(value));
+  }
+  return `${apiBaseUrl()}${filled}${search.size > 0 ? `?${search}` : ""}`;
+}
+
+type Options<P extends GetPath> = { path?: Params<P, "path">; query?: Params<P, "query"> };
+
+export async function apiGet<P extends GetPath>(
+  path: P,
+  options: Options<P> = {},
+): Promise<GetResponse<P>> {
+  const url = urlFor(path, { ...options.path }, { ...options.query });
+  const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) {
     throw new ApiError(response.status, path);
   }
   return (await response.json()) as GetResponse<P>;
+}
+
+/** As `apiGet`, but shows the not-found page for something that does not exist (or cannot). */
+export async function apiGetOr404<P extends GetPath>(
+  path: P,
+  options: Options<P> = {},
+): Promise<GetResponse<P>> {
+  try {
+    return await apiGet(path, options);
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 422)) notFound();
+    throw error;
+  }
 }

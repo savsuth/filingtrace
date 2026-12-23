@@ -1,0 +1,13 @@
+# One weekly cycle over the filings already stored: extract, compute, review, publish.
+# Collection is not part of it. Adjust WorkingDirectory; docs/product.md has the steps.
+[Unit]
+Description=weekly-intel: compute and publish last week's briefing
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weekly-intel
+ExecStart=/usr/bin/docker compose --env-file .env -f deploy/compose.yaml --profile pipeline run --rm pipeline wi weekly
+TimeoutStartSec=1h

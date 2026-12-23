@@ -1,11 +1,83 @@
 import { expect, test } from "@playwright/test";
 
-test("home page shows API status read through generated types", async ({ page }) => {
+// The data is the synthetic dataset (backend/src/weekly_intel/synthetic).
+
+test("overview shows persisted data and says it is synthetic", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "weekly-intel" })).toBeVisible();
-  await expect(page.getByTestId("api-status")).toHaveText(/^API: ok \(version \d+\.\d+\.\d+\)$/);
-  await expect(page.getByText("No revenue data yet.")).toBeVisible();
-  // Guards the Tailwind CSS pipeline: `max-w-3xl` must compile to a real style.
-  await expect(page.locator("main")).toHaveCSS("max-width", "768px");
+  await expect(page).toHaveTitle("weekly-intel");
+  await expect(page.getByTestId("synthetic-banner")).toBeVisible();
+  await expect(page.getByTestId("data-status")).toHaveText(
+    "6 of 6 companies have data, from 40 filings.",
+  );
+  await expect(page.getByText("2 filings from 2 companies, of 6 covered.")).toBeVisible();
+  // Guards the Tailwind CSS pipeline: `max-w-5xl` must compile to a real style.
+  await expect(page.locator("main")).toHaveCSS("max-width", "1024px");
+});
+
+test("a claim leads through its evidence to the filed facts", async ({ page }) => {
+  await page.goto("/briefings");
+  await page.getByRole("link", { name: "Week of 14 Dec 2026" }).click();
+  const claim = page
+    .getByTestId("claim")
+    .filter({ hasText: "Operating margin fell 3.2 percentage points to 24.0%" })
+    .first();
+  await claim.getByRole("link").first().click();
+
+  await expect(page.getByTestId("value")).toHaveText("24.0%");
+  await expect(page.getByText("operating_income / revenue")).toBeVisible();
+  await expect(page.getByTestId("source-fact")).toHaveCount(2);
+  await expect(page.getByText("us-gaap:OperatingIncomeLoss")).toBeVisible();
+  await expect(page.getByText("there is no SEC page").first()).toBeVisible();
+});
+
+test("simulated interpretations are labelled as such", async ({ page }) => {
+  await page.goto("/briefings/2026-11-02");
+
+  await expect(page.getByText("Simulated model output.")).toBeVisible();
+  await expect(page.getByText("written by a model")).toHaveCount(1);
+});
+
+test("the briefing downloads as the stored Markdown", async ({ request }) => {
+  const response = await request.get("/briefings/2026-12-14/download");
+
+  expect(response.headers()["content-disposition"]).toContain("briefing-2026-12-14.md");
+  expect(await response.text()).toContain("SYNTHETIC DATA");
+});
+
+test("a company page charts its metrics and names what is missing", async ({ page }) => {
+  await page.goto("/companies/ZELMS");
+
+  const growth = page.getByTestId("metric").filter({ hasText: "Revenue growth (YoY)" });
+  await expect(growth.locator("svg path.recharts-line-curve")).toBeVisible();
+  await growth.getByText("Values and evidence").click();
+  await expect(growth.getByRole("link", { name: "12.1%" })).toBeVisible();
+  await expect(growth.getByRole("link", { name: "input missing" }).first()).toBeVisible();
+});
+
+test("peers are compared on the chosen metric", async ({ page }) => {
+  await page.goto("/peers");
+  await page.getByLabel("Metric").selectOption({ label: "Gross margin" });
+  await page.getByRole("button", { name: "Compare" }).click();
+
+  await expect(page).toHaveURL(/metric=gross_margin/);
+  await expect(page.getByRole("heading", { name: /Gross margin, quarters nearest 2026Q3/ })).toBeVisible();
+  await expect(page.getByText("median 50.0%")).toBeVisible();
+  await expect(page.locator(".recharts-bar-rectangle")).toHaveCount(3);
+});
+
+test("hypotheses and coverage come from the database", async ({ page }) => {
+  await page.goto("/hypotheses");
+  await expect(page.getByTestId("hypothesis")).toHaveCount(2);
+
+  await page.goto("/coverage");
+  await expect(page.getByRole("row", { name: /Elm Systems/ })).toContainText("11");
+});
+
+test("an unknown address is a 404 page", async ({ page }) => {
+  for (const path of ["/companies/NOPE", "/evidence/zz", "/briefings/2020-01-06"]) {
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(404);
+    await expect(page.getByText("Nothing is stored under this address.")).toBeVisible();
+  }
 });

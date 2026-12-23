@@ -10,8 +10,10 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException
 
 from weekly_intel import __version__
+from weekly_intel.api.routes import router as product_router
 from weekly_intel.api.schemas import Health, Problem, Readiness
 from weekly_intel.db.session import create_db_engine
 from weekly_intel.settings import Settings, load_settings
@@ -45,6 +47,15 @@ def ready(request: Request) -> Readiness | JSONResponse:
     return Readiness(status="ready", database="ok")
 
 
+async def problem(_: Request, exc: Exception) -> JSONResponse:
+    """An HTTPException as RFC 9457 problem details."""
+    status, title = (
+        (exc.status_code, str(exc.detail)) if isinstance(exc, HTTPException) else (500, "Error")
+    )
+    body = Problem(title=title, status=status)
+    return JSONResponse(body.model_dump(), status, media_type="application/problem+json")
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     engine = create_db_engine(settings.database_url)
@@ -65,7 +76,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
     )
     app.state.engine = engine
+    app.add_exception_handler(HTTPException, problem)
     app.include_router(router)
+    app.include_router(product_router)
     return app
 
 

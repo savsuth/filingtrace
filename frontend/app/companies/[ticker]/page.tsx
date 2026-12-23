@@ -1,0 +1,128 @@
+import type { Metadata } from "next";
+
+import { MetricLineChart } from "@/components/charts/metric-line-chart";
+import {
+  EvidenceLink,
+  PageHeader,
+  PointValue,
+  TextLink,
+  formatDate,
+} from "@/components/page";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { type Schemas, apiGetOr404 } from "@/lib/api/client";
+
+type Props = PageProps<"/companies/[ticker]">;
+
+const CATEGORIES: [string, string][] = [
+  ["growth", "Growth"],
+  ["margin", "Margins"],
+  ["cash_flow", "Cash flow"],
+  ["investment", "Investment"],
+  ["balance_sheet", "Balance sheet"],
+];
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  return { title: (await params).ticker.toUpperCase() };
+}
+
+function Series({ series }: { series: Schemas["MetricSeries"] }) {
+  return (
+    <Card size="sm" data-testid="metric">
+      <CardHeader>
+        <CardTitle>{series.metric.name}</CardTitle>
+        <CardDescription className="font-mono text-xs">{series.metric.formula}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {series.points.some((point) => point.value !== null) && (
+          <MetricLineChart metric={series.metric} points={series.points} />
+        )}
+        <details>
+          <summary className="cursor-pointer text-sm text-muted-foreground">
+            Values and evidence
+          </summary>
+          <Table>
+            <tbody>
+              {series.points.toReversed().map((point) => (
+                <TableRow key={point.evidence_id}>
+                  <TableCell>{point.quarter}</TableCell>
+                  <TableCell>
+                    <PointValue point={point} />
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">{point.reason}</TableCell>
+                </TableRow>
+              ))}
+            </tbody>
+          </Table>
+        </details>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default async function Company({ params }: Props) {
+  const { ticker } = await params;
+  const [company, metrics] = await Promise.all([
+    apiGetOr404("/api/v1/companies/{ticker}", { path: { ticker } }),
+    apiGetOr404("/api/v1/companies/{ticker}/metrics", { path: { ticker } }),
+  ]);
+  return (
+    <>
+      <PageHeader title={`${company.name}, ${company.ticker}`}>
+        CIK {company.cik}. Latest quarter: {company.latest_quarter ?? "no data"}. Peer groups:{" "}
+        {company.peer_groups.map((group, index) => (
+          <span key={group}>
+            {index > 0 && ", "}
+            <TextLink href={`/peers?group=${group}`}>{group.replaceAll("_", " ")}</TextLink>
+          </span>
+        ))}
+      </PageHeader>
+      {metrics.length === 0 && <p>No metric has been calculated: no filing is stored.</p>}
+      {CATEGORIES.map(([key, title]) => {
+        const chosen = metrics.filter((series) => series.metric.category === key);
+        if (chosen.length === 0) return null;
+        return (
+          <section key={key} className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold">{title}</h2>
+            <div className="grid items-start gap-4 md:grid-cols-2">
+              {chosen.map((series) => (
+                <Series key={series.metric.key} series={series} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-semibold">Filings</h2>
+        {company.filing_list.length === 0 ? (
+          <p>No filings collected.</p>
+        ) : (
+          <Table>
+            <thead>
+              <TableRow>
+                <TableHead>Form</TableHead>
+                <TableHead>Period end</TableHead>
+                <TableHead>Accepted</TableHead>
+                <TableHead>Read</TableHead>
+                <TableHead>Evidence</TableHead>
+              </TableRow>
+            </thead>
+            <tbody>
+              {company.filing_list.map((filing) => (
+                <TableRow key={filing.evidence_id}>
+                  <TableCell>{filing.form}</TableCell>
+                  <TableCell>{filing.period_end ? formatDate(filing.period_end) : ""}</TableCell>
+                  <TableCell>{formatDate(filing.accepted_at)}</TableCell>
+                  <TableCell>{filing.extraction}</TableCell>
+                  <TableCell>
+                    <EvidenceLink id={filing.evidence_id} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </section>
+    </>
+  );
+}

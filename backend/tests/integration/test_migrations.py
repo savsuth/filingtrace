@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, date, datetime
-from decimal import Decimal
+from datetime import date
 
 import pytest
 from alembic import command
@@ -14,7 +13,6 @@ from sqlalchemy import Connection, Engine, TextClause, create_engine, inspect, t
 from sqlalchemy.exc import IntegrityError
 
 from tests.conftest import alembic_config
-from weekly_intel.db.facts import FactNotCurrentError, supersede_fact
 from weekly_intel.db.models import Base
 
 pytestmark = pytest.mark.db
@@ -69,83 +67,6 @@ def seed(connection: Connection) -> dict[str, int]:
         {"sha": "a" * 64},
     ).scalar_one()
     return {"company": company, "period": period, "document": document}
-
-
-def insert_fact(connection: Connection, ids: dict[str, int], value: str) -> int:
-    return connection.execute(
-        text(
-            "INSERT INTO fact (company_id, period_id, metric_key, value, unit, "
-            "source_concept, document_id, filed_at) VALUES (:c, :p, 'revenue', :v, 'USD', "
-            "'us-gaap:Revenues', :d, :f) RETURNING id"
-        ),
-        {
-            "c": ids["company"],
-            "p": ids["period"],
-            "v": Decimal(value),
-            "d": ids["document"],
-            "f": datetime(2025, 11, 19, tzinfo=UTC),
-        },
-    ).scalar_one()
-
-
-def restate(connection: Connection, ids: dict[str, int], old_id: int, value: str) -> int:
-    return supersede_fact(
-        connection,
-        old_id,
-        value=Decimal(value),
-        decimals=-6,
-        source_concept="us-gaap:Revenues",
-        document_id=ids["document"],
-        filed_at=datetime(2026, 2, 25, tzinfo=UTC),
-    )
-
-
-def test_second_current_fact_for_the_same_key_is_rejected(engine: Engine) -> None:
-    with engine.begin() as connection:
-        ids = seed(connection)
-        insert_fact(connection, ids, "57006000000")
-
-    with pytest.raises(IntegrityError, match="uq_fact_current"), engine.begin() as connection:
-        insert_fact(connection, ids, "57010000000")
-
-
-def test_restatement_keeps_history_and_as_of_view_reproduces_the_past(engine: Engine) -> None:
-    with engine.begin() as connection:
-        ids = seed(connection)
-        original = insert_fact(connection, ids, "57006000000")
-    with engine.connect() as connection:
-        before_restatement = connection.execute(text("SELECT clock_timestamp()")).scalar_one()
-    with engine.begin() as connection:
-        restated = restate(connection, ids, original, "57010000000")
-
-    as_of_sql = text(
-        "SELECT DISTINCT ON (company_id, period_id, metric_key, dimension) id, value "
-        "FROM fact WHERE learned_at <= :as_of "
-        "ORDER BY company_id, period_id, metric_key, dimension, learned_at DESC"
-    )
-    with engine.connect() as connection:
-        history = connection.execute(
-            text("SELECT id, value, superseded_by FROM fact ORDER BY id")
-        ).all()
-        then = connection.execute(as_of_sql, {"as_of": before_restatement}).one()
-        now = connection.execute(as_of_sql, {"as_of": datetime.now(UTC)}).one()
-
-    assert [tuple(row) for row in history] == [
-        (original, Decimal("57006000000"), restated),
-        (restated, Decimal("57010000000"), None),
-    ]
-    assert tuple(then) == (original, Decimal("57006000000"))
-    assert tuple(now) == (restated, Decimal("57010000000"))
-
-
-def test_superseding_a_superseded_fact_is_refused(engine: Engine) -> None:
-    with engine.begin() as connection:
-        ids = seed(connection)
-        original = insert_fact(connection, ids, "1")
-        restate(connection, ids, original, "2")
-
-    with pytest.raises(FactNotCurrentError), engine.begin() as connection:
-        restate(connection, ids, original, "3")
 
 
 def test_check_constraints_reject_invalid_rows(engine: Engine) -> None:

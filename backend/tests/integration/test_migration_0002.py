@@ -25,6 +25,8 @@ from weekly_intel.db.knowledge import knowledge_transaction
 
 pytestmark = pytest.mark.db
 
+HEAD = "0005"  # these tests go down from the newest revision, through every later one
+
 NEW_TABLES = (
     "knowledge_clock",
     "change_set",
@@ -105,7 +107,7 @@ def test_empty_round_trip_through_0002(empty_database: str) -> None:
     assert {"url", "fetched_at", "accession_no", "source", "doc_type"} <= document_columns
     assert leftovers_after_downgrade(empty_database) == ([], [])
     command.upgrade(config, "head")
-    assert revision(empty_database) == "0002"
+    assert revision(empty_database) == HEAD
 
 
 ADDED_FUNCTIONS = (
@@ -200,7 +202,7 @@ def test_downgrade_refuses_with_data(migrated_database: str, engine: Engine, cas
     for table in expected:
         assert f"{table} (" in message
     assert "backup" in message
-    assert revision(migrated_database) == "0002"
+    assert revision(migrated_database) == HEAD
 
 
 def test_downgrade_refuses_with_knowledge_rows(migrated_database: str, engine: Engine) -> None:
@@ -242,7 +244,7 @@ def test_downgrade_refuses_with_knowledge_rows(migrated_database: str, engine: E
         "run",
     ):
         assert f"{table} (" in message, table
-    assert revision(migrated_database) == "0002"
+    assert revision(migrated_database) == HEAD
     assert scalar(engine, "SELECT count(*) FROM filing") == 1
 
 

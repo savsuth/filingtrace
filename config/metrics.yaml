@@ -1,0 +1,91 @@
+# Canonical concepts, the XBRL tags expected to report them, and metric definitions.
+#
+# The tag lists are expectations, not findings: none has been checked against a real filing
+# yet (spike A). A company whose filings use another tag shows "not reported" until a company
+# list is added under concept_overrides. A tag is never guessed.
+#
+# A formula works on discrete fiscal quarters. "revenue[-4]" is the same quarter one year
+# earlier; balance sheet items are read at the end of the quarter. Only + - * / and whole
+# numbers are allowed, and code computes every value exactly (analyze/formula.py).
+canonical_concepts:
+  - {key: revenue, name: Revenue, period_type: duration, unit_kind: monetary, applies_to: [standard, bank]}
+  - {key: cost_of_revenue, name: Cost of revenue, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: operating_income, name: Operating income, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: net_income, name: Net income, period_type: duration, unit_kind: monetary, applies_to: [standard, bank]}
+  - {key: research_and_development, name: Research and development, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: operating_cash_flow, name: Operating cash flow, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: capital_expenditure, name: Capital expenditure, period_type: duration, unit_kind: monetary, applies_to: [standard]}
+  - {key: total_assets, name: Total assets, period_type: instant, unit_kind: monetary, applies_to: [standard, bank]}
+  - {key: cash_and_equivalents, name: Cash and equivalents, period_type: instant, unit_kind: monetary, applies_to: [standard]}
+  - {key: long_term_debt, name: Long-term debt, period_type: instant, unit_kind: monetary, applies_to: [standard]}
+  - {key: stockholders_equity, name: "Stockholders' equity", period_type: instant, unit_kind: monetary, applies_to: [standard, bank]}
+  - {key: net_interest_income, name: Net interest income, period_type: duration, unit_kind: monetary, applies_to: [bank]}
+  - {key: noninterest_expense, name: Noninterest expense, period_type: duration, unit_kind: monetary, applies_to: [bank]}
+  - {key: credit_loss_provision, name: Provision for credit losses, period_type: duration, unit_kind: monetary, applies_to: [bank]}
+  - {key: deposits, name: Deposits, period_type: instant, unit_kind: monetary, applies_to: [bank]}
+
+# In priority order, per archetype.
+concept_map:
+  standard:
+    revenue: [us-gaap:Revenues, us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax]
+    cost_of_revenue: [us-gaap:CostOfRevenue, us-gaap:CostOfGoodsAndServicesSold]
+    operating_income: [us-gaap:OperatingIncomeLoss]
+    net_income: [us-gaap:NetIncomeLoss]
+    research_and_development: [us-gaap:ResearchAndDevelopmentExpense]
+    operating_cash_flow: [us-gaap:NetCashProvidedByUsedInOperatingActivities]
+    capital_expenditure: [us-gaap:PaymentsToAcquirePropertyPlantAndEquipment, us-gaap:PaymentsToAcquireProductiveAssets]
+    total_assets: [us-gaap:Assets]
+    cash_and_equivalents: [us-gaap:CashAndCashEquivalentsAtCarryingValue]
+    long_term_debt: [us-gaap:LongTermDebtNoncurrent]
+    stockholders_equity: [us-gaap:StockholdersEquity]
+  bank:
+    revenue: [us-gaap:Revenues]
+    net_income: [us-gaap:NetIncomeLoss]
+    total_assets: [us-gaap:Assets]
+    stockholders_equity: [us-gaap:StockholdersEquity]
+    net_interest_income: [us-gaap:InterestIncomeExpenseNet]
+    noninterest_expense: [us-gaap:NoninterestExpense]
+    credit_loss_provision: [us-gaap:ProvisionForLoanLeaseAndOtherLosses, us-gaap:ProvisionForCreditLosses]
+    deposits: [us-gaap:Deposits]
+
+# Per ticker: replaces the archetype list for that one canonical concept.
+concept_overrides:
+  WMT: {revenue: [us-gaap:Revenues]}
+
+# direction: whether a higher value is usually better (up), worse (down) or neither (none).
+metrics:
+  - {key: revenue_growth_yoy, name: Revenue growth (YoY), category: growth, applies_to: [standard, bank], unit: ratio, formula: "revenue / revenue[-4] - 1", direction: up}
+  - {key: revenue_growth_qoq, name: Revenue growth (QoQ), category: growth, applies_to: [standard, bank], unit: ratio, formula: "revenue / revenue[-1] - 1", direction: up}
+  - {key: gross_margin, name: Gross margin, category: margin, applies_to: [standard], unit: ratio, formula: "(revenue - cost_of_revenue) / revenue", direction: up}
+  - {key: operating_margin, name: Operating margin, category: margin, applies_to: [standard], unit: ratio, formula: "operating_income / revenue", direction: up}
+  - {key: net_margin, name: Net margin, category: margin, applies_to: [standard, bank], unit: ratio, formula: "net_income / revenue", direction: up}
+  - {key: operating_margin_change_yoy, name: Operating margin change (YoY), category: margin, applies_to: [standard], unit: ratio, formula: "operating_income / revenue - operating_income[-4] / revenue[-4]", direction: up}
+  - {key: operating_cash_flow_margin, name: Operating cash flow margin, category: cash_flow, applies_to: [standard], unit: ratio, formula: "operating_cash_flow / revenue", direction: up}
+  - {key: free_cash_flow, name: Free cash flow, category: cash_flow, applies_to: [standard], unit: USD, formula: "operating_cash_flow - capital_expenditure", direction: up}
+  - {key: free_cash_flow_margin, name: Free cash flow margin, category: cash_flow, applies_to: [standard], unit: ratio, formula: "(operating_cash_flow - capital_expenditure) / revenue", direction: up}
+  - {key: net_debt, name: Net debt, category: balance_sheet, applies_to: [standard], unit: USD, formula: "long_term_debt - cash_and_equivalents", direction: none}
+  - {key: debt_to_equity, name: Long-term debt to equity, category: balance_sheet, applies_to: [standard], unit: ratio, formula: "long_term_debt / stockholders_equity", direction: none}
+  - {key: equity_to_assets, name: Equity to assets, category: balance_sheet, applies_to: [standard, bank], unit: ratio, formula: "stockholders_equity / total_assets", direction: none}
+  - {key: capex_intensity, name: Capex intensity, category: investment, applies_to: [standard], unit: ratio, formula: "capital_expenditure / revenue", direction: none}
+  - {key: capex_growth_yoy, name: Capex growth (YoY), category: investment, applies_to: [standard], unit: ratio, formula: "capital_expenditure / capital_expenditure[-4] - 1", direction: none}
+  - {key: rnd_intensity, name: R&D intensity, category: investment, applies_to: [standard], unit: ratio, formula: "research_and_development / revenue", direction: none}
+  - {key: net_interest_income_growth_yoy, name: Net interest income growth (YoY), category: growth, applies_to: [bank], unit: ratio, formula: "net_interest_income / net_interest_income[-4] - 1", direction: up}
+  - {key: efficiency_ratio, name: Efficiency ratio, category: margin, applies_to: [bank], unit: ratio, formula: "noninterest_expense / revenue", direction: down}
+  - {key: credit_cost_ratio, name: Credit provision to revenue, category: margin, applies_to: [bank], unit: ratio, formula: "credit_loss_provision / revenue", direction: down}
+  - {key: deposits_to_assets, name: Deposits to assets, category: balance_sheet, applies_to: [bank], unit: ratio, formula: "deposits / total_assets", direction: none}
+
+# What the weekly briefing treats as notable: how far a metric moved. Margins and ratios
+# compare with the same quarter a year before, because of seasons; growth rates, which are
+# already year over year, compare with the quarter before.
+signals:
+  - {metric: revenue_growth_yoy, against: previous_quarter, threshold: "0.03"}
+  - {metric: gross_margin, against: year_ago, threshold: "0.015"}
+  - {metric: operating_margin, against: year_ago, threshold: "0.02"}
+  - {metric: net_margin, against: year_ago, threshold: "0.03"}
+  - {metric: free_cash_flow_margin, against: year_ago, threshold: "0.03"}
+  - {metric: capex_intensity, against: year_ago, threshold: "0.02"}
+  - {metric: efficiency_ratio, against: year_ago, threshold: "0.01"}
+  - {metric: credit_cost_ratio, against: year_ago, threshold: "0.01"}
+
+# Peer tables show these, for companies of one group in the same calendar quarter.
+comparisons: [revenue_growth_yoy, gross_margin, operating_margin, net_margin, free_cash_flow_margin, capex_intensity, efficiency_ratio]

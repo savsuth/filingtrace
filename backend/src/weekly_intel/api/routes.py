@@ -1,0 +1,126 @@
+"""The read-only endpoints (PLAN.md section 10)."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+from datetime import date
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import Connection, Engine
+
+from weekly_intel.api import queries, schemas
+
+NOT_FOUND: dict[int | str, dict[str, Any]] = {
+    404: {"model": schemas.Problem, "description": "Not found"}
+}
+router = APIRouter(prefix="/api/v1")
+
+
+def snapshot(request: Request) -> Generator[Connection]:
+    """One read-only snapshot per request, so its parts cannot disagree."""
+    engine: Engine = request.app.state.engine
+    options = {"isolation_level": "REPEATABLE READ", "postgresql_readonly": True}
+    with engine.connect().execution_options(**options) as connection:
+        yield connection
+
+
+Db = Annotated[Connection, Depends(snapshot)]
+Ticker = Annotated[str, Path(pattern=r"^[A-Za-z][A-Za-z0-9.-]{0,9}$")]
+
+
+def _found[T](value: T | None, what: str) -> T:
+    if value is None:
+        raise HTTPException(404, f"No {what}")
+    return value
+
+
+@router.get("/status", tags=["status"])
+def get_status(db: Db) -> schemas.Status:
+    return queries.status(db)
+
+
+@router.get("/companies", tags=["companies"])
+def list_companies(db: Db) -> list[schemas.Company]:
+    return queries.companies(db)
+
+
+@router.get("/companies/{ticker}", tags=["companies"], responses=NOT_FOUND)
+def get_company(db: Db, ticker: Ticker) -> schemas.CompanyDetail:
+    return _found(queries.company(db, ticker), f"company {ticker}")
+
+
+@router.get("/companies/{ticker}/metrics", tags=["companies"], responses=NOT_FOUND)
+def get_company_metrics(db: Db, ticker: Ticker) -> list[schemas.MetricSeries]:
+    _found(queries.company(db, ticker), f"company {ticker}")
+    return queries.metric_series(db, ticker)
+
+
+@router.get("/metrics", tags=["companies"], summary="Definitions of the calculated metrics")
+def list_metrics(db: Db) -> list[schemas.MetricDefinition]:
+    return queries.metric_definitions(db)
+
+
+@router.get("/peer-groups", tags=["peer groups"])
+def list_peer_groups(db: Db) -> list[schemas.PeerGroup]:
+    return queries.peer_groups(db)
+
+
+@router.get("/peer-groups/{slug}/compare", tags=["peer groups"], responses=NOT_FOUND)
+def compare_peers(
+    db: Db,
+    slug: str,
+    metric: str,
+    quarter: Annotated[str | None, Query(pattern=r"^\d{4}Q[1-4]$")] = None,
+) -> schemas.PeerComparison:
+    return _found(queries.compare(db, slug, metric, quarter), f"group {slug} with metric {metric}")
+
+
+@router.get("/coverage", tags=["status"])
+def get_coverage(db: Db) -> list[schemas.CoverageRow]:
+    return queries.coverage(db)
+
+
+@router.get("/briefings", tags=["briefings"])
+def list_briefings(db: Db) -> list[schemas.BriefingSummary]:
+    return queries.briefings(db)
+
+
+@router.get(
+    "/briefings/{week}.md",
+    tags=["briefings"],
+    response_class=PlainTextResponse,
+    responses=NOT_FOUND,
+    summary="The briefing as Markdown",
+)
+def download_briefing(db: Db, week: date) -> PlainTextResponse:
+    markdown = _found(queries.briefing_markdown(db, week), f"briefing for {week}")
+    return PlainTextResponse(
+        markdown,
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="briefing-{week}.md"'},
+    )
+
+
+@router.get("/briefings/{week}", tags=["briefings"], responses=NOT_FOUND)
+def get_briefing(db: Db, week: date) -> schemas.Briefing:
+    return _found(queries.briefing(db, week), f"briefing for {week}")
+
+
+@router.get("/hypotheses", tags=["hypotheses"])
+def list_hypotheses(db: Db) -> list[schemas.Hypothesis]:
+    return queries.hypotheses(db)
+
+
+@router.get(
+    "/evidence/{evidence_id}",
+    tags=["evidence"],
+    responses=NOT_FOUND,
+    summary="What a claim rests on, back to the filed facts",
+)
+def get_evidence(
+    db: Db, evidence_id: Annotated[str, Path(pattern=r"^[MFH][1-9]\d{0,17}$")]
+) -> schemas.Evidence:
+    found = queries.evidence(db, evidence_id[0], int(evidence_id[1:]))
+    return _found(found, f"evidence {evidence_id}")
