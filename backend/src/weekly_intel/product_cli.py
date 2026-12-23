@@ -25,6 +25,7 @@ from weekly_intel.publish.briefing import Published
 from weekly_intel.reports import coverage_report
 from weekly_intel.settings import Settings, load_settings
 from weekly_intel.synthetic.dataset import write_dataset
+from weekly_intel.validate.report import render
 
 AddParser = Callable[..., argparse.ArgumentParser]
 
@@ -159,6 +160,24 @@ def cmd_coverage(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_validate(args: argparse.Namespace) -> int:
+    """0 if nothing is contradicted. Missing evidence is reported, and is not an error."""
+    with _pipeline() as (pipeline, _settings):
+        report, rules = pipeline.validate(Path(args.evidence))
+    markdown = render(report, rules)
+    if args.out:
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "validation.json").write_text(report.as_json(), encoding="utf-8")
+        (out / "validation.md").write_text(markdown, encoding="utf-8")
+        print(f"ok: validation.md and validation.json written to {out}")
+    else:
+        print(markdown, end="")
+    for item in report.contradictions:
+        print(f"contradicted: {item}", file=sys.stderr)
+    return 1 if report.contradictions else 0
+
+
 def cmd_synthetic_write(args: argparse.Namespace) -> int:
     settings = load_settings()
     out = Path(args.out)
@@ -220,6 +239,17 @@ def add_product_commands(add_parser: AddParser) -> None:
     add_parser("coverage", help="what is known, and what is not, for every company").set_defaults(
         func=cmd_coverage
     )
+
+    validate = add_parser(
+        "validate", help="hold stored figures, calendars and coverage against expectations"
+    )
+    validate.add_argument(
+        "--evidence",
+        default="data/evidence",
+        help="the printed statements that config/validation/*.yaml names (default: %(default)s)",
+    )
+    validate.add_argument("--out", help="write validation.md and validation.json here")
+    validate.set_defaults(func=cmd_validate)
 
     briefing = add_parser("briefing", help="publish one week's briefing")
     _add_week_options(briefing)

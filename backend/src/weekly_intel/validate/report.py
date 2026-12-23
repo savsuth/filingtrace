@@ -1,0 +1,479 @@
+"""``wi validate``: per company, what is there, what is missing and what is proven.
+
+One report answers five questions for each company of ``config/validation.yaml``:
+
+- inventory: which quarterly and annual reports are expected, and which were read;
+- calendar: whether the fiscal years found in the filings end where they should;
+- taxonomy: how far each filing's own definitions resolved, and why not further;
+- coverage: how many quarters have each concept and metric, and in what state;
+- reconciliation: whether the numbers agree with what the filings print.
+
+The JSON form is complete and is the same for the same database and configuration. It is
+kept in the document store under the hash that ``metric_validation`` names. The Markdown form
+is for reading.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Connection, text
+
+from weekly_intel.analyze.compute import CompanyRow
+from weekly_intel.analyze.config import MetricsConfig
+from weekly_intel.db.facts import company_calendar
+from weekly_intel.db.knowledge import ChangeSet
+from weekly_intel.document_store import DocumentStore
+from weekly_intel.extract.periods import FiscalCalendar
+from weekly_intel.validate.config import CompanyExpectation, ExpectedValues, ValidationRules
+from weekly_intel.validate.reconcile import (
+    CONTRADICTIONS,
+    RULES_VERSION,
+    Conclusion,
+    Reconciliation,
+    reconcile_company,
+)
+
+Json = dict[str, Any]
+_QUARTER_DAYS = 365.25 / 4
+# 52- and 53-week years move a quarter end by up to a week from the calendar's.
+_TOLERANCE = timedelta(days=10)
+_PERIODIC = ("10-K", "10-K/A", "10-Q", "10-Q/A")
+
+
+@dataclass(frozen=True)
+class CompanyReport:
+    ticker: str
+    company_id: int | None  # None if the database does not know the company
+    content: Json
+    conclusions: tuple[Conclusion, ...]
+
+    @property
+    def data(self) -> bytes:
+        return (json.dumps(self.content, indent=2, ensure_ascii=False) + "\n").encode()
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.data).hexdigest()
+
+
+@dataclass(frozen=True)
+class ValidationReport:
+    companies: tuple[CompanyReport, ...]
+
+    @property
+    def contradictions(self) -> list[str]:
+        """What must not be published: numbers or calendars the evidence speaks against."""
+        found: list[str] = []
+        for company in self.companies:
+            if company.content["calendar"]["state"] == "contradicted":
+                found.append(f"{company.ticker}: fiscal year end")
+            found += [
+                f"{company.ticker}: {c.figure}"
+                for c in company.conclusions
+                if c.status == "contradicted"
+            ]
+        return found
+
+    def as_json(self) -> str:
+        document = {
+            "rules_version": RULES_VERSION,
+            "companies": [c.content for c in self.companies],
+        }
+        return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+
+# --- The parts ---------------------------------------------------------------------------------
+
+
+_FILINGS = """
+SELECT f.accession_no, f.form, f.period_of_report, f.collection_status, f.collection_error,
+  e.id AS extraction_id, e.status AS extraction, e.error, t.status AS taxonomy, t.findings
+FROM filing f
+LEFT JOIN LATERAL (SELECT id, status, error FROM fact_extraction WHERE filing_id = f.id
+  ORDER BY (status = 'succeeded' AND ended_change_set_id IS NULL) DESC, id DESC LIMIT 1) e ON true
+LEFT JOIN taxonomy_resolution t ON t.extraction_id = e.id
+WHERE f.company_id = :c ORDER BY f.accepted_at, f.accession_no
+"""
+
+
+def _filing_entry(row: Mapping[str, Any]) -> Json:
+    findings: list[Json] = row["findings"] or []
+    if row["collection_status"] == "failed":
+        state, reason = "not_collected", row["collection_error"]
+    elif row["extraction"] is None:
+        state, reason = "not_extracted", None
+    elif row["extraction"] != "succeeded":
+        state, reason = "not_read", row["error"]
+    else:
+        state, reason = "read", None
+    return {
+        "accession_no": row["accession_no"],
+        "form": row["form"],
+        "period_of_report": row["period_of_report"].isoformat()
+        if row["period_of_report"]
+        else None,
+        "state": state,
+        "reason": reason,
+        "taxonomy": row["taxonomy"],
+        "findings": sorted(
+            {f"{f['severity']}: {f['code']}" for f in findings if f["severity"] != "note"}
+        ),
+    }
+
+
+def _expected_ends(
+    expectation: CompanyExpectation, calendar: FiscalCalendar | None
+) -> tuple[str, list[date]]:
+    """The quarter ends to look for. Without a stated range, only the span of what was filed."""
+    first, last = expectation.first_period_end, expectation.last_period_end
+    if first is not None and last is not None:
+        count = round((last - first).days / _QUARTER_DAYS)
+        ends = [first + timedelta(days=round(_QUARTER_DAYS * i)) for i in range(count + 1)]
+        return "configured", ends
+    if calendar is None:
+        return "unknown", []
+    return "from the filings found", [
+        y.quarter_bounds(q)[1] for y in calendar.years for q in (1, 2, 3, 4)
+    ]
+
+
+def _inventory(
+    expectation: CompanyExpectation, calendar: FiscalCalendar | None, filings: Sequence[Json]
+) -> Json:
+    basis, ends = _expected_ends(expectation, calendar)
+    periodic = [f for f in filings if f["form"] in _PERIODIC and f["period_of_report"]]
+    periods: list[Json] = []
+    for end in ends:
+        found = [
+            f
+            for f in periodic
+            if abs(date.fromisoformat(f["period_of_report"]) - end) <= _TOLERANCE
+        ]
+        if not found:
+            state = "missing"
+        else:
+            state = "read" if any(f["state"] == "read" for f in found) else "not_read"
+        periods.append(
+            {
+                "period_end": found[0]["period_of_report"] if found else end.isoformat(),
+                "state": state,
+                "filings": [f["accession_no"] for f in found],
+            }
+        )
+    return {
+        "basis": basis,
+        "expected": len(ends),
+        "read": sum(1 for p in periods if p["state"] == "read"),
+        "periods": periods,
+        "filings": list(filings),
+    }
+
+
+def _calendar(expectation: CompanyExpectation, calendar: FiscalCalendar | None) -> Json:
+    window = expectation.fiscal_year_end
+    expected = {"from": window.from_, "to": window.to, "week_based": window.week_based}
+    if calendar is None:
+        return {"state": "unknown", "expected": expected, "years": []}
+    years = [
+        {
+            "label": y.label,
+            "start": y.start.isoformat(),
+            "end": y.end.isoformat(),
+            "week_based": y.week_based_year,
+            "agrees": window.includes(y.end) and y.week_based_year == window.week_based,
+        }
+        for y in calendar.years
+    ]
+    state = "agrees" if all(y["agrees"] for y in years) else "contradicted"
+    return {"state": state, "expected": expected, "years": years}
+
+
+def _coverage(connection: Connection, company_id: int) -> Json:
+    def states(sql: str) -> dict[str, dict[str, int]]:
+        found: dict[str, dict[str, int]] = {}
+        for key, state, count in connection.execute(text(sql), {"c": company_id}):
+            found.setdefault(key, {})[state] = count
+        return found
+
+    return {
+        "concepts": states(
+            "SELECT k.key, v.state, count(*) FROM coverage_current v "
+            "JOIN canonical_concept k ON k.id = v.canonical_concept_id "
+            "WHERE v.company_id = :c GROUP BY 1, 2 ORDER BY 1, 2"
+        ),
+        "metrics": states(
+            "SELECT metric_key, state, count(*) FROM metric_value "
+            "WHERE company_id = :c AND ended_change_set_id IS NULL GROUP BY 1, 2 ORDER BY 1, 2"
+        ),
+    }
+
+
+def _restatements(connection: Connection, company_id: int) -> list[Json]:
+    """Consolidated amounts that two filings give differently, beyond what rounding explains."""
+    rows = connection.execute(
+        text(
+            "SELECT x.taxonomy || ':' || x.local_name AS tag, p.start_date, p.end_date, "
+            "array_agg(g.accession_no || ' ' || trim_scale(k.value) "
+            "  ORDER BY g.accepted_at, g.accession_no) AS values "
+            "FROM fact k JOIN fact_extraction e ON e.id = k.extraction_id "
+            "AND e.status = 'succeeded' AND e.ended_change_set_id IS NULL "
+            "JOIN filing g ON g.id = k.filing_id JOIN xbrl_concept x ON x.id = k.concept_id "
+            "JOIN fiscal_period p ON p.id = k.period_id "
+            "WHERE k.company_id = :c AND k.dimension_set_id = 0 "
+            "GROUP BY x.taxonomy, x.local_name, p.start_date, p.end_date, k.unit "
+            "HAVING max(k.value_low) > min(k.value_high) "
+            "ORDER BY p.end_date, p.start_date, 1"
+        ),
+        {"c": company_id},
+    ).mappings()
+    return [
+        {
+            "tag": row["tag"],
+            "start": row["start_date"].isoformat() if row["start_date"] else None,
+            "end": row["end_date"].isoformat(),
+            "values": list(row["values"]),
+        }
+        for row in rows
+    ]
+
+
+def _company(
+    connection: Connection,
+    company: CompanyRow,
+    rules: ValidationRules,
+    metrics: MetricsConfig,
+    expected: ExpectedValues | None,
+    evidence: Path,
+) -> CompanyReport:
+    expectation = rules.companies[company.ticker]
+    rows = connection.execute(text(_FILINGS), {"c": company.id}).mappings()
+    filings = [_filing_entry(dict(row)) for row in rows]
+    calendar = company_calendar(connection, company.id)
+    result: Reconciliation = reconcile_company(
+        connection, company, rules, metrics, expected, evidence
+    )
+    content: Json = {
+        "ticker": company.ticker,
+        "archetype": company.archetype,
+        "stored": True,
+        "open_questions": list(expectation.notes),
+        "inventory": _inventory(expectation, calendar, filings),
+        "calendar": _calendar(expectation, calendar),
+        "taxonomy": dict(Counter(str(f["taxonomy"]) for f in filings if f["taxonomy"])),
+        "coverage": _coverage(connection, company.id),
+        "restatements": _restatements(connection, company.id),
+        "evidence": None
+        if expected is None
+        else {"origin": expected.origin, "prepared_by": expected.prepared_by},
+        "figures": [
+            {
+                "figure": c.figure,
+                "status": c.status,
+                "reason": c.reason,
+                "expected": c.expected_count,
+                "matched": c.matched_count,
+            }
+            for c in result.conclusions
+        ],
+        "checks": [c.as_json() for c in result.checks],
+    }
+    return CompanyReport(company.ticker, company.id, content, result.conclusions)
+
+
+def _absent_company(ticker: str, rules: ValidationRules) -> CompanyReport:
+    expectation = rules.companies[ticker]
+    content: Json = {
+        "ticker": ticker,
+        "archetype": None,
+        "stored": False,
+        "open_questions": list(expectation.notes),
+        "inventory": _inventory(expectation, None, []),
+        "calendar": _calendar(expectation, None),
+        "taxonomy": {},
+        "coverage": {"concepts": {}, "metrics": {}},
+        "restatements": [],
+        "evidence": None,
+        "figures": [],
+        "checks": [],
+    }
+    return CompanyReport(ticker, None, content, ())
+
+
+def validate(
+    change_set: ChangeSet,
+    store: DocumentStore,
+    *,
+    run_id: int,
+    companies: Sequence[CompanyRow],
+    rules: ValidationRules,
+    metrics: MetricsConfig,
+    expected: Mapping[str, ExpectedValues],
+    evidence: Path,
+) -> ValidationReport:
+    """Build the report and record each conclusion that differs from the last one."""
+    connection = change_set.connection
+    known = {c.ticker: c for c in companies}
+    reports: list[CompanyReport] = []
+    for ticker in rules.companies:
+        if (company := known.get(ticker)) is None:
+            reports.append(_absent_company(ticker, rules))
+            continue
+        report = _company(connection, company, rules, metrics, expected.get(ticker), evidence)
+        store.put(report.data, expected_sha256=report.sha256)
+        _record(change_set, report, run_id)
+        reports.append(report)
+    return ValidationReport(tuple(reports))
+
+
+def _record(change_set: ChangeSet, report: CompanyReport, run_id: int) -> None:
+    for c in report.conclusions:
+        change_set.connection.execute(
+            text(
+                "INSERT INTO metric_validation (company_id, figure, status, reason, "
+                "evidence_origin, expected_count, matched_count, report_sha256, run_id, "
+                "rules_version, created_change_set_id) SELECT s.* FROM (SELECT "
+                "CAST(:company AS bigint) AS company_id, CAST(:figure AS text) AS figure, "
+                "CAST(:status AS text), CAST(:reason AS text), CAST(:origin AS text), "
+                "CAST(:expected AS integer), CAST(:matched AS integer), CAST(:sha AS text), "
+                "CAST(:run AS bigint), CAST(:rules AS text), CAST(:cs AS bigint)) s "
+                "WHERE NOT EXISTS (SELECT 1 FROM metric_validation v WHERE v.id = ("
+                "  SELECT max(id) FROM metric_validation "
+                "  WHERE company_id = s.company_id AND figure = s.figure) "
+                "AND v.report_sha256 = :sha AND v.rules_version = :rules)"
+            ),
+            {
+                "company": report.company_id,
+                "figure": c.figure,
+                "status": c.status,
+                "reason": c.reason,
+                "origin": c.evidence_origin,
+                "expected": c.expected_count,
+                "matched": c.matched_count,
+                "sha": report.sha256,
+                "run": run_id,
+                "rules": RULES_VERSION,
+                "cs": change_set.id,
+            },
+        )
+
+
+# --- For reading -------------------------------------------------------------------------------
+
+
+def _cell(value: object) -> str:
+    return str(value).replace("|", "\\|")
+
+
+def _table(header: Sequence[str], rows: Sequence[Sequence[object]]) -> list[str]:
+    return [
+        "| " + " | ".join(header) + " |",
+        "|" + "---|" * len(header),
+        *("| " + " | ".join(_cell(v) for v in row) + " |" for row in rows),
+        "",
+    ]
+
+
+def render(report: ValidationReport, rules: ValidationRules) -> str:
+    names = {f.key: f.name for f in rules.figures}
+    origins = {c.content["evidence"]["origin"] for c in report.companies if c.content["evidence"]}
+    lines = ["# Validation report", ""]
+    if "synthetic" in origins:
+        lines += [
+            "SYNTHETIC DATA. Agreement here shows that the program works, and says nothing "
+            "about any real filing.",
+            "",
+        ]
+    lines += _table(
+        ("company", "reports read", "fiscal year end", "taxonomies", "figures"),
+        [
+            (
+                c.ticker,
+                f"{c.content['inventory']['read']} of {c.content['inventory']['expected']}",
+                c.content["calendar"]["state"],
+                _counts(c.content["taxonomy"]),
+                _counts(Counter(x.status for x in c.conclusions)),
+            )
+            for c in report.companies
+        ],
+    )
+    if report.contradictions:
+        lines += ["Contradicted: " + "; ".join(report.contradictions) + ".", ""]
+    for company in report.companies:
+        lines += _company_section(company, names)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _counts(counts: Mapping[str, int]) -> str:
+    return ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in sorted(counts.items())) or "none"
+
+
+def _company_section(company: CompanyReport, names: Mapping[str, str]) -> list[str]:
+    content = company.content
+    lines = [f"## {company.ticker}", ""]
+    if not content["stored"]:
+        return [*lines, "Not in the database: no filing was ingested.", ""]
+    inventory = content["inventory"]
+    if gaps := [p for p in inventory["periods"] if p["state"] != "read"]:
+        lines += ["Reports expected and not read:", ""]
+        lines += [f"- {p['period_end']}: {p['state'].replace('_', ' ')}" for p in gaps]
+        lines.append("")
+    if troubled := [f for f in inventory["filings"] if f["reason"] or f["findings"]]:
+        lines += ["Filings with a gap or a finding:", ""]
+        lines += [
+            f"- {f['accession_no']} ({f['form']}, {f['period_of_report']}): {f['state']}, "
+            f"taxonomy {f['taxonomy'] or 'not looked at'}"
+            + (f"; {f['reason'] or ', '.join(f['findings'])}")
+            for f in troubled
+        ]
+        lines.append("")
+    if wrong := [y for y in content["calendar"]["years"] if not y["agrees"]]:
+        lines += [f"- fiscal {y['label']} ends {y['end']}, not as expected" for y in wrong]
+        lines.append("")
+    lines += _table(
+        ("figure", "status", "why"),
+        [(names[c.figure], c.status.replace("_", " "), c.reason) for c in company.conclusions],
+    )
+    lines += _discrepancies(content["checks"])
+    if content["restatements"]:
+        lines += [
+            f"{len(content['restatements'])} amounts were restated by a later filing "
+            "(listed in the JSON report).",
+            "",
+        ]
+    if content["open_questions"]:
+        lines += ["Open questions:", "", *(f"- {q}" for q in content["open_questions"]), ""]
+    return lines
+
+
+def _discrepancies(checks: Sequence[Json]) -> list[str]:
+    rows = [c for c in checks if c["outcome"] != "matched"]
+    if not rows:
+        return []
+    rows.sort(key=lambda c: (c["outcome"] not in CONTRADICTIONS, c["figure"], c["end"]))
+    return [
+        "Checks that did not agree:",
+        "",
+        *_table(
+            ("figure", "period", "from", "expected", "found", "outcome", "detail"),
+            [
+                (
+                    c["figure"],
+                    f"{c['start'] or 'at'} {c['end']}",
+                    c["accession_no"] or "the product's quarter",
+                    c["expected"],
+                    c["found"] or "",
+                    c["outcome"].replace("_", " "),
+                    c["detail"],
+                )
+                for c in rows
+            ],
+        ),
+    ]

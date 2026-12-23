@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -49,6 +49,7 @@ from weekly_intel.synthetic.taxonomy import (
     us_gaap,
     write_library,
 )
+from weekly_intel.validate.config import load_rules
 
 _DAY = timedelta(days=1)
 
@@ -541,8 +542,10 @@ def _accepted(company: SyntheticCompany, index: int) -> datetime:
     return datetime.combine(day, time(21, 5), UTC)
 
 
-def _write_filing(company: SyntheticCompany, index: int, root: Path) -> dict[str, object]:
-    """Write one package; return what its printed statement says, as expected values."""
+def _write_filing(
+    company: SyntheticCompany, index: int, root: Path, figures: Collection[str] = ()
+) -> dict[str, object]:
+    """Write one package; return what its printed statement says of ``figures``."""
     end = company.bounds(index)[1]
     stem = _names(company, end)[0]
     accepted = _accepted(company, index)
@@ -596,7 +599,7 @@ def _write_filing(company: SyntheticCompany, index: int, root: Path) -> dict[str
                 "end": f.end,
             }
             for f in facts
-            if f.member is None
+            if f.member is None and f.key in figures
         ],
     }
 
@@ -604,11 +607,13 @@ def _write_filing(company: SyntheticCompany, index: int, root: Path) -> dict[str
 def _validation(rules_file: Path) -> dict[str, object]:
     """The product's rules for each figure, over the invented companies."""
     rules = yaml.safe_load(rules_file.read_text("utf-8"))
+    # A 52-week year ends a day or two earlier each time.
+    year_ends = {c.ticker: sorted(f"{c.bounds(i)[1]:%m%d}" for i in (3, 7, 11)) for c in COMPANIES}
     rules["companies"] = {
         c.ticker: {
             "fiscal_year_end": {
-                "from": f"{c.bounds(7)[1]:%m%d}",
-                "to": f"{c.bounds(7)[1]:%m%d}",
+                "from": year_ends[c.ticker][0],
+                "to": year_ends[c.ticker][-1],
                 "week_based": c.week_based,
             },
             "first_period_end": c.bounds(4)[1],
@@ -668,11 +673,13 @@ def write_dataset(out: Path, metrics_file: Path) -> int:
     marker.write_text("Invented companies and numbers. Not SEC data. See wi synthetic.\n", "utf-8")
     write_config(out / "config", metrics_file)
     (out / "config" / "validation").mkdir()
+    rules = load_rules(out / "config")
+    figures = {f.key for f in rules.figures if f.concept is not None}
     count, releases = 0, set[int]()
     for company in COMPANIES:
         expected: list[dict[str, object]] = []
         for index in range(4, len(company.revenue)):  # year one appears only as comparatives
-            expected.append(_write_filing(company, index, out / "filings"))
+            expected.append(_write_filing(company, index, out / "filings", figures))
             releases.add(company.bounds(index)[1].year)
             count += 1
         document = {

@@ -21,6 +21,7 @@ from weekly_intel.analyze.compute import (
     compute_metrics,
     cover,
     derive_quarters,
+    enabled_companies,
     store_concept_map,
 )
 from weekly_intel.analyze.config import MetricsConfig, load_metrics
@@ -40,6 +41,9 @@ from weekly_intel.provenance import RunProvenance, component_versions
 from weekly_intel.publish.briefing import BRIEFING_VERSION, Published, publish_briefing
 from weekly_intel.reason.hypotheses import load_hypotheses, review_hypotheses
 from weekly_intel.universe import Universe, load_universe
+from weekly_intel.validate.config import ValidationRules, load_expected, load_rules
+from weekly_intel.validate.reconcile import RULES_VERSION as VALIDATION_RULES_VERSION
+from weekly_intel.validate.report import ValidationReport, validate
 
 
 def last_full_week(today: date) -> date:
@@ -120,6 +124,33 @@ class Pipeline:
         with self.run("metrics", {"metrics": FORMULA_ENGINE_VERSION}) as run_id:
             metrics = compute_metrics(self.engine, config, run_id=run_id)
         return {"derived_quarters": derived, "coverage_cells": covered, "metrics": metrics}
+
+    def validate(self, evidence: Path) -> tuple[ValidationReport, ValidationRules]:
+        """Hold what is stored against what the filings print; ``evidence`` has the pages."""
+        config, rules = self.metrics, load_rules(self.config_dir)
+        rules.check(config, self.universe)
+        expected = load_expected(self.config_dir, rules)
+        for company in self.universe.companies:
+            fictional = company.cik.startswith(SYNTHETIC_CIK_PREFIX)
+            values = expected.get(company.ticker)
+            if values is not None and fictional != (values.origin == "synthetic"):
+                raise MixedDataError(f"{company.ticker}: expected values of {values.origin} origin")
+        self._require_loaded(self.universe)
+        with (
+            self.run("validate", {"validation": VALIDATION_RULES_VERSION}) as run_id,
+            knowledge_transaction(self.engine, run_id=run_id, stage="validate") as change_set,
+        ):
+            report = validate(
+                change_set,
+                self.store,
+                run_id=run_id,
+                companies=enabled_companies(self.engine),
+                rules=rules,
+                metrics=config,
+                expected=expected,
+                evidence=evidence,
+            )
+        return report, rules
 
     def review_hypotheses(self) -> int:
         config = self.metrics
