@@ -1,0 +1,20 @@
+{
+  "format": "weekly-intel/sec-authorization/1",
+  "authorization_id": "EXAMPLE ONLY: this file authorizes nothing",
+  "permit_real_execution": false,
+  "campaign_id": "REPLACE: the campaign id you choose for the run",
+  "role": "primary",
+  "plan_hash": "REPLACE: plan_hash printed by wi spike-a describe-plan",
+  "ledger_id": "REPLACE: printed by wi spike-a ledger",
+  "ledger_genesis": "REPLACE: genesis printed by wi spike-a ledger",
+  "companies": [{"ticker": "REPLACE", "cik": "REPLACE"}],
+  "forms": ["10-K", "10-Q", "10-K/A", "10-Q/A"],
+  "window": {"quarters": 16, "cutoff": "REPLACE: YYYY-MM-DD"},
+  "parent": null,
+  "target": null,
+  "hosts": ["data.sec.gov", "www.sec.gov"],
+  "methods": ["GET"],
+  "max_requests": "REPLACE: at most 600",
+  "created_at": "2000-01-01T00:00:00+00:00",
+  "expires_at": "2000-01-02T00:00:00+00:00"
+}

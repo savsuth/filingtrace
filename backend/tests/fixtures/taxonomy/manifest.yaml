@@ -1,0 +1,70 @@
+# Offline taxonomy fixtures (schemas and linkbases). Rules: README.md.
+fixtures:
+  - file: synthetic/standard-mini.xsd
+    provenance: synthetic
+    sha256: 8fb141217cc803a5798f565bc2f2d9021cc9353b2c0e99a223f84054c2ddb9e8
+    purpose: "stand-in for a standard taxonomy schema (not FASB content)"
+  - file: synthetic/syn-2025.xsd
+    provenance: synthetic
+    sha256: d1f319979c48f926c0060b7677e6b3779f0dd8799ecff36a20ddd6ec73ba41fe
+    purpose: "extension schema: imports, linkbaseRefs, items, axes, typed dimension, custom type, duplicate, shadowed and unbound type QNames"
+  - file: synthetic/syn-2025_def.xml
+    provenance: synthetic
+    sha256: 4f38f570fd26395619bb91bab64dd6394d64622bed33bfd08bbcc57ac35056a5
+    purpose: "definition linkbase for the C7/D35 investigation"
+  - file: set/chameleon.xsd
+    provenance: synthetic
+    sha256: c0dda34dc03a8ebb513936d21ac564d1d9db01ce29873788cff52bf7ede65e78
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/cyc-1.xsd
+    provenance: synthetic
+    sha256: 83633c8c28f64dbad78ddae251b0e53bc65101a00bbedc563bb3d3c583c97b05
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/cyc-2.xsd
+    provenance: synthetic
+    sha256: 888301eddce6250833cbfab5d99e273023baa555bf77379fdf6026545e8594e3
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/dup-a.xsd
+    provenance: synthetic
+    sha256: a66c593ae9d7dec4e91ae1969eb111283580017e28c08af73eb5bedbd158a49e
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/dup-b.xsd
+    provenance: synthetic
+    sha256: 3ccfab92ceca03af5c54075d592a779c5977dafbe3fec9106eed481a47e18164
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/ext-redef.xsd
+    provenance: synthetic
+    sha256: 4a57c04f0159cde15816fdc834ac4b012bb89016897db82d10ea52833302980e
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/ext-types.xsd
+    provenance: synthetic
+    sha256: 2faf3fb85a709c865d54391bf817c8c7b3bbc4854acdea0eb27435a7d8f1f87c
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/ext.xsd
+    provenance: synthetic
+    sha256: eddc7361f7d404b4f39af0d393ea621199e023a164c4edd967097d8a25cf6ec4
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/ext_def.xml
+    provenance: synthetic
+    sha256: adb366234899def6dadab99f2835a3be34529329ea9f6979fd86f2a3a04c47f4
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/ext_pre.xml
+    provenance: synthetic
+    sha256: 1673b8721c665e58d68d2762fbd81986aa52aa9f128e3f6c39f38219c3550c3d
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/mismatch.xsd
+    provenance: synthetic
+    sha256: 2a7762d669e52b7e532c8e2f3b33160b4296b411c5a92e3c5a3ce25465a41440
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/std-a-part.xsd
+    provenance: synthetic
+    sha256: 8332944a96095ef05411cf912281e8587d79158e9ea32ed19b5a463bf00ced0d
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/std-a.xsd
+    provenance: synthetic
+    sha256: c82603dfea92cc09cdb5dd0742f034ac637f9a2b4a0600995158c425104fcbd1
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"
+  - file: set/xbrldt-mini.xsd
+    provenance: synthetic
+    sha256: 2a3e0a50e2db751b45f4aed542e504dd085ca7104713f4d84a13a092358954c0
+    purpose: "taxonomy-set resolver suite (tests/unit/test_taxonomy_set.py)"

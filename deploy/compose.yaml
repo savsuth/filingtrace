@@ -74,6 +74,9 @@ services:
       <<: *backend-env
       WI_DATABASE_URL: postgresql+psycopg://wi_pipeline:${WI_PIPELINE_DB_PASSWORD}@db:5432/${POSTGRES_DB}
       WI_SEC_USER_AGENT: ${WI_SEC_USER_AGENT:-}
+      # The SEC ledger. Nothing is mounted there unless deploy/compose.sec.yaml is added,
+      # so real execution is refused; mock runs keep their own ledger with their runs.
+      WI_SEC_STATE_DIR: /data/sec
     volumes:
       - documents:/data/documents
     depends_on:

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Stand-in for the XBRL Dimensions schema: dimensionItem and hypercubeItem in the item substitution group. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xbrli="http://www.xbrl.org/2003/instance" targetNamespace="http://xbrl.org/2005/xbrldt" elementFormDefault="qualified">
+  <xs:import namespace="http://www.xbrl.org/2003/instance" schemaLocation="http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd"/>
+  <xs:element id="xbrldt_dimensionItem" name="dimensionItem" abstract="true" substitutionGroup="xbrli:item" type="xbrli:stringItemType"/>
+  <xs:element id="xbrldt_hypercubeItem" name="hypercubeItem" abstract="true" substitutionGroup="xbrli:item" type="xbrli:stringItemType"/>
+</xs:schema>

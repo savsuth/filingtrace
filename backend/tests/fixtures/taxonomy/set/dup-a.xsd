@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Declares {urn:dup}Same. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:dup" elementFormDefault="qualified">
+  <xs:element id="dupa_Same" name="Same" type="xs:string"/>
+</xs:schema>

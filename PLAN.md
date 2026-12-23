@@ -41,7 +41,7 @@ a test; section 15.2 names the milestone that runs it. Sources are in section 16
    earliest quarter has a year-over-year comparison (section 5.3).
 8. SEC rate limiting: edgartools has its own rate limiter (default 9 requests per second).
    Revision 3 sets one combined SEC budget of 5 requests per second shared by the project's
-   client and edgartools (section 3.2).
+   client and edgartools; M1 enforces it with one gated transport (section 3.2).
 9. Testing tools for httpx2: respx does not support httpx2; vcrpy 9.4.2 does. Recorded HTTP
    fixtures use vcrpy (through pytest-recording); unit tests use `httpx2.MockTransport`.
 10. Cross-company intelligence: peer groups and metric comparability groups are separate
@@ -356,17 +356,107 @@ D = deferred.
 
 ### 3.2 httpx2, retries, timeouts and the SEC budget
 
-- One `httpx2.Client` per source with explicit `Timeout` values and
-  `HTTPTransport(retries=...)` for connection failures.
-- The project's own retry wrapper handles 429 and 5xx responses with exponential backoff and
-  `Retry-After`. No retry library is added.
+- One `httpx2.Client` per source with explicit `Timeout` values. The project's own retry
+  wrapper (`PoliteClient`) retries failed connections and 429 and 5xx responses with
+  exponential backoff and `Retry-After`; the transport itself does not retry, so every
+  attempt is visible to the SEC gate. No retry library is added.
 - One SEC budget of 5 requests per second (half of SEC's 10 per second fair-access limit)
-  covers all SEC traffic. Two ways to enforce it, chosen by the M1 spike:
-  1. Preferred: edgartools parses files already stored by the project's collector, so all
-     network traffic goes through one limiter.
-  2. Fallback: split the budget, for example 3 per second for the project's client and
-     `EDGAR_RATE_LIMIT_PER_SEC=2` for edgartools. Both limiters are in-memory per process;
-     the advisory lock guarantees only one pipeline process at a time.
+  covers all SEC traffic, the project's and edgartools', through one gated transport
+  (`collect/sec.py`, M1 task 1). Every request, including each redirect hop and each retry,
+  passes the gate, which in order: allows only https to `www.sec.gov` and `data.sec.gov`;
+  requires the configured `WI_SEC_USER_AGENT` identity (the placeholder is refused); waits
+  for a slot from the process-wide budget (at least 200 ms apart, no bursts); then, just
+  before sending, checks that this process still holds the PostgreSQL advisory lock
+  `sec_budget`, takes the slot only if spacing and any pause still allow it (otherwise it
+  waits again), records the request in a ledger and sends it.
+- 429 (our handling; SEC does not document 429, see below): `Retry-After` (ASCII seconds
+  or an HTTP date) pauses the shared budget; a missing or malformed value pauses for 10
+  seconds, and no pause exceeds 10 minutes. The pause holds back every request not yet
+  sent, including callers already waiting for a slot; requests already sent when the 429
+  arrives cannot be recalled, and normal 200 ms spacing resumes after the pause.
+- SEC's documented behaviour (six SEC pages read 2026-12-16; sources in section 16):
+  - Confirmed by SEC: at most 10 requests per second per user, "regardless of the number
+    of machines used to submit requests"; above that, "further requests from the IP
+    address(es) may be limited for a brief period", and "Once the rate of requests has
+    dropped below the threshold for 10 minutes, the user may resume accessing content on
+    SEC.gov" (Internet Security Policy). SEC "reserve[s] the right to block IP addresses
+    that submit excessive requests". Automated clients must declare a User-Agent such as
+    "Sample Company Name AdminContact@<sample company domain>.com"; unclassified bots and
+    undeclared tools are "managed". The Webmaster FAQ names two error messages,
+    "Undeclared Automated Tool" and "Access Denied", and says to contact
+    webmaster@sec.gov with the message text.
+  - Not documented by SEC: which HTTP status any of these uses (none of the six pages
+    mentions 403, 429 or `Retry-After`), any machine-readable way to tell a rate limit
+    from an identity or policy block, and any retry or backoff guidance. edgartools'
+    hint that "a 403 from SEC usually means the identity or the request rate was
+    rejected" is a third-party statement, not SEC's.
+  - Our engineering choices, not SEC requirements: the 5 per second budget (half the
+    limit), the 10 second fallback pause, and the 10 minute cap (chosen to equal SEC's
+    documented 10 minute resume rule).
+- 403 policy (our engineering decision, implemented 2026-12-18 in `collect/sec.py` as
+  `PAUSE_AFTER_403`). SEC confirms a rate limit and a 10 minute recovery condition but
+  does not say which HTTP status signals the limit, and documents no machine-readable way
+  to tell a rate limit from an identity or policy refusal; SEC does not identify 403 as
+  its rate-limit status. So every 403 from `www.sec.gov` or `data.sec.gov`, for the
+  project's client and edgartools alike, pauses the shared budget for 600 seconds:
+  - whatever `Retry-After` says; a later 403 restarts the 600 seconds from itself;
+  - the pause holds back callers already waiting for a slot; requests already sent
+    cannot be recalled; normal 200 ms spacing resumes after the pause;
+  - the 403 is recorded in the ledger and returned to the caller unchanged (edgartools'
+    own functions then return it or raise `TransportError`); a warning names the method,
+    host and path, never the User-Agent; the response body never drives behaviour;
+  - never retried: `PoliteClient` does not retry 403 (not in its retry statuses), and
+    edgartools 6.6.0 does not either (tested: `get_with_retry`, `download_text` and
+    `download_json` send once).
+  Local checks already refuse a missing, placeholder or example-domain identity before
+  sending, so a 403 that reaches SEC is SEC's own refusal; waiting the documented 10
+  minutes is safe for either cause. A run that keeps receiving 403 after a pause needs a
+  person (declare the User-Agent or contact SEC); stopping such a run is left to the
+  backfill command (M1).
+- One budget serves every gateway in the process. Between processes, runs and restarts the
+  SEC ledger (`collect/campaign.py`, a file in `WI_SEC_STATE_DIR`) holds the pauses, the
+  200 ms spacing and each campaign's budget of 600 attempts (2026-12-21). An attempt whose
+  answer was never recorded pauses later traffic as a 403 would.
+- Hardening (2026-12-21, `docs/spikes/real-execution.md` sections 5.1 to 6.5):
+  - A 403 pause lasts 600 s of real time. Each ledger event records a boot clock (macOS
+    `CLOCK_MONOTONIC`, Linux `CLOCK_BOOTTIME`) and boot id; a pause ends only when that
+    boot's clock and the wall clock have both passed it. A pause from another boot (reboot,
+    Docker VM restart, the other side of a host/container mount) or without clock data is
+    restarted in full; no boot clock refuses real traffic.
+  - `WI_SEC_STATE_DIR` defaults to a local, unsynced directory (macOS Application Support,
+    Linux XDG state). Real execution refuses a relative, missing, shared, read-only or
+    iCloud/file-provider path before any request, unless a reviewed exception names it.
+  - Containers get the host's ledger only by bind mount (`deploy/compose.sec.yaml`); the
+    image never creates `/data/sec`. `flock` does not cross the Docker Desktop VM
+    (measured), so the installation's ledger is also held under the PostgreSQL advisory
+    lock `sec_ledger`.
+  - Real plans and authorizations name the ledger's id and genesis (random nonce in its
+    first event): a re-created or copied ledger is refused; corruption never starts a fresh
+    budget.
+  - Final remediation: the ledger is bound to the database of its lock (advisory locks of
+    two databases do not exclude each other); real runs need an explicit, checked root
+    (`--root` or `WI_SPIKE_A_ROOT`, mounted at `/data/spike-a` in a container) and are also
+    held under a PostgreSQL run lock; each machine's clock must be within 0.5 s of the
+    database server's; authorization files are read through one checked descriptor and
+    must belong to the user.
+- A gateway sends nothing unless given a transport. Only `open_sec_gateway` builds the
+  network transport, and only for a run the ledger records as authorized
+  (`docs/spikes/real-execution.md`).
+- The advisory lock serialises processes and containers that share the database (it holds
+  no state; the SEC ledger does): it is taken on a dedicated connection when the SEC gateway opens, checked on
+  every request after its budget wait, released when the gateway closes, and released by
+  PostgreSQL if the connection or process dies. A connection whose unlock fails is
+  discarded, never returned to the pool. A lost lock refuses every later request; the
+  gateway does not re-acquire it. A forked child does not hold its parent's lock.
+- edgartools (`collect/edgar_setup.py`) is configured before it is imported: identity and a
+  writable `EDGAR_LOCAL_DATA_DIR` apart from the document store, its disk cache off, and
+  its HTTP manager replaced so its transport is the gate. This uses edgartools' private
+  transport hook, so edgartools 6.6.0 and httpxthrottlecache 0.7.0 are pinned and checked.
+  A proxy or mount given to a client directly would skip the gate and is refused; a proxy
+  from `edgar.configure_http` or `HTTPS_PROXY` goes under the gate.
+  It fails closed: transports that refuse are in place before edgartools is imported, the
+  gate is installed only after every check passes, and after any failure edgartools cannot
+  send even if the caller catches the error. Async edgartools requests are refused.
 - Tests: unit tests use `httpx2.MockTransport`; recorded fixtures use vcrpy (it patches
   httpx2 transports); respx is not used because it supports only httpx.
 
@@ -457,6 +547,12 @@ applicability rule.
 All tables: `bigint` identity keys, foreign keys with `ON DELETE RESTRICT` unless stated,
 `timestamptz` in UTC.
 
+*Note 2026-12-18:* the M1 rows of this table (`fact`, `segment` and the fact history
+columns) are the revision 3 sketch. Where they differ, the schema for migrations 0002 to
+0004 is ADR 0001 (no `superseded_by` or `learned_at` columns: history uses change sets and
+the knowledge sequence). This table is rewritten once the ADR's provisional decisions are
+approved.
+
 | Table | Key columns | Notes |
 |---|---|---|
 | `company` | cik (unique), name, tickers `text[]`, archetype, flags `text[]`, fiscal_year_end, enabled | From `universe.yaml` |
@@ -494,14 +590,30 @@ All tables: `bigint` identity keys, foreign keys with `ON DELETE RESTRICT` unles
 - 52/53-week years: `weeks` column; growth against a 14-week quarter carries a warning.
 - Year-to-date cash flow becomes discrete quarters; Q4 = annual minus nine months; both are
   calculations with lineage.
-- Restatements are bitemporal: valid time is the period; transaction time is `filed_at` and
-  `learned_at`. A changed value inserts a row and sets `superseded_by` on the old one in one
-  transaction. Previously collected facts are never overwritten or deleted.
-- Current view: partial unique index on `fact (company_id, period_id, metric_key, dimension)
-  WHERE superseded_by IS NULL`.
-- As-of view: `DISTINCT ON (company_id, period_id, metric_key, dimension)` over
-  `learned_at <= :as_of`, ordered by `learned_at DESC`. Every briefing stores its `as_of`.
-- A superseded value differing beyond tolerance raises a "restatement" signal.
+- Restatements are bitemporal. Valid time is the period. There are two transaction axes,
+  never interchanged:
+  - `filed_at` is SEC's acceptance time of the filing, the company's history;
+  - `learned_at` is the knowledge sequence number of the change set that recorded the
+    claim, our history (ADR 0001 sections 2 and 10).
+  Previously collected facts are never overwritten or deleted.
+- Current and as-of reads resolve each key (company, period, concept, dimensions, unit)
+  over all live **claims**: facts, and rejected facts (ADR 0001 D38 and D44, section 5.6).
+  The current claim is the one filed last (`filed_at`, then accession). `learned_at` only
+  decides which claims a read can see. If the current claim is a rejection, the key has no
+  current value, and an older value never shows through. A later valid fact supersedes the
+  rejection, which stays in history.
+- Every briefing stores its knowledge sequence number and its evidence ids, and is
+  reproduced with `as_known(N)`.
+- Restatement signal (revised 2026-12-18): a new claim is compared with the previous
+  readable claim by the interval rules of ADR 0001 section 5.5. Same value and same
+  decimals is a confirmation; overlapping accuracy intervals is a refinement with no
+  signal; intervals that do not meet, or equal decimals with different values, is a
+  restatement and raises the signal. A rejection in between is recorded with the signal.
+  *Superseded revision 3 wording, kept for history: "A superseded value differing beyond
+  tolerance raises a restatement signal", with a `superseded_by` column, a partial unique
+  index `WHERE superseded_by IS NULL`, and an as-of view ordered by `learned_at`. Ordering
+  by `learned_at` would let a filing learned late replace a later-filed value, and a fixed
+  tolerance ignores the reported accuracy.*
 - Segment recasts (a company redefining segments) close the old `segment` rows; comparisons
   never mix old and new definitions without saying so.
 
@@ -525,6 +637,10 @@ Indexes for 20 companies (and beyond): `fact (company_id, metric_key, period_id)
 `fact (company_id, metric_key, dimension, period_id, learned_at DESC)` for as-of reads;
 `coverage (company_id, period_id)`; GIN on `document_section.search`. Partitioning is not
 needed below tens of millions of fact rows (section 8.3).
+*Note 2026-12-18:* the as-of index above is the revision 3 sketch. Under ADR 0001 the as-of
+read orders by `filed_at` and filters by knowledge sequence, so the claim-key index is
+`(company_id, period_id, concept_id, dimension_set_id, unit, filed_at)` on both `fact` and
+`fact_rejection` (ADR 0001 5.6, 10.1).
 
 ### 5.5 Provenance
 
@@ -866,7 +982,7 @@ Durations assume part-time solo work and are rough. M1 to M5 cover all 20 compan
 | Milestone | Depends on | Deliverables | Exit criteria |
 |---|---|---|---|
 | M0 Foundations and compatibility gate (1 to 2 weeks) | Review of this plan | Monorepo; backend with uv, Ruff (py312 target), Pyright, pytest; frontend with Next.js, TypeScript 5.x, Tailwind 4, shadcn/ui, Recharts 3, ESLint, Playwright; Compose with `postgres:18`; Alembic baseline; CI on Python 3.14 and 3.12; OpenAPI type generation with drift check | Every test in section 15.2 marked M0 passes: Docker image builds on 3.14 from `uv.lock`; baseline migration with generated tsvector, partial unique index, CHECK constraints and grants applies and rolls back on PostgreSQL 18; vcrpy records and replays an httpx2 request; Pyright clean on both Pythons; frontend builds |
-| M1 Universe and EDGAR ingestion (2 to 3 weeks) | M0 | `universe.yaml` for 20 companies with CIK checks; SEC client with shared budget; adapters; document store; `wi backfill` (resumable); period resolver (eight fiscal calendars, midpoint rule, 14-week flags, year-to-date and Q4 derivations); point-in-time facts; coverage matrix v1. Spikes first: segment facts in company facts, edgartools on stored files | Fiscal year ends read from XBRL match the expected table; deep golden values (about 40 each) for NVIDIA, Microsoft, Oracle, JPMorgan Chase , Walmart, Caterpillar; light golden values (about 12 each) for the other 14; accounting identity checks for all 20 (quarters sum to the year, segments sum to the total within tolerance); restatement and as-of tests; backfill measured (requests, time, storage) |
+| M1 Universe and EDGAR ingestion (2 to 3 weeks) | M0 | `universe.yaml` for 20 companies with CIK checks; SEC client with shared budget; adapters; document store; `wi backfill` (resumable); period resolver (eight fiscal calendars, midpoint rule, 14-week flags, year-to-date and Q4 derivations); point-in-time facts; coverage matrix v1. Spikes first: segment facts in company facts, edgartools on stored files | Fiscal year ends read from XBRL match the expected table; deep golden values (about 40 each) for NVIDIA, Microsoft, Oracle, JPMorgan Chase , Walmart, Caterpillar; light golden values (about 12 each) for the other 14; accounting identity checks for all 20 (quarters sum to the year, segments sum to the total on configured axes; consistency by Calculations 1.1 interval overlap, segment mismatches raise review flags, ADR 0001 D39); restatement and as-of tests; backfill measured (requests, time, storage) |
 | M2 Metrics, archetypes, segments, peer groups (2 to 3 weeks) | M1 | `metrics.yaml` for `standard` and `bank`; concept maps for 20; segment extraction for 20 with recast handling; comparability and peer groups; calculations with lineage; per-company and per-peer-group detectors | Coverage gate: at least 95% of applicable core metrics present for the analysed 12 quarters per company, every gap explained; detector tests on synthetic series; compare refuses cross-group metrics (test) |
 | M3 LLM gateway and narrative (2 weeks) | M1 | Gateway; sections with full-text search; guidance and commentary extraction with citations; one-time narrative backfill (section 8.4) | Contract tests on recorded responses; guidance number missing from its quote is rejected; second run makes zero API calls; cost ledger matches usage and stays within the approved one-time budget |
 | M4 Weekly briefing (2 weeks) | M2, M3 | Fact sheet with ranking and cap; nine-section synthesis; validator; Markdown publisher; quiet-week path; calendar; model benchmark | Adversarial validator tests; four past weeks replayed for pipeline correctness; benchmark report; first validated live briefing reviewed against the rubric (repository may then go public, as approved) |
@@ -921,7 +1037,7 @@ weekly-intel/
 | Eight fiscal year ends and 52/53-week years | Fiscal labels, midpoint calendar mapping, 14-week warnings, golden tests on the January, May, June and July year ends |
 | Missing values mistaken for zero | Explicit coverage states; validator rejects claims on non-present values |
 | Golden-test effort | Tiered: deep for six representative companies, light for 14, identities for all |
-| SEC rate limit exceeded by two limiters | One 5-per-second budget; edgartools on stored files or a split budget |
+| SEC rate limit exceeded by two limiters | One 5-per-second budget: edgartools sends through the project's gated transport, across processes by an advisory lock |
 | Earnings-week fact-sheet overflow | Ranking and cap; deterministic appendix |
 | Hallucination | No model arithmetic; evidence IDs; numeric validator; failing claims removed |
 | Trend validation | Growth rates, minimum sample, co-movement label, mechanisms only from filings |
@@ -974,8 +1090,8 @@ evidence over time.
 | httpx2 with test tooling | vcrpy through pytest-recording records and replays httpx2 requests; `MockTransport` unit tests; 429 and `Retry-After` handling tested | M0 |
 | Pyright on Python 3.14 | Clean run on both Python versions with the project settings | M0 |
 | Frontend toolchain | Next.js 16.5 with TypeScript 5.x, Tailwind 4, a shadcn/ui chart on Recharts 3, and openapi-typescript types builds and passes type check | M0 |
-| edgartools on stored files and the shared SEC budget | XBRL facts, including segment dimensions, parsed from locally stored filings for all 20 companies with no network calls from edgartools, or the split-budget fallback proven under a request counter | M1 |
-| Segment facts in company facts | Confirm whether company facts excludes dimensional facts; design already assumes it does | M1 |
+| edgartools on stored files and the shared SEC budget | XBRL facts, including segment dimensions, parsed from locally stored filings for all 20 companies; any edgartools network call passes the SEC gate and is counted in its ledger | M1 |
+| Segment facts in company facts | Confirm whether company facts excludes dimensional facts; design already assumes it does. SEC's API page says the aggregate APIs keep facts that use a non-custom taxonomy and "Apply to the entire filing entity" (read 2026-12-18); excluding segment facts is still an inference | M1 |
 | Decimal JSON serialisation | Pydantic v2 response models emit exact decimal strings | M6 |
 | Next.js 16 caching | Pages show a newly published briefing within the configured revalidation window | M7 |
 | VPS sizing | Two unattended weeks without memory pressure on 4 GB; disk use measured | M8 |
@@ -1002,7 +1118,47 @@ server. The GitHub Actions workflow has not yet run remotely (no remote reposito
 5. Caterpillar uses consolidated figures with a captive-finance flag in the MVP; a
    machinery-only view is V2.
 
-No decisions are currently waiting for input.
+No decisions are currently waiting for input. *(As of 2026-12-15. Superseded by the update below: migration 0003 decisions now wait for approval.)*
+
+Update 2026-12-18, the XBRL specification review (ADR 0001 revision 9, section 17). XBRL
+2.1, OIM 1.0, Dimensions 1.0, Calculations 1.1 and SEC's EDGAR XBRL Guide were read
+verbatim. The duplicate and interval rules for migration 0003 are confirmed. Three
+decisions were approved on 2026-12-18 (ADR 0001 section 15):
+- D38, approved with a clarification. A fraction fact is never skipped or converted into a
+  value. It is rejected with a recorded reason (`fraction_unsupported`) and its key. The
+  whole filing extraction fails only when rejection cannot be safe: a fraction with the
+  same key as a decimal fact, or a fraction that breaks a context rule. An extraction with
+  rejections succeeds but is marked incomplete. Its rejected keys show as `needs_review` in
+  coverage, never as `not_reported` or as an older value (ADR 5.6).
+- D39, approved. Accounting consistency checks use Calculations 1.1 interval-overlap
+  semantics, not arbitrary tolerances. Segment-sum checks run only on configured axes and
+  produce review flags, not automatic errors.
+- D41, approved. Migration 0003 omits the typed-member storage columns. Typed members stay
+  explicitly unsupported and fail closed. The raw filing is kept, so future support can
+  re-extract it.
+- D38 temporal rule, required by the user on 2026-12-18. A later valid fact supersedes an
+  earlier rejection for current-state purposes, and the rejection stays in history. Its
+  representation (D44: the `fact_claim` view, eligibility over both claim kinds, and a
+  coverage rejection target in 0004) waits for approval.
+
+Migration 0003 readiness is tracked in ADR 0001 section 17.6. Before 0003 can be
+implemented, it still needs approval of D1, D10, D13, D15, D16, D20, D21, D23 and the D44
+representation; sign-off of the specification-resolved D17, D18, D24, D25, D30 and D37;
+and its test suites written first.
+
+Spike A's runner (`backend/src/weekly_intel/spike_a/`, 2026-12-21) is implemented and verified
+offline against a synthetic SEC. Real execution is not authorized and the runner has no real
+mode; no spike A observation has been collected (`docs/spikes/spike-a-execution.md` 10).
+Spike A runs in two stages (approved 2026-12-21, section 11 there). Stage 1 covers all six
+companies in the original 16-quarter window and leaves observation O18, NVIDIA's 53-week year,
+pending. Stage 2 is a linked supplemental run for NVIDIA alone. Its trigger is the fiscal 2027
+10-K appearing in EDGAR, not the expected year end (2027-01-31) or an assumed filing date.
+Stage 1's results are never changed by stage 2.
+Real execution is implemented and tested offline (2026-12-21). It is refused unless a person
+writes an authorization for the exact plan, and the 600 requests are counted per campaign
+over both stages (`docs/spikes/real-execution.md`). Nothing is authorized.
+Spike A and spike B questions are listed in ADR 17.4. Section 5 of this plan is not changed
+until the ADR's provisional decisions are approved.
 
 ### 15.4 Deliberately postponed
 
@@ -1027,6 +1183,13 @@ No decisions are currently waiting for input.
 
 Researched on 2026-12-15.
 
+Revision 9 of ADR 0001 (read 2026-12-18; sections and limitations in ADR 17.1):
+- XBRL 2.1, errata 2013-02-20: https://www.xbrl.org/Specification/XBRL-2.1/REC-2003-12-31/XBRL-2.1-REC-2003-12-31+corrected-errata-2013-02-20.html
+- OIM 1.0, errata 2023-04-19: https://www.xbrl.org/Specification/oim/REC-2021-10-13+errata-2023-04-19/oim-REC-2021-10-13+corrected-errata-2023-04-19.html
+- XBRL Dimensions 1.0, errata 2012-01-25: https://www.xbrl.org/specification/dimensions/rec-2012-01-25/dimensions-rec-2006-09-18+corrected-errata-2012-01-25-clean.html
+- Calculations 1.1: https://www.xbrl.org/Specification/calculation-1.1/REC-2023-02-22/calculation-1.1-REC-2023-02-22.html
+- EDGAR Filer Manual Volume II v79 (2026-12-07): https://www.sec.gov/submit-filings/edgar-filer-manual; EDGAR XBRL Guide (November 2026): https://www.sec.gov/files/edgar/filer-information/specifications/xbrl-guide.pdf
+
 Revision 3:
 - S&P 500 constituents (secondary source): https://en.wikipedia.org/wiki/List_of_S%26P_500_companies
 - Dependency resolution: `uv pip compile --python-version 3.14|3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all:` with uv 0.13.1; import check on Python 3.14.8
@@ -1047,6 +1210,7 @@ Revision 2:
 
 Revision 1:
 - SEC EDGAR APIs and access rules: https://www.sec.gov/search-filings/edgar-application-programming-interfaces, https://www.sec.gov/os/accessing-edgar-data, https://www.sec.gov/developer
+- SEC fair access, rate limits and blocking (read 2026-12-16): Internet Security Policy https://www.sec.gov/about/privacy-information (reviewed 2026-12-07), https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data (reviewed 2026-11-20), https://www.sec.gov/about/webmaster-frequently-asked-questions (reviewed 2026-11-20), https://www.sec.gov/about/developer-resources (reviewed 2025-03-10), https://www.sec.gov/filergroup/announcements-old/new-rate-control-limits (2021 announcement, reviewed 2024-06-28)
 - FRED: https://fred.stlouisfed.org/docs/api/api_key.html, https://fred.stlouisfed.org/docs/api/terms_of_use.html, https://fred.stlouisfed.org/docs/api/fred/releases_dates.html, rate limit (secondary) https://apis.io/rate-limits/fred/fred-rate-limits/
 - BLS: https://www.bls.gov/developers/api_faqs.htm
 - GDELT: https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/, https://rbozydar.github.io/py-gdelt/user-guide/rest-apis

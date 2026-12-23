@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Definition linkbase referenced by ext.xsd: defaults in two roles, a duplicate, a prohibited arc, a targetRole, an unresolved locator, a locator into an unsupplied document. -->
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xbrldt="http://xbrl.org/2005/xbrldt">
+  <link:roleRef roleURI="http://synthetic.example/role/Segments" xlink:type="simple" xlink:href="ext.xsd#Segments"/>
+  <link:definitionLink xlink:type="extended" xlink:role="http://synthetic.example/role/Segments">
+    <link:loc xlink:type="locator" xlink:href="std-a.xsd#std_StatementBusinessSegmentsAxis" xlink:label="Axis"/>
+    <link:loc xlink:type="locator" xlink:href="std-a.xsd#std_SegmentDomain" xlink:label="Domain"/>
+    <link:loc xlink:type="locator" xlink:href="ext.xsd#ext_ComputeMember" xlink:label="Compute"/>
+    <link:loc xlink:type="locator" xlink:href="std-a.xsd#std_Nope" xlink:label="Nope"/>
+    <link:loc xlink:type="locator" xlink:href="https://xbrl.example.org/unsupplied-2024.xsd#u_Thing" xlink:label="Remote"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-domain" xlink:from="Axis" xlink:to="Domain" order="1" xbrldt:targetRole="http://synthetic.example/role/Domains"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="Domain" xlink:to="Compute" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="Axis" xlink:to="Domain" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="Axis" xlink:to="Domain" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="Axis" xlink:to="Domain" order="1" use="prohibited" priority="2"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="Domain" xlink:to="Nope" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="Domain" xlink:to="Remote" order="1"/>
+  </link:definitionLink>
+  <link:definitionLink xlink:type="extended" xlink:role="http://synthetic.example/role/Other">
+    <link:loc xlink:type="locator" xlink:href="std-a.xsd#std_StatementBusinessSegmentsAxis" xlink:label="Axis"/>
+    <link:loc xlink:type="locator" xlink:href="ext.xsd#ext_ComputeMember" xlink:label="Compute"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="Axis" xlink:to="Compute" order="1"/>
+  </link:definitionLink>
+</link:linkbase>

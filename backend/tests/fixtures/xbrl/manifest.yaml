@@ -1,0 +1,260 @@
+# Offline XBRL fixtures. Rules: README.md in this directory.
+# `expected` records ADR 0001 revision 9. The C, V and F rules are provisional until
+# the user signs them off, and no extractor asserts them yet (the extractor is not built).
+# `inventory` is hand-counted from the files and checked by tests/unit/test_xbrl_fixtures.py.
+# `normalization` is hand-authored for the default configuration (only D38 approved, CIK 0000000001).
+schema_version: 1
+fixtures:
+  - id: basic
+    file: synthetic/basic.xml
+    provenance: synthetic
+    sha256: 0ba5b999d176bed7ab17a8255a798d277492c6fd23146efd897b42589df7a115
+    expected:
+      outcome: accepted
+      code: null
+      rule: "ADR 0001 4.4 and 5.4: every rule passes"
+    inventory: {contexts: 5, units: 3, facts: 13, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: complete, accepted: 13, rejected: 0, unresolved: 0, nil: 0, findings: []}
+  - id: dimensions
+    file: synthetic/dimensions.xml
+    provenance: synthetic
+    sha256: 5e44b2fd4da97ff3f52cc7b7667ca08d9ac69a8df4eba1a0df0516ba1c953dec
+    expected:
+      outcome: accepted
+      code: null
+      rule: "ADR 0001 4.4 C6: q_ab and q_ba have one dimension set, so their facts are complete duplicates"
+    inventory: {contexts: 5, units: 3, facts: 5, explicit_members: 6, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: complete, accepted: 5, rejected: 0, unresolved: 0, nil: 0, findings: []}
+  - id: duplicates_consistent
+    file: synthetic/duplicates_consistent.xml
+    provenance: synthetic
+    sha256: 025283ce9ba56b0cabf3192b95681860106b45d5fea0e0629d4b596951342a59
+    expected:
+      outcome: accepted
+      code: null
+      rule: "ADR 0001 5.5 and D31: keep the maximum decimals, first in document order"
+      kept: {value_lexical: "1000000000", decimals: "-6", context_ref: q}
+      duplicate_count: 2
+    inventory: {contexts: 2, units: 3, facts: 3, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 3, nil: 0, findings: [duplicate_selection_pending]}
+  - id: duplicates_inconsistent
+    file: synthetic/duplicates_inconsistent.xml
+    provenance: synthetic
+    sha256: 1d53c76ca9485b042a13878bd4b0f0612b2d04078b32bbb7b991884bea73d210
+    expected:
+      outcome: failed_extraction
+      code: null
+      rule: "ADR 0001 5.5: same decimals, different values (no failure code is named)"
+    inventory: {contexts: 1, units: 3, facts: 2, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 2, nil: 0, findings: [inconsistent_duplicates]}
+  - id: nil_mixed
+    file: synthetic/nil_mixed.xml
+    provenance: synthetic
+    sha256: be25be394a1b11ca2ceb691a2972be6f999a8bb2a8c12e0ef0a4c99808b2ea34
+    expected:
+      outcome: failed_extraction
+      code: null
+      rule: "ADR 0001 5.5: nil mixed with non-nil (no failure code is named)"
+    inventory: {contexts: 1, units: 3, facts: 2, explicit_members: 0, typed_members: 0, nil_facts: 1, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 2, nil: 0, findings: [inconsistent_duplicates]}
+  - id: typed_member
+    file: synthetic/typed_member.xml
+    provenance: synthetic
+    sha256: fa3dd9f4dba0008ba106c488114fb0553934f56a0cc436702e2563e4ff0d8156
+    expected:
+      outcome: failed_extraction
+      code: typed_member_unsupported
+      rule: "ADR 0001 4.3 and 4.4 C3 (D19)"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 1, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [typed_member_unsupported]}
+  - id: scenario
+    file: synthetic/scenario.xml
+    provenance: synthetic
+    sha256: d97e6e56869705b1e29d7a69f0112e6b5713df3fb1c3a0c6dd6b00d6532c847c
+    expected:
+      outcome: failed_extraction
+      code: scenario_unsupported
+      rule: "ADR 0001 4.4 C2"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 1, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [scenario_unsupported]}
+  - id: fraction
+    file: synthetic/fraction.xml
+    provenance: synthetic
+    sha256: 4b562551de419c749228f85401d3ab16580cbfd76eb92c8dd85408355609e9c1
+    expected:
+      outcome: rejected_fact
+      code: fraction_unsupported
+      rule: "ADR 0001 5.6 F1 (D38): the fraction is rejected, the other fact is kept"
+    inventory: {contexts: 1, units: 3, facts: 2, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: incomplete, accepted: 1, rejected: 1, unresolved: 0, nil: 0, findings: [fraction_unsupported]}
+  - id: precision
+    file: synthetic/precision.xml
+    provenance: synthetic
+    sha256: deb02143aec01bfbfcc6742e1e182f770e0087c135bdaaf5bfcffa40318d8958
+    expected:
+      outcome: failed_extraction
+      code: precision_not_supported
+      rule: "ADR 0001 5.4 V5"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [precision_not_supported]}
+  - id: forever
+    file: synthetic/forever.xml
+    provenance: synthetic
+    sha256: 17c237cc0b45f6d3aa148eb8d5314600da7d791e0a875b6634ebedfab8d6d34f
+    expected:
+      outcome: failed_extraction
+      code: period_unsupported
+      rule: "ADR 0001 4.4 C8"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [period_unsupported:forever]}
+  - id: datetime_period
+    file: synthetic/datetime_period.xml
+    provenance: synthetic
+    sha256: 5b00ef6a9077c09d6bfd190da488fcbc95595af295b0b1d40624ff5f641f4a32
+    expected:
+      outcome: failed_extraction
+      code: period_unsupported
+      rule: "ADR 0001 4.4 C8"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [period_unsupported:not_date_only]}
+  - id: excess_digits
+    file: synthetic/excess_digits.xml
+    provenance: synthetic
+    sha256: 8589759df39ff3cf0e4409730544f14ede852800bc5f42306d1d3fac94dbdb6f
+    expected:
+      outcome: failed_extraction
+      code: invalid_fact
+      rule: "ADR 0001 5.4 V8"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [invalid_fact:excess_digits]}
+  - id: decimals_out_of_range
+    file: synthetic/decimals_out_of_range.xml
+    provenance: synthetic
+    sha256: f33eb1328f706833bce0d640c7559849393e0432a163bd335f8a8669298d19a0
+    expected:
+      outcome: failed_extraction
+      code: decimals_out_of_range
+      rule: "ADR 0001 5.4 V7"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [decimals_out_of_range]}
+  - id: missing_decimals
+    file: synthetic/missing_decimals.xml
+    provenance: synthetic
+    sha256: b8b1100180471b25cd9a1fafdf9a8e70c415a22e5b9f1bebfe264a547f340572
+    expected:
+      outcome: failed_extraction
+      code: invalid_fact
+      rule: "ADR 0001 5.4 V6"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [invalid_fact:accuracy_missing]}
+  - id: wrong_scheme
+    file: synthetic/wrong_scheme.xml
+    provenance: synthetic
+    sha256: c55db5949722f7e4ae1294437984b4ae0692cb48e041c88d7ef1fa625defae16
+    expected:
+      outcome: failed_extraction
+      code: entity_mismatch
+      rule: "ADR 0001 4.4 C1"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [entity_mismatch:scheme]}
+  - id: nil_with_decimals
+    file: synthetic/nil_with_decimals.xml
+    provenance: synthetic
+    sha256: 71652b503e3cd04c282fc370d766f862d8463be8532e1ee13edfdb74ab8e9194
+    expected:
+      outcome: failed_extraction
+      code: invalid_fact
+      rule: "ADR 0001 5.4 V1"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 1, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [invalid_fact:nil_with_accuracy]}
+  - id: float_lexical
+    file: synthetic/float_lexical.xml
+    provenance: synthetic
+    sha256: 5d03b21d68352131f7857e426b4eafbd3a5981f2abf70e7edbe0dbb1f8b0ff74
+    expected:
+      outcome: failed_extraction
+      code: invalid_fact
+      rule: "ADR 0001 5.4 V4"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [invalid_fact:value_not_decimal]}
+  - id: unit_not_simplest
+    file: synthetic/unit_not_simplest.xml
+    provenance: synthetic
+    sha256: 592c15de9edd81501ae23c772bdcc1836b49f19fd1183db0661d0522c68ac21a
+    expected:
+      outcome: failed_extraction
+      code: unit_not_simplest
+      rule: "ADR 0001 4.4 C9"
+    inventory: {contexts: 1, units: 1, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [unit_not_simplest]}
+  - id: repeated_dimension
+    file: synthetic/repeated_dimension.xml
+    provenance: synthetic
+    sha256: a7f53856af5f6d9d2e8a17e55d871bf8a8928b75110282d66b7c0e6801d33aee
+    expected:
+      outcome: failed_extraction
+      code: repeated_dimension
+      rule: "ADR 0001 4.4 C4"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 2, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [repeated_dimension]}
+  - id: two_schema_refs
+    file: synthetic/two_schema_refs.xml
+    provenance: synthetic
+    sha256: bad6f16419078daac4d285da7de05ad207e56efe715119f8f5d1b7cee24f9cd3
+    expected:
+      outcome: failed_extraction
+      code: dts_unsupported
+      rule: "ADR 0001 4.4 C12"
+    inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 2}
+    normalization: {outcome: unresolved, accepted: 1, rejected: 0, unresolved: 0, nil: 0, findings: [dts_unsupported:schema_ref_count]}
+  - id: malformed
+    file: synthetic/malformed.xml
+    provenance: synthetic
+    sha256: f06aae2737cd74a9a7258d6a0694cfda440e0a25da139327b78e62a25d9b1c27
+    expected:
+      outcome: failed_extraction
+      code: null
+      rule: "Not well-formed XML 1.0 (no failure code is named)"
+    reader_error: malformed_xml
+    inventory: {well_formed: false}
+    normalization: null
+  - id: segment_content
+    file: synthetic/segment_content.xml
+    provenance: synthetic
+    sha256: 5e0e2aa5b6bdb9572d591f19d0e0bc3fc2088f5cc8ac956d051ee5f0af2a0a0e
+    expected:
+      outcome: failed_extraction
+      code: segment_content_unsupported
+      rule: "ADR 0001 4.4 C3"
+    inventory: {contexts: 1, units: 1, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [segment_content_unsupported]}
+  - id: unbound_prefix
+    file: synthetic/unbound_prefix.xml
+    provenance: synthetic
+    sha256: 971334c6dbccf5bc76d7f834d0acd9a5d1fde2d7b33a4e025a31493c3d163b89
+    expected:
+      outcome: failed_extraction
+      code: unbound_prefix
+      rule: "ADR 0001 4.4 C5"
+    inventory: {contexts: 1, units: 1, facts: 1, explicit_members: 1, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [unbound_prefix]}
+  - id: tuple
+    file: synthetic/tuple.xml
+    provenance: synthetic
+    sha256: b4f6b184db1aed2b0b9aad42c390ad8f57d846364fe1ac685465d0e73ca9568e
+    expected:
+      outcome: failed_extraction
+      code: tuple_unsupported
+      rule: "ADR 0001 4.4 C11"
+    inventory: {contexts: 1, units: 1, facts: 1, explicit_members: 0, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [tuple_unsupported]}
+  - id: namespace_scope
+    file: synthetic/namespace_scope.xml
+    provenance: synthetic
+    sha256: fab3a15af1666028f044610945923643fbd149f94abe97d914d5e1790b4baf45
+    expected:
+      outcome: accepted
+      code: null
+      rule: "ADR 0001 4.4 C5: every QName resolves in its own scope"
+    inventory: {contexts: 2, units: 1, facts: 2, explicit_members: 1, typed_members: 0, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: complete, accepted: 2, rejected: 0, unresolved: 0, nil: 0, findings: []}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Redefined by ext.xsd (xs:redefine: unsupported). -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://synthetic.example/2025">
+
+</xs:schema>

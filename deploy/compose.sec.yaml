@@ -1,0 +1,43 @@
+# NOT SUPPORTED (2026-12-22): a container does not reliably see what the host appends to a
+# bind-mounted ledger (measured: an older ledger.jsonl in 196 of 200 reads under the shared
+# lock). Real execution stays on the host. See docs/spikes/real-execution.md 6.3.
+#
+# Real execution from the pipeline container: the host's own SEC ledger at /data/sec and the
+# host's own root of real runs (journals, documents, outputs) at /data/spike-a, so that host
+# and container share one ledger and one set of runs. See docs/spikes/real-execution.md 6.2.
+#
+# Usage, from the repository root (both directories must already exist, mode 700, local and
+# outside iCloud or other synced folders):
+#   export WI_SEC_STATE_HOST_DIR="$HOME/Library/Application Support/weekly-intel/sec"
+#   export WI_SPIKE_A_HOST_ROOT="$HOME/Library/Application Support/weekly-intel/spike-a"
+#   docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.sec.yaml \
+#     run --rm pipeline wi spike-a ledger
+# On the host, use the same directory: WI_SPIKE_A_ROOT="$WI_SPIKE_A_HOST_ROOT".
+#
+# - Compose will not create a missing directory (create_host_path: false), so a container
+#   never starts with an empty ledger or run root of its own. Both mounts are writable; a
+#   read-only one is refused by the directory checks before any request.
+# - Docker Desktop shows the mounted files as owned by the container's user. On a Linux
+#   host they keep their owner: give the directory to uid 10001, or set WI_SEC_USER to the
+#   owner's uid:gid.
+# - flock does not reach from the Mac into a Docker Desktop container (tested), so every
+#   change to the ledger, and every real run session, is also held under a PostgreSQL
+#   advisory lock. Host and container must use the same database: the ledger records it and
+#   refuses another, and each machine's clock must be within 0.5 s of the server's.
+services:
+  pipeline:
+    user: ${WI_SEC_USER:-app}
+    environment:
+      WI_SEC_STATE_DIR: /data/sec
+      WI_SPIKE_A_ROOT: /data/spike-a
+    volumes:
+      - type: bind
+        source: ${WI_SEC_STATE_HOST_DIR:?set WI_SEC_STATE_HOST_DIR to the host SEC state directory}
+        target: /data/sec
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${WI_SPIKE_A_HOST_ROOT:?set WI_SPIKE_A_HOST_ROOT to the host root of real runs}
+        target: /data/spike-a
+        bind:
+          create_host_path: false

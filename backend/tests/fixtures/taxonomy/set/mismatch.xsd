@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Imported as urn:wrong but declares urn:actual. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:actual">
+  <xs:element name="Thing" type="xs:string"/>
+</xs:schema>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Presentation linkbase referenced by ext.xsd: one role, two competing arcs with different priority and use. -->
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xbrldt="http://xbrl.org/2005/xbrldt">
+  <link:presentationLink xlink:type="extended" xlink:role="http://synthetic.example/role/Statement">
+    <link:loc xlink:type="locator" xlink:href="std-a.xsd#std_Revenues" xlink:label="Rev"/>
+    <link:loc xlink:type="locator" xlink:href="std-a.xsd#std_CostOfRevenue" xlink:label="Cost"/>
+    <link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Rev" xlink:to="Cost" order="1" priority="0"/>
+    <link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Rev" xlink:to="Cost" order="2" priority="1" use="optional"/>
+  </link:presentationLink>
+</link:linkbase>

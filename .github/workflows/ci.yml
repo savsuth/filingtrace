@@ -105,3 +105,5 @@ jobs:
         run: >-
           deploy/verify-image.sh weekly-intel-backend:ci ${{ github.sha }} false
           ${{ steps.source.outputs.build_source }}
+      - name: edgartools is configured offline behind the SEC gate
+        run: deploy/verify-edgar.sh weekly-intel-backend:ci

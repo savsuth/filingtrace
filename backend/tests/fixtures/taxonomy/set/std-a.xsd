@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Stand-in for a standard taxonomy (us-gaap namespace URI reused; not FASB content). Includes std-a-part.xsd. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xbrldt="http://xbrl.org/2005/xbrldt" xmlns:std="http://fasb.org/us-gaap/2024" targetNamespace="http://fasb.org/us-gaap/2024" elementFormDefault="qualified">
+  <xs:import namespace="http://xbrl.org/2005/xbrldt" schemaLocation="xbrldt-mini.xsd"/>
+  <xs:include schemaLocation="std-a-part.xsd"/>
+  <xs:complexType name="percentItemType"><xs:simpleContent><xs:restriction base="xbrli:decimalItemType"/></xs:simpleContent></xs:complexType>
+  <xs:element id="std_Revenues" name="Revenues" type="xbrli:monetaryItemType" substitutionGroup="xbrli:item" xbrli:periodType="duration" xbrli:balance="credit" nillable="true"/>
+  <xs:element id="std_Assets" name="Assets" type="xbrli:monetaryItemType" substitutionGroup="xbrli:item" xbrli:periodType="instant" xbrli:balance="debit" nillable="true"/>
+  <xs:element id="std_StatementBusinessSegmentsAxis" name="StatementBusinessSegmentsAxis" type="xbrli:stringItemType" substitutionGroup="xbrldt:dimensionItem" abstract="true" xbrli:periodType="duration"/>
+  <xs:element id="std_SegmentDomain" name="SegmentDomain" type="xbrli:stringItemType" substitutionGroup="xbrli:item" abstract="true" xbrli:periodType="duration"/>
+</xs:schema>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Definition linkbase for the C7/D35 investigation: one default, defaults in two roles, a duplicate, a prohibited arc, a conflict within a role across two extended links, a missing id, a missing label, an XPointer locator, a cycle, two dimensions. -->
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xbrldt="http://xbrl.org/2005/xbrldt">
+  <link:roleRef roleURI="http://synthetic.example/role/Segments" xlink:type="simple" xlink:href="syn-2025.xsd#Segments"/>
+  <link:arcroleRef arcroleURI="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:type="simple" xlink:href="http://www.xbrl.org/2005/xbrldt-2005.xsd#dimension-default"/>
+  <link:definitionLink xlink:type="extended" xlink:role="http://synthetic.example/role/Segments">
+    <link:loc xlink:type="locator" xlink:href="standard-mini.xsd#us-gaap_Revenues" xlink:label="Revenues"/>
+    <link:loc xlink:type="locator" xlink:href="standard-mini.xsd#us-gaap_StatementTable" xlink:label="Table"/>
+    <link:loc xlink:type="locator" xlink:href="standard-mini.xsd#us-gaap_StatementBusinessSegmentsAxis" xlink:label="SegmentAxis"/>
+    <link:loc xlink:type="locator" xlink:href="standard-mini.xsd#us-gaap_SegmentDomain" xlink:label="SegmentDomain"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_ComputeMember" xlink:label="Compute"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_GraphicsMember" xlink:label="Graphics"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_ProductAxis" xlink:label="ProductAxis"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_ProductDomain" xlink:label="ProductDomain"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_Missing" xlink:label="MissingId"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/all" xlink:from="Revenues" xlink:to="Table" order="1" xbrldt:contextElement="segment" xbrldt:closed="true"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/hypercube-dimension" xlink:from="Table" xlink:to="SegmentAxis" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/hypercube-dimension" xlink:from="Table" xlink:to="ProductAxis" order="2"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-domain" xlink:from="SegmentAxis" xlink:to="SegmentDomain" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="SegmentDomain" xlink:to="Compute" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="SegmentDomain" xlink:to="Graphics" order="2"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="SegmentAxis" xlink:to="SegmentDomain" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="SegmentAxis" xlink:to="SegmentDomain" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="SegmentAxis" xlink:to="SegmentDomain" order="1" use="prohibited" priority="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="ProductAxis" xlink:to="ProductDomain" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="ProductAxis" xlink:to="MissingId" order="2"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="SegmentDomain" xlink:to="NoSuchLabel" order="3"/>
+  </link:definitionLink>
+  <link:definitionLink xlink:type="extended" xlink:role="http://synthetic.example/role/Other">
+    <link:loc xlink:type="locator" xlink:href="standard-mini.xsd#us-gaap_StatementBusinessSegmentsAxis" xlink:label="SegmentAxis"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_ComputeMember" xlink:label="Compute"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="SegmentAxis" xlink:to="Compute" order="1"/>
+  </link:definitionLink>
+  <link:definitionLink xlink:type="extended" xlink:role="http://synthetic.example/role/Cycle">
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_ComputeMember" xlink:label="Compute"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_GraphicsMember" xlink:label="Graphics"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#element(/1/14)" xlink:label="XPtr"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="Compute" xlink:to="Graphics" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="Graphics" xlink:to="Compute" order="1"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member" xlink:from="Compute" xlink:to="XPtr" order="2"/>
+  </link:definitionLink>
+  <link:definitionLink xlink:type="extended" xlink:role="http://synthetic.example/role/Segments">
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_ProductAxis" xlink:label="ProductAxis"/>
+    <link:loc xlink:type="locator" xlink:href="syn-2025.xsd#syn_GraphicsMember" xlink:label="Graphics"/>
+    <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="ProductAxis" xlink:to="Graphics" order="1"/>
+  </link:definitionLink>
+</link:linkbase>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 
@@ -140,7 +141,50 @@ def test_retry_after_is_capped_by_max_delay() -> None:
         (format_datetime(NOW + timedelta(seconds=90), usegmt=True), 90.0),
         (format_datetime(NOW - timedelta(seconds=90), usegmt=True), 0.0),
         ("not a date", None),
+        (" 12 ", 12.0),
+        ("0", 0.0),
+        ("", None),
+        ("-5", None),
+        ("1.5", None),
+        ("+5", None),
+        ("\u00b2", None),  # a superscript digit: str.isdigit() accepts it, float() does not
+        ("\u0661\u0662", None),  # Arabic-Indic digits
+        ("99999999999999999999", 1e20),  # parsed as given; the SEC gate caps its pause
+        ("Wed, 21 Oct 2015 07:28:00 -0000", 0.0),  # a date with no zone is read as UTC
+        (format_datetime(NOW + timedelta(seconds=90)).replace("+0000", "-0000"), 90.0),
+        ("Wed, 99 Foo 2015 99:99:99 GMT", None),
+        ("Mon, 01 Jan 10000 00:00:00 GMT", None),
     ],
 )
 def test_parse_retry_after(header: str | None, expected: float | None) -> None:
     assert parse_retry_after(header, NOW) == expected
+
+
+def test_open_leaves_the_body_unread_and_closes_what_it_retries() -> None:
+    class Body(httpx2.SyncByteStream):
+        def __init__(self) -> None:
+            self.read = self.closed = False
+
+        def __iter__(self) -> Iterator[bytes]:
+            self.read = True
+            yield b"body"
+
+        def close(self) -> None:
+            self.closed = True
+
+    failed, good = Body(), Body()
+    client = _client([httpx2.Response(503, stream=failed), httpx2.Response(200, stream=good)], [])
+
+    response = _polite(client, FakeClock()).open("https://example.test/a")
+
+    assert (failed.read, failed.closed) == (False, True)
+    assert (good.read, good.closed) == (False, False)
+    assert b"".join(response.iter_bytes()) == b"body"
+    response.close()
+    assert good.closed
+
+
+def test_get_still_returns_the_whole_body() -> None:
+    client = _client([httpx2.Response(503, text="busy"), httpx2.Response(200, text="ok")], [])
+    response = _polite(client, FakeClock()).get("https://example.test/a")
+    assert (response.text, response.is_closed) == ("ok", True)

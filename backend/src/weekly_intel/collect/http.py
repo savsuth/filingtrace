@@ -1,8 +1,9 @@
 """Polite HTTP access on httpx2: one client configuration, a token bucket, status retries.
 
-httpx2's ``HTTPTransport(retries=...)`` retries failed connections only. Responses
-with retryable status codes (429 and 5xx) are retried here with exponential backoff,
-honouring ``Retry-After``. Clock and sleep are injectable so tests run instantly.
+Responses with retryable status codes (429 and 5xx) and failed connections are retried
+here with exponential backoff, honouring ``Retry-After``, so every attempt passes back
+through the client's transport (the SEC gate counts each one). Clock and sleep are
+injectable so tests run instantly.
 """
 
 from __future__ import annotations
@@ -65,17 +66,36 @@ class TokenBucket:
 
 
 def parse_retry_after(value: str | None, now: datetime) -> float | None:
-    """Seconds to wait from a ``Retry-After`` header (delta-seconds or HTTP-date)."""
+    """Seconds to wait from a ``Retry-After`` header (ASCII delta-seconds or HTTP-date).
+
+    Anything else, including malformed or negative values, gives ``None``; never raises.
+    """
     if value is None:
         return None
     value = value.strip()
-    if value.isdigit():
+    if value.isascii() and value.isdigit():  # isdigit alone accepts digits like "²"
         return float(value)
     try:
         moment = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
+    if moment.tzinfo is None:  # "-0000": a UTC time from an unknown zone (RFC 5322)
+        moment = moment.replace(tzinfo=UTC)
     return max(0.0, (moment - now).total_seconds())
+
+
+class SecHostRefusedError(RuntimeError):
+    """SEC is reached only through the SEC gate (``collect/sec.py``), never from here."""
+
+
+class _NotSec(httpx2.HTTPTransport):
+    """The network for other sources. It refuses every SEC host, redirects included."""
+
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        host = request.url.host.lower().rstrip(".")
+        if host == "sec.gov" or host.endswith(".sec.gov"):
+            raise SecHostRefusedError(f"{host} is reachable only through the SEC gate")
+        return super().handle_request(request)
 
 
 def build_client(
@@ -84,6 +104,7 @@ def build_client(
     timeout: float = 30.0,
     connect_retries: int = 3,
     transport: httpx2.BaseTransport | None = None,
+    max_redirects: int = 20,
 ) -> httpx2.Client:
     """An httpx2 client with a declared User-Agent and explicit timeouts."""
     if not user_agent.strip():
@@ -91,18 +112,27 @@ def build_client(
     return httpx2.Client(
         headers={"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"},
         timeout=httpx2.Timeout(timeout, connect=10.0),
-        transport=transport or httpx2.HTTPTransport(retries=connect_retries),
+        transport=transport or _NotSec(retries=connect_retries),
         follow_redirects=True,
+        max_redirects=max_redirects,
     )
 
 
+_CONNECT_ERRORS = (httpx2.ConnectError, httpx2.ConnectTimeout)
+
+
 class PoliteClient:
-    """Rate-limited GET with status retries. Returns the last response if retries run out."""
+    """GET with status and connection retries, rate-limited when given a limiter.
+
+    Returns the last response if status retries run out; re-raises the last connection
+    error if connection retries run out. SEC traffic passes no limiter: its transport
+    holds the shared budget.
+    """
 
     def __init__(
         self,
         client: httpx2.Client,
-        limiter: TokenBucket,
+        limiter: TokenBucket | None = None,
         policy: RetryPolicy | None = None,
         sleep: Sleep = time.sleep,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -114,13 +144,35 @@ class PoliteClient:
         self._now = now
 
     def get(self, url: str, headers: Mapping[str, str] | None = None) -> httpx2.Response:
+        response = self.open(url, headers)
+        try:
+            response.read()
+        finally:
+            response.close()
+        return response
+
+    def open(self, url: str, headers: Mapping[str, str] | None = None) -> httpx2.Response:
+        """Like ``get``, but the body is not read yet. The caller must close the response.
+
+        Retries end when the headers arrive: a body that breaks off is not retried.
+        """
         attempt = 1
         while True:
-            self._limiter.acquire()
-            response = self._client.get(url, headers=dict(headers or {}))
+            if self._limiter is not None:
+                self._limiter.acquire()
+            try:
+                request = self._client.build_request("GET", url, headers=dict(headers or {}))
+                response = self._client.send(request, stream=True)
+            except _CONNECT_ERRORS:
+                if attempt >= self._policy.max_attempts:
+                    raise
+                self._sleep(self._policy.backoff(attempt))
+                attempt += 1
+                continue
             retryable = response.status_code in self._policy.retry_statuses
             if not retryable or attempt >= self._policy.max_attempts:
                 return response
+            response.close()
             delay = parse_retry_after(response.headers.get("Retry-After"), self._now())
             self._sleep(min(self._policy.max_delay, delay or self._policy.backoff(attempt)))
             attempt += 1

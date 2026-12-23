@@ -8,6 +8,7 @@ Each test that needs a database gets its own freshly created one.
 from __future__ import annotations
 
 import os
+import socket
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -20,6 +21,32 @@ from sqlalchemy import Engine, create_engine, make_url, text
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_DIR = BACKEND_DIR.parent
 ADMIN_URL_ENV = "WI_TEST_ADMIN_DATABASE_URL"
+
+
+@pytest.fixture(autouse=True)
+def plain_fsync(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In-process tests make files durable with ``fsync``, not macOS ``F_FULLFSYNC``.
+
+    Only the system call differs, and the drive-cache flush made the suite last 17 minutes
+    instead of under 2. ``tests/unit/test_durable_writes.py`` restores and checks the real
+    call; every test that runs code in a separate process (crash injection, concurrent
+    writers) uses it as well.
+    """
+    from weekly_intel import durable
+
+    monkeypatch.setattr(durable, "FULL_SYNC", None)
+
+
+@pytest.fixture
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any attempt to look up a host or open a connection fails the test."""
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError(f"network use in an offline test: {args!r}")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
 @pytest.fixture(scope="session")

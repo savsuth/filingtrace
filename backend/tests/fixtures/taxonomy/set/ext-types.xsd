@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Extension types: a type derived from a standard type, a duplicate type, the typed-domain element, a chameleon include. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:std="http://fasb.org/us-gaap/2024" xmlns:t="http://synthetic.example/2025/types" targetNamespace="http://synthetic.example/2025/types" elementFormDefault="qualified">
+  <xs:import namespace="http://fasb.org/us-gaap/2024" schemaLocation="std-a.xsd"/>
+  <xs:import namespace="urn:dup" schemaLocation="dup-b.xsd"/>
+  <xs:include schemaLocation="chameleon.xsd"/>
+  <xs:complexType name="ratioType"><xs:simpleContent><xs:restriction base="std:percentItemType"/></xs:simpleContent></xs:complexType>
+  <xs:complexType name="dupType"><xs:simpleContent><xs:restriction base="xs:decimal"/></xs:simpleContent></xs:complexType>
+  <xs:complexType name="dupType"><xs:simpleContent><xs:restriction base="xs:string"/></xs:simpleContent></xs:complexType>
+  <xs:simpleType name="loopA"><xs:restriction base="t:loopB"/></xs:simpleType>
+  <xs:simpleType name="loopB"><xs:restriction base="t:loopA"/></xs:simpleType>
+  <xs:element id="t_ContractId" name="ContractId" type="xs:integer"/>
+</xs:schema>

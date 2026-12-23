@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Imports cyc-2.xsd, which imports this schema back. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:cyc1">
+  <xs:import namespace="urn:cyc2" schemaLocation="cyc-2.xsd"/>
+</xs:schema>

@@ -12,6 +12,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from weekly_intel.collect.sec_state import SYNC_EXCEPTION_ENV, default_state_dir
+
 
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -19,7 +21,19 @@ class Settings(BaseModel):
     database_url: str = Field(description="SQLAlchemy URL, postgresql+psycopg://...")
     config_dir: Path = Field(default=Path("config"), description="Holds universe.yaml etc.")
     documents_dir: Path = Field(default=Path("data/documents"), description="Document store root")
-    sec_user_agent: str | None = Field(default=None, description="Declared SEC User-Agent")
+    sec_user_agent: str | None = Field(
+        default=None, repr=False, description="Declared SEC User-Agent, never logged"
+    )
+    edgar_data_dir: Path = Field(
+        default=Path("data/edgar"), description="EDGAR_LOCAL_DATA_DIR for edgartools"
+    )
+    sec_state_dir: Path = Field(
+        default_factory=default_state_dir,
+        description="The SEC ledger: campaign budgets and pauses. Local, never synced",
+    )
+    sec_state_sync_exception: str | None = Field(
+        default=None, description="A synced state directory a person reviewed and accepted"
+    )
     log_level: str = "INFO"
 
     @field_validator("database_url")
@@ -35,6 +49,9 @@ _ENV = {
     "config_dir": "WI_CONFIG_DIR",
     "documents_dir": "WI_DOCUMENTS_DIR",
     "sec_user_agent": "WI_SEC_USER_AGENT",
+    "edgar_data_dir": "WI_EDGAR_DATA_DIR",
+    "sec_state_dir": "WI_SEC_STATE_DIR",
+    "sec_state_sync_exception": SYNC_EXCEPTION_ENV,
     "log_level": "WI_LOG_LEVEL",
 }
 
@@ -42,5 +59,8 @@ _ENV = {
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """Build settings from ``env`` (defaults to the process environment)."""
     source = os.environ if env is None else env
-    values = {field: source[name] for field, name in _ENV.items() if source.get(name)}
+    values: dict[str, object] = {
+        field: source[name] for field, name in _ENV.items() if source.get(name)
+    }
+    values.setdefault("sec_state_dir", default_state_dir(source))
     return Settings.model_validate(values)

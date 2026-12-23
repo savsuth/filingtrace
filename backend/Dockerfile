@@ -30,11 +30,19 @@ RUN /app/.venv/bin/python -m weekly_intel.provenance write-build-info \
         --git-sha "${GIT_SHA}" --git-dirty "${GIT_DIRTY}" --build-source "${BUILD_SOURCE}" \
     && chown root:root /app/BUILD_INFO.json && chmod 0444 /app/BUILD_INFO.json
 
+# /data/edgar is edgartools' EDGAR_LOCAL_DATA_DIR (collect/edgar_setup.py), kept apart
+# from the document store and from the runtime user's home.
+# /data/sec, the SEC ledger, is deliberately not created: it exists only when the host's
+# state directory is mounted there (deploy/compose.sec.yaml). Without the mount, a real run
+# finds no directory and is refused, and the runtime user cannot create one under /data, so
+# a container never starts a ledger of its own (docs/spikes/real-execution.md section 6).
 RUN useradd --system --uid 10001 --no-create-home app \
-    && mkdir -p /data/documents && chown app /data/documents
+    && mkdir -p /data/documents /data/edgar && chown app /data/documents /data/edgar
 USER app
 ENV PATH=/app/.venv/bin:$PATH \
     WI_CONFIG_DIR=/app/config \
-    WI_DOCUMENTS_DIR=/data/documents
+    WI_DOCUMENTS_DIR=/data/documents \
+    WI_EDGAR_DATA_DIR=/data/edgar \
+    WI_SEC_STATE_DIR=/data/sec
 EXPOSE 8000
 CMD ["uvicorn", "weekly_intel.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

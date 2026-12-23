@@ -1,8 +1,9 @@
 # ADR 0001: M1 data model (migrations 0002 to 0004)
 
-Status: Proposed, revision 8, 2026-12-15. Migration 0002 is implemented, including the
-revision 7 run-start linkage and the revision 8 remediation, but it is not committed. 0003
-and 0004 are not implemented. The three-layer architecture
+Status: Proposed, revision 9, 2026-12-18. Migration 0002 is implemented and committed
+(`00566fe`), including the revision 7 run-start linkage and the revision 8 remediation. 0003
+and 0004 are not implemented. Revision 9 adds the XBRL specification review that 0003 depends
+on (section 17); it changes no implemented schema. The three-layer architecture
 (reported fact, canonical concept, calculation) is approved in principle. Section 15 gives
 the approval status of every other decision. Nothing here has been migrated.
 
@@ -61,13 +62,55 @@ Added in revision 7:
 |---|---|---|
 | E27 | The real 0002 schema, with `fk_change_set_run_id_run` made DEFERRABLE INITIALLY DEFERRED, supports the 11.2 run-start transaction:<br>(A) a new config: one transaction abandoned the stale run, opened a change set for the reserved run id, captured the snapshot, inserted the run pointing at it, and stamped seq 1;<br>(B) the same config again: snapshot reused, no change set, clock unchanged;<br>(C) a failure after the run insert rolled everything back, including the stale run's status and the clock;<br>(D) a change set for a run id that is never inserted was refused at COMMIT by the deferred key;<br>(E) two stages capturing the same new config concurrently (the other committed first): one snapshot, both runs reference it, the second committed an empty change set | A probe script as the pipeline role against a scratch database on the dev cluster, dropped afterwards. The schema was the 0002 migration plus one `ALTER CONSTRAINT`; the start logic was a prototype in the probe, not `db/runs.py`. ON CONFLICT waiting on an *uncommitted* conflicting insert was not exercised |
 
+Added in revision 9 (2026-12-18). Specifications were read verbatim by fetch agents from the
+URLs in section 17.1. The SEC material is documentation only: the EDGAR Filer Manual index
+page, Volume II chapter 6, the EDGAR XBRL Guide (text extracted locally from the PDF with
+`pdftotext`) and the EDGAR API page. No EDGAR filing, archive or data API was requested.
+
+| # | Claim | How it was checked |
+|---|---|---|
+| E28 | XBRL 2.1 §4.2: every instance MUST contain at least one `schemaRef`, pointing to an XML Schema that starts DTS discovery (§3.2). §4.3: `linkbaseRef` in an instance is optional | XBRL 2.1, errata 2013-02-20 |
+| E29 | XBRL 2.1 §4.7.2: a date-only `startDate` means T00:00:00 of that date; a date-only `endDate` or `instant` means T00:00:00 of the **next** day. §4.7.3.2 and §4.7.4: `segment` and `scenario` hold one or more elements from any non-xbrli namespace and must not be empty | Same |
+| E30 | XBRL 2.1 §4.8: a monetary item has one ISO 4217 measure, a shares item `xbrli:shares`, a pure item `xbrli:pure`. §4.8.4: a `divide` must not have S-Equal measures in both numerator and denominator, and units MUST be in their simplest form | Same |
+| E31 | XBRL 2.1 §4.10: S-Equal compares element children as a **sequence** (order matters) and attributes as a set, resolving prefixes. C-Equal contexts can have different ids (Example 26). Duplicate items: same name, P-Equal, C-Equal, U-Equal. The text does not make duplicates invalid. The numeric V-Equal definition is internally inconsistent ("N significant figures" against "lower of the decimals") | Same |
+| E32 | XBRL 2.1 §4.6.2: `unitRef` MUST occur on numeric items and MUST NOT occur on non-numeric items. §1.4: numeric items derive from decimal, **float or double**, or fractionItemType. §4.6.3: a nil or fraction item MUST NOT carry `precision` or `decimals` (the sentence is ambiguous about which clause "in which case" binds) | Same |
+| E33 | OIM 1.0 §6: duplicates are facts with equal values for **every** dimension (core and taxonomy-defined). §6.1 complete: equal values (numeric by value, so `1` = `1.0`) and equal or absent `decimals`. §6.2 and §6.2.1 consistent: complete, or numeric with closed intervals of width 10^-d (zero width for infinity) that all overlap; facts with the same `decimals` MUST have the same value; consistency is not transitive. §6.3 inconsistent: everything else. §6: duplicates are not an error in OIM; removing one modifies the report | OIM 1.0, errata 2023-04-19. Replaces the summary-only reading in E20 |
+| E34 | OIM 1.0 §3.3: `decimals` only on non-nil numeric facts; no precision property. §3.4: numerator and denominator are unordered collections; `xbrli:pure` maps to an absent unit; default members MUST NOT appear in the model; typed dimension values are compared by actual value in their base datatype, and complex, list and union types are not allowed. §4: prefixes are not part of the model | Same |
+| E35 | Dimensions 1.0 §3.1.4.5: an explicit member is a QName that MUST be a valid domain member. §3.1.4.4: a typed member has exactly one child, valid against the `typedDomainRef` declaration. §2.7.1.2: a default member MUST NOT appear in a context (`DefaultValueUsedInInstanceError`); §3.1.4.1: an omitted dimension takes its default. §3.1.4.2: one value per dimension per context. §3.2: d-equal by s-equal2; Example 23 treats reordered members as equal | Dimensions 1.0, errata 2012-01-25 |
+| E36 | Calculations 1.1 re-read: E19 is correct. Additions: §5.3 excess digits and §5.6 nil mixtures are errors only in a binding calculation; bindings use dimensionally aligned data points (OIM); consistent duplicates contribute the **intersection** of their intervals (§5.5); inconsistent duplicates stop the binding; the 1.1 arcrole `https://xbrl.org/2023/arcrole/summation-item` forms a separate network from the 2003 arcrole; the rounding mode is a run-time option (§5.2.1). Nothing about periods or members summing to totals | Calculations 1.1 REC 2023-02-22 |
+| E37 | EDGAR Filer Manual Volume II is version 79 (2026-12-07). Its chapter 6 is now one page that points to the EDGAR XBRL Guide for the technical rules | sec.gov documentation |
+| E38 | EDGAR XBRL Guide (November 2026). Its tables cite the old rule numbers as "EFM v68":<br>- 6.5.4: no `xbrli:scenario`.<br>- 6.5.17: no `precision` attribute.<br>- 6.5.37: `decimals` must not truncate non-zero digits.<br>- 6.5.12: duplicate facts must be consistent. The guide's 9.10 uses closed intervals, says equal `decimals` must give equal values, and keeps the maximum-`decimals` value.<br>- 6.5.7: no S-Equal contexts, with "set-equal" segment children.<br>- 6.5.11: no duplicate units.<br>- 6.5.38: no `forever`.<br>- 6.5.3 and 6.5.23: every identifier is the CIK. The examples use scheme `http://www.sec.gov/CIK`.<br>- 6.5.39 and 6.7.20: no custom typed dimensions.<br>- No tuples and no `ix:fraction`.<br>- 6.22.3: one release year per DTS.<br>- Its standard-taxonomy list includes `cyd`, `spac`, `rxp` and others.<br>- Calculation inconsistencies do not affect EDGAR validity.<br>- Governing specifications: XBRL 2.1, Calculations 1.1, "Dimensions version 1.1", OIM 1.0 | sec.gov documentation, sections 1.2.2, 2, 3.1.2, 5.11.3, 6.2.1, 8.4 to 8.6, 9 |
+| E39 | The text of old EFM 6.5.5 appears nowhere in the guide. Rule 6.5.5 itself was **not read**. The guide's current 6.5.4 and 6.5.5 are unrelated guidance on signs and negating labels | Same |
+| E40 | SEC API page: the aggregate XBRL APIs include facts that "Use a non-custom taxonomy" and "Apply to the entire filing entity"; frames choose the fact "last filed". It does not say "dimensional" | sec.gov documentation, page reviewed 2025-04-08 |
+
 **Not evidence.** No SEC data has been fetched, and spikes A and B are **not** done.
 - Tag names, file names, namespace patterns and the authoritative-instance rule below are
   expectations. They are not verified.
 - The XBRL comparison rule in 5.5 has not been checked against the XBRL specifications yet.
-  That check is a required step (T-XBRL-SPEC in section 14).
+  That check is a required step (T-XBRL-SPEC in section 14). *Revision 9: done (E31, E33,
+  E36, E38); see 5.5 and 17.*
+- Revision 9 reads specifications and SEC rules, not filings. Every statement about what the
+  five companies' instances contain is still an expectation for spike A (17.4).
 
 ## 0. Change summaries
+
+### 0.0000 Revision 9 against revision 8
+
+A specification review with nothing implemented. Earlier reasoning is kept, and revision 9
+notes are marked where they change it.
+
+| Change | Sections |
+|---|---|
+| The verbatim reads required before 0003 are done: OIM §6 and XBRL 2.1 §4.10. They confirm the 5.5 duplicate rule. EDGAR's own duplicate rule (E38) is the same closed-interval rule | 5.5, 14, 17 |
+| The EFM rules in E21 now come from SEC's own guide (E38), not a secondary source. `precision`, excess digits, `scenario` and custom typed dimensions are all EDGAR errors | 4.3, 5.4, 15 |
+| New 4.4: context, period, entity, unit and duplicate-key normalisation as fail-closed rules C1 to C12 | 4.4 |
+| Namespace registry: the patterns must follow the guide (https, `xbrl.fasb.org`, `cyd`). The revision 8 patterns would reject a 10-K that uses the `cyd` taxonomy | 4.1 |
+| Typed members: EDGAR permits typed dimensions from standard taxonomies (E38), so the 6.5.5 against 6.5.39 conflict no longer matters. D8 is revised to OIM value equality. 0003 omits the typed columns (D41, **approved 2026-12-18**) | 4.3, 15 |
+| Fractions are never skipped or converted. One fraction fact is rejected with a recorded reason, and the extraction fails only when rejection cannot be safe (D38, **approved 2026-12-18 with a clarification**). The first proposal, failing the whole extraction for any fraction, was replaced by this narrower policy | 5.4, 5.6, 7.5, 9 |
+| Accounting identity checks use Calculations 1.1 interval overlap (D39, **approved 2026-12-18**) | 15, 17 |
+| D38 temporal rule (required by the user 2026-12-18) and its representation (D44): rejections are claims ordered by filed_at, read through the `fact_claim` view; a later fact supersedes a rejection; the history stays reproducible by knowledge sequence; coverage can cite a rejection | 5.6, 7.5, 9, 10.1, 12.1, 13.3, 15, 17 |
+| Migration 0003 readiness matrix | 17.6 |
+| New decisions D30 to D43 and a decision matrix | 15, 17 |
 
 ### 0.000 Revision 8 against revision 7
 
@@ -471,6 +514,30 @@ The registry, with expected entries to be confirmed in spike A:
 An unknown namespace fails the extraction (decision D7). `filing_namespace (filing_id,
 namespace_uri, taxonomy, prefix_as_filed)` keeps the exact release per filing.
 
+**Revision 9 (E38).** The table above is too narrow for real filings. The EDGAR XBRL Guide
+locates the release year with these patterns: `https?://xbrl.sec.gov/[a-z0-9-]+/(yyyy)(q[234])?`,
+`https?://(xbrl.)?fasb.org/[a-z-]+/(yyyy)(q[234])?` and `https?://ifrs.org/taxonomy/(yyyy)-..-../.*`.
+Its standard-taxonomy list includes `cyd` (cybersecurity), which is used in 10-K Item 1C. The
+revision 8 patterns accept only `http`, only `fasb.org` and no `cyd`, so they would fail those
+filings. Recommendation (D7, D9):
+- Each pattern takes the scheme `https?`, the optional `xbrl.` host prefix for fasb.org, and
+  the optional `q2`/`q3`/`q4` suffix. The release (`yyyy` plus the suffix) goes into
+  `filing_namespace`.
+- `xbrl.sec.gov` abbreviations are an explicit allowlist taken from the guide's Table 6-5,
+  restricted to those a 10-K or 10-Q can use: `dei`, `ecd`, `cyd`, `country`, `currency`,
+  `exch`, `naics`, `sic`, `stpr`, `snj`. Spike A records which ones appear. Any other
+  abbreviation still fails as unknown.
+- The guide's rule 6.22.3 (one release year per DTS) supports keeping one release per
+  filing.
+- The extension namespace is the `targetNamespace` of the schema the instance's single
+  `schemaRef` points to (C12 in 4.4). Any other namespace, such as another company's
+  extension, fails.
+
+Extension concepts collapse across a company's filings: `ext.<cik10>` plus the local name
+(D42). This assumes a company does not reuse a local name with a different meaning. The
+guide advises against changing declarations from period to period (section 5.6.2; only the
+heading was read). Spike A compares the declarations of repeated local names.
+
 `xbrl_concept`:
 
 | Column | Type | Notes |
@@ -493,6 +560,8 @@ That `taxonomy` names the same company's CIK (`ext.<cik10>`) cannot be checked a
 The canonical form is unchanged: sorted namespace-qualified measures, with `/` for division.
 An extension measure (`ext.<cik10>:...`) must name the fact's own company's CIK. That is
 service check S2, because `fact` holds `company_id`, not the CIK.
+
+Revision 9 makes this precise as rule C9 in 4.4 (E30, E34).
 
 ### 4.3 Dimensions and typed members (finding 7)
 
@@ -526,6 +595,8 @@ CHECKs, all NULL-safe:
 - `member_owner_key IS NULL OR member_owner_key IN (0, set_owner_key)`;
 - `(typed_c14n IS NULL) = (typed_sha256 IS NULL)`: both present or both absent;
 - `num_nonnulls(member_concept_id, typed_c14n) = 1`;
+- *Revision 9 (D41, approved): `typed_c14n`, `typed_sha256` and the three typed CHECKs are
+  not part of 0003; see 4.3. They are kept here for the later migration.*
 - `typed_sha256 IS NULL OR typed_sha256 = encode(sha256(convert_to(typed_c14n, 'UTF8')), 'hex')`:
   the hash is correct (pattern from E11);
 - `set_owner_key` is never 0 for the empty set's members, which is vacuous because the
@@ -547,6 +618,34 @@ company's fact referencing that set fails its ownership CHECK.
 - Spike A adds a measured question: count `xbrldi:typedMember` occurrences in every 10-K
   and 10-Q instance of the five spike companies across the 16-quarter window, and record
   each typed axis and its namespace.
+
+**Revision 9 update (E34, E35, E38, E39).**
+- **Where typed members can occur.** The EDGAR XBRL Guide (5.11.3) forbids custom typed
+  dimensions (EFM v68 6.5.39 and 6.7.20). It describes standard ones in use, for example
+  `rxp:PmtAxis` payment contexts. Typed members from standard taxonomies are therefore valid
+  in EDGAR instances today. Whatever old 6.5.5 said (its text was not found, E39), it does not
+  change that. The revision 8 conflict is moot. Fail-closed (D19) stays, because which
+  standard typed axes appear in 10-K and 10-Q instances remains unmeasured.
+- **The specifications disagree on equality.**
+  - Dimensions 1.0 compares typed members by s-equal2, which is structural with XPath 2.0
+    comparison (§3.2).
+  - OIM compares typed values by actual value in the domain's base datatype (§3.4, §5.1.2),
+    and does not allow complex, list or union typed domains.
+  - The revision 4 C14N byte equality matches neither. For an integer domain, `1` and `01`
+    are different under C14N but equal in OIM, so C14N could miss a duplicate.
+- **Revised D8.** When typed support is turned on, accept only simple-typed domains (the OIM
+  subset). Compare by the canonical lexical form of the value in the base type's value
+  space; complex content fails. The schema-aware C14N contract below is kept as history, and
+  for the complex-content case if OIM is ever not enough.
+- **D41, approved 2026-12-18.** Migration 0003 omits `typed_c14n` and `typed_sha256`, and
+  makes `member_concept_id` and `member_owner_key` NOT NULL. Nothing typed can be stored
+  while D19 fails closed, so these columns and their CHECKs would be untested schema. The
+  migration that turns typed support on adds the typed columns, together with real fixtures.
+  Typed members stay explicitly unsupported and fail closed (D19). The failed extraction
+  records `typed_member_unsupported` with the dimension, the context and the accession.
+  The raw filing stays in the document store (6.2), so future support can re-extract it under
+  a new extraction version without fetching anything again. The columns, CHECKs and
+  contract above are kept in this ADR as the design for that later migration.
 
 **Real fixtures.**
 - No real SEC typed-dimension example is identified yet. That needs SEC data, and SEC
@@ -603,7 +702,10 @@ member and the typed pair is set.
 **Tests** (T-TYPED):
 - **Fail-closed tests, now:** an instance with a typed member fails with
   `typed_member_unsupported` and stores nothing; the database CHECKs reject a missing half of
-  the typed pair, a wrong hash, and an explicit-plus-typed member.
+  the typed pair, a wrong hash, and an explicit-plus-typed member. *Revision 9 (D41): in
+  0003 only the extraction-level fail-closed test applies, plus a CHECK test that a member
+  row without `member_concept_id` is rejected. The typed-pair CHECK tests move to the
+  migration that adds the typed columns.*
 - **Contract tests,** required before typed support is turned on:
   - the 12 synthetic cases from revision 4;
   - a derived-QName type (a restriction of `xs:QName`) under two prefixes: equal;
@@ -615,6 +717,45 @@ member and the typed pair is set.
   - **every real fixture from spike A** canonicalised twice, once with its prefixes
     rewritten by the test, giving equal hashes, plus one real member mutated in a
     QName-typed node giving a different hash.
+
+### 4.4 Contexts, periods, entity, units and the duplicate key (revision 9)
+
+Each rule below fails the extraction with the named code. None of them guesses. The
+"Source" column separates specification text, SEC rules and our own choices.
+
+| # | Rule | Source | Failure code |
+|---|---|---|---|
+| C1 | Every context's identifier has scheme exactly `http://www.sec.gov/CIK`, and its content, read as an integer, equals the filing company's CIK | SEC: every identifier is the CIK (guide 3.1.2, EFM v68 6.5.3 and 6.5.23). The scheme string comes from the guide's examples, not a stated rule; spike A confirms it | `entity_mismatch` |
+| C2 | No `xbrli:scenario` | SEC: EFM v68 6.5.4 forbids it. XBRL 2.1 and Dimensions 1.0 allow it, so this is an EDGAR convention we rely on | `scenario_unsupported` |
+| C3 | `xbrli:segment` children are only `xbrldi:explicitMember`. A `xbrldi:typedMember` fails as in 4.3 | XBRL 2.1 §4.7.3.2 allows any non-xbrli content, which we cannot model; our choice | `segment_content_unsupported`, `typed_member_unsupported` |
+| C4 | At most one value per dimension in a context | Dimensions §3.1.4.2 | `repeated_dimension` |
+| C5 | The `dimension` attribute and the member content are xs:QName. Whitespace is collapsed. Each is resolved with the namespace bindings in scope at its own element; unprefixed content takes the in-scope default namespace. Identity is the expanded name, mapped through 4.1. Prefixes are never compared | XML Schema QName; XBRL 2.1 §4.10; OIM §4 | `unbound_prefix`, unknown namespace (D7) |
+| C6 | The dimension set key is the **set** of (axis, member) expanded-name pairs, sorted, so member order does not matter. No dimensions gives set 0 | Dimensions §3.2 Example 23, OIM §3.4, and SEC "set-equal segment children" (6.5.7). XBRL 2.1 S-Equal is order-sensitive; see 17.5 | none |
+| C7 | An explicit member equal to its dimension's default fails. An omitted dimension means its default, which is how set 0 means "consolidated" | Dimensions §2.7.1.2 and §3.1.4.1. The check needs the `dimension-default` arcs from the DTS definition linkbases, so it waits for the linkbase reader (D2, spike B) | `default_member_in_context` |
+| C8 | Periods: only a plain `YYYY-MM-DD` date, with no time and no time zone. A duration stores `start_date` = startDate and `end_date` = endDate as filed (end inclusive). An instant stores `end_date` = instant, with `start_date` NULL (the existing `fiscal_period` CHECK). The XBRL instant of "midnight after that date" is never materialised as date + 1. A `forever` period, a dateTime, a time zone, or `end_date < start_date` fails | XBRL 2.1 §4.7.2 (E29) and guide 9.7 give the meaning. SEC forbids `forever` (6.5.38). Date-only is our fail-closed choice | `period_unsupported` |
+| C9 | Unit canonical form: each measure resolved as in C5. Numerator and denominator are multisets, sorted, joined with `*` and separated by `/`. A measure in both numerator and denominator fails. `xbrli:pure` stays an explicit unit; OIM's absent-unit mapping is one-to-one, so nothing is lost | XBRL 2.1 §4.8.4 and §4.10 (sets); OIM §3.4 | `unit_not_simplest` |
+| C10 | The duplicate key is (concept expanded name, entity per C1, period per C8, dimension set per C6, unit per C9). `contextRef` and `unitRef` ids are not part of it | XBRL 2.1 §4.10 duplicates with C-Equal and U-Equal (Example 26), OIM §6 and guide 9.10 ("id attributes are not relevant"). In an instance without tuples, every fact is P-Equal | none |
+| C11 | A numeric item inside a tuple fails | SEC: no tuples (guide 8.x, `ix:tuple` not allowed). XBRL 2.1 duplicates need P-Equal, which tuples complicate | `tuple_unsupported` |
+| C12 | The instance has exactly one `link:schemaRef`. Its href resolves to a document stored for the same filing, whose `targetNamespace` is the extension namespace (4.1). An instance `link:linkbaseRef` is ignored: it is deprecated (guide 9.11, warning only) and cannot change a fact value | XBRL 2.1 §4.2 needs at least one. "Exactly one, local" is our expectation for SEC instances; spike A confirms | `dts_unsupported` |
+
+**Tests** (T-CTX, synthetic instances, extraction level):
+- C1: wrong scheme; another CIK; `0000320193` and `320193` both accepted for CIK 320193.
+- C2 to C4: a scenario; a non-dimensional segment child; a repeated axis, each failing with
+  its code and storing nothing.
+- C5: the same member under two prefixes gives one dimension set; an unprefixed member
+  under a default namespace resolves; an unbound prefix fails.
+- C6: two contexts with the same two members in opposite order give one dimension set, and
+  their facts are grouped as duplicates.
+- C7: with a stub default map, a context naming the default fails. This test is written with
+  the linkbase reader.
+- C8: `2024-12-31T00:00:00`, `2024-12-31Z` and `forever` fail. An instant on 2024-12-31 and
+  a duration ending 2024-12-31 store the same `end_date`. A duration with end before start
+  fails.
+- C9: `USD/shares` and the measures in reverse order give one canonical form; `USD/USD`
+  fails.
+- C10: two contexts with different ids and S-Equal content give duplicates.
+- C11: a fact inside a tuple fails.
+- C12: two schemaRefs fail; a remote schemaRef fails; an instance linkbaseRef is ignored.
 
 ## 5. Extraction and facts (findings 1, 5, 6 and 8)
 
@@ -629,6 +770,7 @@ member and the typed pair is set.
 - No candidate fails with `no_instance`. Several candidates fail with `ambiguous_instance`.
 - Duplicates inside the instance are grouped by resolved context, not by `contextRef`.
   Consistency is decided by the 5.5 rule, and inconsistent duplicates fail the extraction.
+  Revision 9 defines "resolved context" as the C10 key (4.4).
 
 ### 5.2 `fact_extraction`
 
@@ -644,7 +786,7 @@ member and the typed pair is set.
 | `status` | text NOT NULL | CHECK IN ('succeeded', 'failed') |
 | `error` | text NULL | |
 | `started_at`, `finished_at` | timestamptz NOT NULL | Informational only |
-| `fact_count`, `nil_count`, `duplicate_count`, `skipped_count` | integer NOT NULL | Each CHECK >= 0 |
+| `fact_count`, `nil_count`, `duplicate_count`, `skipped_count` | integer NOT NULL | Each CHECK >= 0. *Revision 9 (D38): `skipped_count` becomes `rejected_count`, plus `is_complete`; see 5.6* |
 | `created_change_set_id` | FK NOT NULL | |
 | `ended_change_set_id` | FK NULL | |
 | `ended_reason` | text NULL | CHECK IN ('superseded', 'retracted') |
@@ -715,7 +857,7 @@ whole extraction with `invalid_fact`, naming the concept, the context and the le
 | # | Rule | Source | Result |
 |---|---|---|---|
 | V1 | `xsi:nil="true"` | | Not stored; `nil_count` increases. A nil fact with `decimals` or `precision` is `invalid_fact` (XBRL 2.1 §4.6.3, E18) |
-| V2 | A fraction (`xbrli:numerator` and `xbrli:denominator`) | Duplicates Note §2 excludes fractions | Not stored; `skipped_count` increases |
+| V2 | A fraction (`xbrli:numerator` and `xbrli:denominator`) | Duplicates Note §2 excludes fractions | Not stored; `skipped_count` increases. *Superseded by D38 (5.6): rejected with a recorded reason, or the extraction fails* |
 | V3 | Text content after xs:decimal whitespace collapse | XML Schema | This becomes `value_lexical` |
 | V4 | `value_lexical` matches `^[+-]?([0-9]+(\.[0-9]*)?\|\.[0-9]+)$` | XML Schema 1.0 xs:decimal | Otherwise `invalid_fact`. This rejects NaN, INF, exponents, separators, inner spaces and the empty string, so only finite values pass |
 | V5 | A `precision` attribute is present | EFM 6.5.17 (E21, secondary; unverified) | `invalid_fact` (`precision_not_supported`). If spike A shows SEC filings do carry it, this rule is revisited using XBRL 2.1 §4.6.6 (E18) |
@@ -734,6 +876,28 @@ Stored, with CHECKs:
 - `decimals IS NULL OR value = round(value, decimals)`: V8 in the database.
 - The original lexical forms of both the value and `decimals` are kept. The original bytes
   remain in the document store.
+
+**Revision 9 notes on V1 to V9** (E32, E34, E36, E38):
+- **V0, new.** A fact with `unitRef` is numeric: XBRL 2.1 §4.6.2 requires `unitRef` on every
+  numeric item and forbids it on non-numeric items. The rule is no longer an assumption.
+  Numeric items also include float and double types (§1.4). Their lexical forms (`1E3`,
+  `INF`, `NaN`) fail V4 as `invalid_fact`. That is fail-closed: a float fact is never
+  converted to a decimal. Spike A counts any such facts (D17).
+- **V1.** OIM §3.3 confirms that `decimals` exists only on non-nil numeric facts. XBRL 2.1
+  §4.6.3 says the same, with an ambiguous sentence. A nil fact is never stored as zero.
+- **V2 (D38, approved 2026-12-18 with a clarification).** A fraction is never skipped and
+  never converted. 5.6 defines the policy: a fraction fact is rejected with reason
+  `fraction_unsupported` and a recorded key, and the whole extraction fails only where
+  rejection cannot be safe. Background: EDGAR does not allow `ix:fraction`, and no standard
+  taxonomy defines a fraction type (guide 8.5, EFM v68 6.7.31), so a fraction in an accepted
+  filing means something we do not understand. Revision 9 first proposed failing the whole
+  extraction. The approval asked for the narrower behaviour in 5.6.
+- **V5.** This is now an SEC rule read from SEC's own guide: no `precision` attribute (8.6,
+  EFM v68 6.5.17), and a filing that carries one is rejected by EDGAR. D24 is resolved.
+- **V8.** SEC's guide 9.5 (EFM v68 6.5.37) forbids a `decimals` value that makes non-zero
+  digits read as zero. Its examples match V8 exactly. Calculations 1.1 §5.3 raises the error
+  only for facts in a binding calculation, and says local rules may forbid them all; EDGAR
+  does. D25 is resolved.
 
 ### 5.5 Accuracy intervals and comparison (issue 2)
 
@@ -761,6 +925,39 @@ The kept fact stores **its own** interval. Calculations 1.1 binds to the interse
 the duplicates' intervals, which can be narrower. Keeping the wider own interval is
 conservative, because it never claims more accuracy than one reported fact. It is a
 documented deviation (decision D18).
+
+**Revision 9: verbatim check of this table** (E31, E33, E36, E38).
+- **The rule is confirmed.** OIM §6.2.1 states the closed intervals of width 10^-d, the
+  overlap of all of them, and "same decimals MUST have the same value". EDGAR's guide 9.10
+  (EFM v68 6.5.12) states the same rule and its own example. The table needs no change.
+- **Pairwise overlap.** OIM says consistency is "not transitive". That is about chains of
+  pairs. For closed intervals on a line, every pair overlapping still means all of them
+  share a point, so the "every pair overlapping" shortcut above stays correct. The
+  implementation checks max(low) <= min(high) over the whole group.
+- **Which fact is kept.** EDGAR consolidates consistent duplicates into "the value of the
+  fact with the maximum specified decimals value". That is our rule, so D18's choice of
+  value is now an SEC convention, not only ours. Ties in maximum `decimals` have equal
+  values by the rule above. The first in document order is kept, so its `value_lexical` and
+  `context_ref` are deterministic (D31).
+- **The kept value always lies in the Calculations 1.1 intersection.** Suppose the kept fact
+  has value c and `decimals` d. Every wider fact has some d' < d, and by V8 its value is a
+  multiple of 10^-d'. Its bounds are that value plus or minus 0.5 * 10^-d', which is
+  5 * 10^-(d'+1), a multiple of 10^-d. So every bound of a wider interval is a multiple of
+  10^-d. The only multiple of 10^-d in [c - 0.5*10^-d, c + 0.5*10^-d] is c. A wider interval
+  that overlaps the kept one therefore either contains it, or ends exactly at c. Either way c
+  is inside it. With INF the kept interval is [c, c], and consistency puts c in every
+  interval. So keeping the own interval is wider than Calculations 1.1 by at most half the
+  kept interval, and never excludes the reported value. T-INTERVAL gains a property test
+  for this.
+- **Nil.** OIM has no interval for a nil numeric fact, and nil is not value-equal to a number
+  (§5.1.1), so a nil/non-nil pair is an inconsistent duplicate (§6.3). Calculations 1.1 §5.6
+  agrees. EDGAR's guide does not mention nil duplicates. The extraction still fails, which
+  is stricter than OIM, where duplicates are never an error.
+- **XBRL 2.1 V-Equal is not used.** Its numeric definition contradicts itself (E31), and SEC
+  uses the interval rule. See 17.5.
+- **Across filings.** OIM's classes apply to duplicates inside one report. Using complete,
+  consistent and inconsistent for confirmation, refinement and restatement across filings
+  is our engineering choice. The key is the C10 key with company-scoped concepts (4.1).
 
 **Comparison of claims from different filings** (restatement detection, issue 1):
 - **confirmation:** `later.value = earlier.value AND later.decimals IS NOT DISTINCT FROM
@@ -805,6 +1002,302 @@ D27).
 | `decimals="31"` or `"-31"` | `invalid_fact` (`decimals_out_of_range`); a direct INSERT is rejected by CHECK |
 | `decimals="30"` and `"-30"` | Accepted |
 | Later claim `decimals_lexical='+2'` against earlier `'2'`, same value | Confirmation |
+| Revision 9: `500` d=-2 and `550` d=-1 (EDGAR guide 9.10 example) | Consistent; keep `550` |
+| Revision 9: `1000` d=-3 and `1000.0` d=-3 in document order | Complete duplicates; keep the first, `value_lexical='1000'` |
+| Revision 9: property test over generated consistent groups (values obeying V8) | The kept value lies in the intersection of all intervals |
+| Revision 9: three facts whose intervals overlap pairwise | Consistent; the check is max(low) <= min(high) |
+
+### 5.6 Unsupported fraction facts (D38, approved 2026-12-18 with a clarification)
+
+**The clarification, as approved.**
+- A fraction must never be silently skipped or converted into an inaccurate value.
+- The policy must distinguish two outcomes:
+  1. rejecting the unsupported fraction fact with an explicit reason;
+  2. failing the entire filing extraction atomically.
+- It must use the narrowest safe behaviour that keeps data integrity without discarding
+  unrelated valid facts.
+- It must state how extraction status, completeness and coverage show the outcome.
+- `skipped_count` must not be claimed to be always zero unless the implementation guarantees
+  it.
+
+**Alternatives.**
+
+| | (1) Reject the fact, keep the rest | (2) Fail the whole extraction |
+|---|---|---|
+| Valid facts of the filing | Kept | All discarded; every cell the filing covers becomes `failed` |
+| What is known about the fraction's key | A durable rejection row: the filing claims something for this key that we cannot read | Nothing beyond the extraction error text |
+| Risk | An older value for the key could look current, or the cell could look `not_reported`, unless the rejection takes part in eligibility and coverage | None for that filing. A newer filing's other restatements are also lost until it is fixed |
+| Schema cost | One table and two trigger extensions | None |
+
+**Recommended policy: (1), with (2) where (1) cannot be made safe.** No value is ever derived
+from a fraction. The numerator and denominator are never divided, rounded or stored as a
+number.
+
+Rule F1. A non-nil fraction fact is **rejected**. One `fact_rejection` row is written for its
+key, which is the C10 key (4.4), with reason `fraction_unsupported`. A nil fraction is a nil
+fact (V1 runs first). Several fraction facts with the same key give one row. That is safe,
+because nothing is stored for that key from this filing either way.
+
+Rule F2. The **whole extraction fails** instead (`invalid_fact`, code
+`fraction_duplicate_unverifiable`) when a rejected key equals the key of a decimal fact in the
+same instance. Our interval rule cannot decide whether a fraction and a decimal value are
+consistent. OIM value equality requires the same datatype (§5.1.1), so the pair would count
+as an inconsistent duplicate, and 5.5 fails the extraction for those.
+
+Rule F3. A fraction whose context, unit or concept breaks a 4.4 rule fails the extraction
+under that rule, as for any fact. Rejection never bypasses the C rules.
+
+**`fact_rejection` (new in 0003).**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint identity | |
+| `extraction_id`, `filing_id` | NOT NULL | FK (extraction_id, filing_id) to fact_extraction (id, filing_id) |
+| `company_id`, `filed_at` | NOT NULL | FK (filing_id, company_id, filed_at) to filing, as on `fact` |
+| `period_id` | NOT NULL | FK (period_id, company_id) to fiscal_period |
+| `concept_id`, `concept_owner_key` | NOT NULL | As on `fact`, with the ownership CHECK |
+| `dimension_set_id`, `dimension_owner_key` | NOT NULL | As on `fact` |
+| `unit` | text NOT NULL | C9 canonical form, same CHECK as `fact.unit` |
+| `context_ref` | text NOT NULL | The first rejected fact's, in document order |
+| `reason` | text NOT NULL | CHECK IN ('fraction_unsupported'). Any new reason needs a new approval |
+| Unique | (extraction_id, period_id, concept_id, dimension_set_id, unit) | The same key as `fact` |
+
+Triggers:
+- immutable, like `fact`;
+- insert only in the parent extraction's own open change set;
+- `rejection_key_not_stored`, deferred, intra-transaction: no `fact` row of the same
+  extraction has the same key (F2 in the database).
+
+The fraction's original bytes stay in the document store (6.2). A future extraction version
+that supports fractions supersedes the extraction, and its rows can be compared with
+these.
+
+**`fact_extraction` counts.**
+- `skipped_count` is replaced by `rejected_count` (integer, CHECK >= 0).
+- A deferred trigger checks at COMMIT that `rejected_count` equals the extraction's
+  `fact_rejection` rows.
+- `is_complete boolean GENERATED ALWAYS AS (rejected_count = 0) STORED` is added.
+- No count is assumed to be zero.
+
+**How the outcome is reported.**
+
+| Outcome | `status` | `is_complete` | Coverage of cells whose mapped key was rejected | Other cells of the filing |
+|---|---|---|---|---|
+| No fractions | succeeded | true | As before | As before |
+| F1 rejections only | succeeded | false | `needs_review`, reason `unsupported_fact:<rejection id>`. Never `not_reported`, never an older value shown as `present` | As before |
+| F2 or F3 | failed | (no rows) | `failed`, as for any failed extraction | `failed` |
+
+The run summary and the API report "succeeded, N facts rejected" for an incomplete
+extraction. It is never reported as clean.
+
+**Temporal semantics (D44; the temporal rule was required by the user on 2026-12-18).**
+
+*The rule, as required.*
+1. Filing A reports a valid decimal fact for key K. It becomes current.
+2. Filing B reports an unsupported fraction for K. A durable rejection is recorded, and A's
+   value is no longer represented as current.
+3. Filing C reports a valid decimal fact for K. It becomes current and supersedes B's
+   rejection for current-state purposes.
+4. B's rejection stays permanently available in historical records.
+
+An earlier valid fact must never reappear because a later claim is held in another table
+than `fact`.
+
+*Terms.*
+- **Key K**: the claim key (company, period, concept, dimension set, unit), the same as the
+  C10 key and the 7.5 key. The canonical concept is layer 2: coverage reaches K through
+  `concept_map`, exactly as it does for facts. A rejection carries K, not a canonical
+  concept.
+- **Claim**: a `fact` row (a readable claim) or a `fact_rejection` row (an unreadable
+  claim). One extraction holds at most one claim per key, because of the unique keys and
+  `rejection_key_not_stored`.
+- **filed_at**: the SEC acceptance time of the claim's filing (`filing.accepted_at`, copied
+  to `fact.filed_at` and `fact_rejection.filed_at` by foreign key). This is the company's
+  axis.
+- **learned_at**: the knowledge sequence N of the change set that created the claim's
+  extraction. `change_set.committed_at` is only its wall-clock label (2.1, 2.4). This is
+  our axis.
+- The two axes are never interchanged. **Which claim is current is decided by filed_at.**
+  **Whether a claim exists at all in a read is decided by learned_at.**
+- **Live claim at N**: its extraction's created change set has `seq <= N`, and its ended
+  change set is NULL or has `seq > N` (2.5).
+
+*Resolution.* For a read `as_of(filed_by, known_seq)` (10.1):
+1. Take every claim for K that is live at `known_seq` and has `filed_at <= filed_by`.
+2. Order them by `filed_at` DESC, then `accession_no` DESC.
+3. The first one is **the current claim** for K in that read.
+4. If the current claim is a fact, K reads as that value. If it is a rejection, K reads as
+   **unreadable**: no value, with the rejection id as the reason.
+5. Earlier claims are never consulted for a value, whatever their kind.
+
+This answers each question of the task:
+
+| Question | Answer |
+|---|---|
+| How a rejection takes part in currentness | It is a claim like a fact, ordered by filed_at. When it is the latest, the key has no current value |
+| How a later valid fact supersedes a rejection | A fact with a later filed_at comes first in step 2. Nothing is updated: supersession is derived from ordering, as it already is between facts (10.1). The rejection row is unchanged and still visible |
+| Multiple rejections for one key | One row per extraction and key (unique). Across filings, each is its own row. The key stays unreadable until a fact is filed **later than the latest rejection**. A fact filed between two rejections does not restore it |
+| filed_at against learned_at | Learning order changes only which claims exist in an `as_known(N)` read. It never changes the order between claims that exist. See the late-arrival rows below |
+| What a rejection is tied to | Filing (`filing_id`, `company_id`, `filed_at`); extraction (`extraction_id`), and through it the run and the change set, which it inherits like a fact and which the open-change-set trigger guards; key K; the canonical concept only through `concept_map` |
+| A rejection learned after a later filing was ingested | If its filed_at is **earlier** than the latest live claim, the current state does not change: nothing ends, and no coverage or calculation moves. It appears in `as_filed(T)` for T between its filing and the later one. If its filed_at is the **latest**, it becomes the current claim, and its dependents end in its change set (7.5 (d)) |
+| Concurrent ingestion | No stored "current" flag exists to contradict, because currency is derived at read time. Every cross-transaction check is a deferred constraint trigger that runs at COMMIT after the clock lock (2.3, E22, E23). The second committer of a conflicting pair is refused (T-REJECT-25) |
+
+*Historical reproducibility.*
+- `as_known(N)` reads only claims live at N, so a rejection learned after N is invisible
+  in it. A briefing stored at N1, before B was learned, reproduces A's value. A briefing at
+  N2, after B, reproduces "unreadable". Neither changes when C arrives (10.2).
+- `as_filed(T)` may change for a past T by design (10.2). For T between B's and C's filed_at
+  it reads "unreadable" from the moment B is learned.
+- A rejection ends only when its extraction ends (our correction, 2.5). It then stays
+  visible in every `as_known(N)` with N before the end.
+
+*Restatement signal (PLAN 5.3).* When a fact becomes current after an unreadable claim, it
+is compared by the 5.5 rules with the **latest earlier readable claim** (A), and the signal
+records that an unreadable claim came in between (B). If no earlier readable claim exists,
+there is no comparison and no signal.
+
+*Eligibility (7.5 invariant, clause (d)).* A current calculation input or coverage target
+fact is not eligible while a **live rejection** for its key exists from a later filing
+(later filed_at, then accession). So in the sequence:
+- after B: A's fact is ineligible;
+- after C: A's fact is still ineligible (because of B and C), and C's fact is eligible
+  (nothing later).
+
+When a rejection arrives that is later than an input or target:
+- dependents end in the same change set: calculations as `inputs_unverifiable`, and
+  coverage closed and re-opened as `pending` with reason `input_unverifiable:<rejection
+  id>`;
+- `restatement_dependents` checks both the new extraction's facts and its rejections, and
+  refuses the COMMIT otherwise.
+
+*Coverage (0004).* The coverage stage classifies a cell from the current claim of its
+mapped key:
+- a fact gives `present`, with `fact_id`;
+- a rejection gives `needs_review`, with the new **`rejection_id`** target and reason
+  `unsupported_fact:<rejection id>`;
+- `not_reported` is possible only when there is **no** claim of either kind.
+
+This replaces the revision 9 wording "the covering filing has a current rejection", which
+did not say what happens once a later fact exists.
+
+A `needs_review` row citing a rejection is a target like a fact.
+`coverage_target_eligible` refuses it at COMMIT if a later live claim exists for the key.
+`restatement_dependents` closes it, re-opening `pending`, when a later claim of either kind
+arrives. So the C transition is: close the B row, re-open `pending`, then the coverage
+stage writes `present` with C's fact. The cell goes present → pending → needs_review →
+pending → present, and every row stays in history.
+
+*Calculations.*
+- Calculations never cite a rejection: they need values.
+- After B, the subject has no eligible input, the derive stage writes nothing, and the cell
+  is `needs_review`.
+- After C, the derive stage writes a new calculation from C's fact. The ended calculation
+  stays visible to `as_known` at the change sets where it was current.
+
+*Worked timeline* (one key K; filed order A < B < C; learning order varies by case):
+
+| Case | Change sets in learning order | current() after each | `as_known` at each N | `as_filed(T)` |
+|---|---|---|---|---|
+| Normal | 1: A; 2: B; 3: C | a; unreadable(B); c | N1 a; N2 unreadable; N3 c | T in [A, B) a; [B, C) unreadable; >= C c |
+| Learned out of filed order | 1: C; 2: A; 3: B | c; c; c | N1 c; N2 c; N3 c | Same as Normal once all three are known |
+| Late rejection, older filing | 1: A; 2: C; 3: B | a; c; c (nothing ends at 3) | N1 a; N2 c; N3 c | [B, C) unreadable only from N3 |
+| Late rejection, latest filing (D filed after C) | 1: A; 2: C; 3: D rejection | a; c; unreadable(D) | N3 unreadable; C's dependents end at 3 | >= D unreadable |
+| Two rejections (B, B2 with A < B < A2 < B2 < C) | 1: A; 2: B; 3: A2; 4: B2; 5: C | a; unreadable; a2; unreadable; c | As listed | A2 restores only for T in [A2, B2) |
+
+**Database representation** (0003 unless marked):
+- `fact_rejection` as above, plus the superkey `UNIQUE (id, company_id, period_id,
+  dimension_set_id)` for the coverage target, and a claim-key index `(company_id,
+  period_id, concept_id, dimension_set_id, unit, filed_at)`, matching the one on `fact`.
+- **`fact_claim`**, a view: `fact` UNION ALL `fact_rejection` over the shared columns
+  (claim kind, id, extraction_id, filing_id, company_id, filed_at, key, context_ref), with
+  `value`, `decimals`, `value_low` and `value_high` NULL for rejections. `as_of` (10.1)
+  reads `fact_claim` instead of `fact`. No column is mutable and no flag is stored.
+- The eligibility triggers (`calculation_input_eligible`, `restatement_dependents`) read
+  both tables.
+- `calculation.ended_reason` adds `inputs_unverifiable`.
+- *0004:* `coverage.rejection_id` and `rejection_dimension_set_id`, with:
+  - FK `(rejection_id, company_id, period_id, rejection_dimension_set_id)` to
+    `fact_rejection`;
+  - CHECK `rejection_dimension_set_id = 0`, as for facts;
+  - `num_nonnulls(fact_id, calculation_id, rejection_id) <= 1`;
+  - `rejection_id IS NULL OR state = 'needs_review'`;
+  - `coverage_target_eligible` extended to rejection targets.
+
+**Not prototyped.** The ordering is the existing 10.1 `DISTINCT ON` over a UNION ALL view,
+and the race protection is the deferred-trigger mechanism already shown by E22 and E23.
+No new probe was run, and the T-REJECT integration tests are written first (TDD).
+
+**Tests** (T-REJECT). U means a pure unit test without a database. I means a PostgreSQL 18
+integration test on Python 3.14 and 3.12.
+
+Extraction rules:
+1. (U) One fraction: the extraction succeeds, `rejected_count` = 1, `is_complete` false, one
+   rejection row with its key, and the other facts stored. (I) The same through the
+   database.
+2. (U) A fraction with the same key as a decimal fact: the extraction fails with
+   `fraction_duplicate_unverifiable` and stores nothing.
+3. (U) Two fractions with the same key: one rejection row.
+4. (U) A nil fraction: counted as nil, no rejection.
+5. (U) A fraction in a context with a scenario: fails with `scenario_unsupported`.
+
+Database rules:
+6. (I) A direct INSERT that makes `rejected_count` disagree with the rows: refused at
+   COMMIT.
+7. (I) A direct INSERT of a rejection whose key equals a stored fact of the same
+   extraction: refused.
+8. (I) A rejection is immutable as table owner.
+9. (I) A later filing's rejection for the key of a current calculation's input:
+   - the calculation ends as `inputs_unverifiable`;
+   - coverage re-opens as `pending`, then becomes `needs_review`.
+10. (I) A two-session arm like T-STALE-9 with the rejection in place of the differing
+    claim: the second committer is refused.
+11. (I) A cell whose only claim is a rejection: `needs_review`, never `not_reported`.
+
+Temporal rule (added for D44):
+12. (I) Valid, then rejection, then valid replacement (A, B, C): `current()` after each
+    step is a, unreadable(B), c.
+13. (I) As-known before and after each event: `as_known` at N0 to N3 equals the Normal row.
+14. (I) As-filed for T before A, in [A, B), in [B, C), and at or after C.
+15. (I) After C, B's rejection is still returned by `as_known(N2)` and by `as_filed(T)` for
+    T in [B, C), and its row is unchanged.
+16. (I) filed_at order differs from learned_at order (C, then A, then B): `current()` is c
+    at every step; `as_known` at each N as in the table.
+17. (I) Late rejection for an older filing (A, C, then B):
+    - at B's change set nothing ends;
+    - calculations and coverage on C's fact stay current;
+    - `as_filed` in [B, C) reads unreadable from N3 on.
+18. (I) Late rejection from the latest filing (A, C, then D): C's dependents end as
+    `inputs_unverifiable` in D's change set.
+19. (I) Multiple rejections (A, B, A2, B2, C): the two-rejection row of the table, including
+    that A2 does not restore the key after B2.
+20. (I) B's extraction is later superseded by a new extraction version whose fact is
+    readable:
+    - B's rejection ends;
+    - `as_known` before the end still shows it;
+    - `current()` is resolved again over the remaining claims.
+21. (I) Calculation invalidation and recalculation:
+    - Q4 from FY(A) and YTD9; B rejects FY;
+    - Q4 ends as `inputs_unverifiable`, and derive writes nothing;
+    - C supplies FY, and derive writes a new Q4;
+    - the ended Q4 stays visible at its N.
+22. (I) Coverage transitions present → pending → needs_review (with `rejection_id`) →
+    pending → present (C's fact), with reasons and validity change sets checked.
+23. (I) No fallback: between B and C, `current()`, `coverage_current` and current
+    calculations never return a, and the 7.5 invariant query returns 0 rows.
+24. (I) Historical briefing reproducibility: evidence stored at N1 (before B) and at N2
+    (after B) re-reads identically after C, through `as_known` and the stored evidence ids.
+25. (I) Concurrency, two sessions, both commit orders:
+    - (a) derive on A's fact against extract of B: the second committer is refused
+      (`calculation_input_eligible` or `restatement_dependents`);
+    - (b) coverage writing `needs_review` on B's rejection against extract of C: the
+      second committer is refused (`coverage_target_eligible` or `restatement_dependents`);
+    - (c) extract B against extract C: both commit, and `current()` is c in either order.
+26. (I) Equal filed_at in two filings: the accession tie-break is deterministic in
+    `current()`, `as_filed` and eligibility.
+27. (U) The coverage classifier: current claim is a fact gives `present`; a rejection gives
+    `needs_review`; no claim gives `not_reported`. A rejection never gives `not_reported`.
+28. (U) The restatement signal across a gap: C is compared with A, not with B, and the
+    signal records B. With no earlier readable claim, there is no signal.
 
 ## 6. Configuration snapshots, provenance and canonical maps
 
@@ -875,7 +1368,15 @@ D27).
 | `byte_size` | CHECK >= 0 |
 | `stored_at` | |
 
-The storage path is `sha256/ab/cd/<hash>`. The M0 columns `company_id`, `source`,
+The storage path is `sha256/ab/cd/<hash>`. *Implemented 2026-12-18 in
+`backend/src/weekly_intel/document_store.py`, with no schema change:*
+- *atomic writes: a temporary file under `<root>/tmp`, fsync, then a hard link that never
+  overwrites;*
+- *idempotent duplicates, and hash-verified reads;*
+- *a damaged file raises `CorruptDocumentError` and is never replaced. The bytes stay on
+  disk; the `document` row is the caller's job.*
+
+The M0 columns `company_id`, `source`,
 `doc_type`, `published_at`, `url`, `fetched_at`, `accession_no`, `parent_document_id` and
 `content_type` are removed. None of them describes the bytes.
 
@@ -1063,7 +1564,7 @@ proof by ordering, enforced by a CHECK.
 | `value_low`, `value_high` | numeric NOT NULL. Interval propagated from the inputs (7.3) |
 | `created_change_set_id` | |
 | `ended_change_set_id` | |
-| `ended_reason` | CHECK IN ('superseded', 'inputs_ended', 'inputs_restated') |
+| `ended_reason` | CHECK IN ('superseded', 'inputs_ended', 'inputs_restated'). *Revision 9 (D38): adds 'inputs_unverifiable' (5.6)* |
 | `superseded_by` | |
 | Unique | (subject_id) WHERE ended_change_set_id IS NULL |
 
@@ -1125,7 +1626,11 @@ coverage row with a fact or calculation target:
   same key (company, period, concept, dimension set, unit) differs from it: `NOT (later.value
   = it.value AND later.decimals IS NOT DISTINCT FROM it.decimals)`. The comparison uses the
   normalised `decimals`, not `decimals_lexical`;
-- (c) no target calculation has ended.
+- (c) no target calculation has ended;
+- (d) *revision 9 (D38, D44):* no live `fact_rejection` (its extraction not ended) from a
+  later filing (filed_at, then accession) exists for the same key. Its dependents end as
+  `inputs_unverifiable`. A coverage row citing a rejection is closed when any later live
+  claim arrives (5.6).
 
 | Event | Same change set (by `db/facts.py`) | Enforced by |
 |---|---|---|
@@ -1298,6 +1803,14 @@ Other rules:
 5. `present`: a mapped fact or calculation was found.
 6. `not_reported`: the covering filing was extracted and no mapped concept is present.
 
+*Revision 9 (D38, D44, 5.6):* the cell is classified from the **current claim** of its
+mapped key. A rejection gives `needs_review`, with `rejection_id` and reason
+`unsupported_fact:<rejection id>`. `not_reported` needs the absence of any claim. A later
+fact restores `present` through `pending`. An unreadable claim is never shown as
+`not_reported`, and an older value is never shown as `present`. *D39:* a failed identity check, or a
+segment-sum mismatch on a configured axis, is a `needs_review` reason (state 4), never an
+extraction failure and never a change to a fact.
+
 A missing value is never stored as zero.
 
 **Rules SQL does not enforce** (section 13): S5, the fact's concept is in the cell's
@@ -1342,6 +1855,10 @@ ORDER BY f.company_id, f.period_id, f.concept_id, f.dimension_set_id, f.unit,
 ```
 
 - `e.status = 'succeeded'` is implied, because only succeeded extractions have facts.
+- *Revision 9 (D44):* the query reads the `fact_claim` view (`fact` UNION ALL
+  `fact_rejection`) instead of `fact`, with the same ordering. A rejection that is first in
+  the order makes the key unreadable in that read. An earlier fact never shows through
+  (5.6).
 - An extraction that is still open (`seq` NULL) is invisible to other sessions anyway, and
   `c.seq <= N` excludes it in the session that writes it.
 
@@ -1519,8 +2036,8 @@ What a crash can leave behind, and why it is safe:
 | Revision | Contents |
 |---|---|
 | `0002_provenance_config_knowledge` | `knowledge_clock`, `change_set`; `run` reproducibility and lifecycle columns, `run_component`; `config_snapshot`, `config_snapshot_file`; `filing`, `filing_document`, `retrieval`; `document` reduced to byte identity; `fiscal_period` superkeys (id, company_id) and (id, company_id, start_date, end_date); the shared trigger functions |
-| `0003_concepts_facts_calculations` | `filing_namespace`, `xbrl_concept`, `concept_label`, `dimension_set` (with the id 0 empty set), `dimension_set_member`, `fact_extraction`; `fact` rebuilt; `fiscal_period.kind` adds 'other'; `calculation_subject`, `calculation`, `calculation_input` |
-| `0004_canonical_coverage_segments` | `canonical_concept`, `concept_map`, `segment`, `coverage`, the `coverage_current` view; `run_company` lifecycle |
+| `0003_concepts_facts_calculations` | `filing_namespace`, `xbrl_concept`, `concept_label`, `dimension_set` (with the id 0 empty set), `dimension_set_member` (no typed columns, D41), `fact_extraction` (`rejected_count`, `is_complete`, D38), `fact_rejection` (D38), the `fact_claim` view (D44); `fact` rebuilt; `fiscal_period.kind` adds 'other'; `calculation_subject`, `calculation`, `calculation_input` |
+| `0004_canonical_coverage_segments` | `canonical_concept`, `concept_map`, `segment`, `coverage` (with the D44 `rejection_id` target), the `coverage_current` view; `run_company` lifecycle |
 
 Foreign keys only point at the same or an earlier revision.
 
@@ -1711,7 +2228,8 @@ These fire for every role, the table owner included (T-IMMUT).
 | `xbrl_concept` | 0003 | id; (taxonomy, owner_key, local_name); (id, owner_key) | company 0..1, change_set |
 | `concept_label` | 0003 | PK (concept_id, filing_id, role) | xbrl_concept (c, owner), filing (c, company) |
 | `dimension_set` | 0003 | id (0 = empty); key; (id, owner_key) | change_set |
-| `dimension_set_member` | 0003 | PK (dimension_set_id, axis_concept_id) | dimension_set (c, owner), xbrl_concept (c, owner) for axis and member 0..1 |
+| `dimension_set_member` | 0003 | PK (dimension_set_id, axis_concept_id) | dimension_set (c, owner), xbrl_concept (c, owner) for axis and member 0..1. *Revision 9 (D41): member exactly 1* |
+| `fact_rejection` | 0003 | id; (extraction_id, period_id, concept_id, dimension_set_id, unit); (id, company_id, period_id, dimension_set_id) for the coverage target; claim-key index | fact_extraction (c), filing (c), fiscal_period (c), xbrl_concept (c, owner), dimension_set (c, owner) |
 | `fact_extraction` | 0003 | id; (id, filing_id); (id, filing_id, document_id, status); one current per filing | filing_document (c), run, run_component (c) x2, change_set x2, fact_extraction 0..1 (c: same filing, document, succeeded) |
 | `calculation_subject` | 0003 | id; subject key; input superkey | fiscal_period (c, dates), xbrl_concept (c, owner), dimension_set (c, owner) |
 | `calculation` (with `value_low`, `value_high`) | 0003 | id; (id, subject_id); (id, company_id, period_id); one current per subject | calculation_subject (c), run, run_component (c), change_set x2, calculation 0..1 (c: same subject) |
@@ -1756,7 +2274,7 @@ of these tests exists yet.** E1 to E21 are probes and reading, not these tests.
 | T-REF | 0003, 0004 | 8 tests; ownership on fact, subject, map and dimension set |
 | T-VALUE | 0003 | V1 to V9 (5.4), each with valid and invalid lexical forms, and each CHECK rejecting a direct INSERT |
 | T-INTERVAL | 0003 | 5.5 table |
-| T-TYPED | 0003 | Fail-closed tests and the database CHECKs now. Contract tests with real fixtures only when typed support is turned on (D19) |
+| T-TYPED | 0003 | Fail-closed tests and the database CHECKs now. Contract tests with real fixtures only when typed support is turned on (D19). *Revision 9 (D41): in 0003, the fail-closed extraction test and the NOT NULL member test only (4.3)* |
 | T-EXTR | 0003 | Every `fact_extraction` CHECK, foreign key and trigger; one current extraction per filing; fact immutability as table owner |
 | T-CALC | 0003 | 7.6 |
 | T-STALE | 0003, 0004 | 7.6, tests 1 to 8, and the two-session two-arm tests 9 to 12 |
@@ -1764,10 +2282,15 @@ of these tests exists yet.** E1 to E21 are probes and reading, not these tests.
 | T-HIST | 0004 | The 10.3 table |
 | T-MAP | 0004 | 6.3 tests |
 | T-MIG | each | Data-bearing downgrade refusals, upgrade guards, drift, grants |
+| T-CTX | 0003 (extractor) | Revision 9: the 4.4 tests for C1 to C12 |
+| T-REJECT | 0003, 0004 | Revision 9: the 5.6 tests 1 to 11 (D38) |
+| T-IDENT | M1 checks (after 0004) | Revision 9 (D39): identity checks use interval overlap; a segment sum runs only on a configured axis and gives a review flag, never a failure |
+| T-NS | 0003 (extractor) | Revision 9: the registry accepts `https` and `xbrl.fasb.org` forms, `q2` suffixes and `cyd`, and keeps the release; it rejects an unlisted `xbrl.sec.gov` abbreviation and another company's extension namespace |
 
 **Required before implementing 0003** (not a test file): a verbatim read of OIM 1.0 §6.2
 (duplicate consistency) and of XBRL 2.1 §4.10 (v-equal), recording any difference from 5.5
-in this ADR (D18).
+in this ADR (D18). *Revision 9: done (E31, E33). The differences are recorded in 5.5 and
+17.5.*
 
 ## 15. Decisions
 
@@ -1810,6 +2333,42 @@ Status values:
 | D29 | Owner-level immutability of history tables | Triggers on DELETE, TRUNCATE and UPDATE; owner and superuser bypass stated as an operational control (13.2) | Provisional | T-IMMUT |
 | D27 | Rounding mode | Round to nearest assumed | Operational assumption | None possible from filings; documented |
 
+**Revision 9 status changes.** The rows above are kept as written in revision 8. Where
+revision 9 changes a status, the current status is the one below.
+
+| # | Revision 9 status | Why |
+|---|---|---|
+| D7 | Provisionally resolved pending spike A | Fail on unknown stays. The registry patterns are widened to the guide (4.1). Spike A lists the namespaces actually used |
+| D8 | Blocked on spike A; recommendation revised | OIM value equality for simple-typed domains replaces C14N byte equality (4.3). Only relevant if D19 is lifted |
+| D9 | Provisionally resolved pending spike A | Guide 6.22.3: one release year per DTS. Spike A confirms per filing |
+| D11 | Provisionally resolved pending spike A | SEC says the aggregate APIs exclude custom taxonomies and keep facts that apply to the entire entity (E40). Instances stay authoritative. That segment facts are excluded is still an inference for spike A |
+| D17 | Resolved for `unitRef`; float and double pending spike A | XBRL 2.1 §4.6.2 (E32). Float lexical forms fail closed |
+| D18 | Resolved | Verbatim OIM §6 and EDGAR 9.10 match 5.5. Keeping the own interval is a documented choice that provably contains the reported value (5.5) |
+| D19 | Provisionally resolved pending spike A | Fail-closed does not depend on filings for correctness. Spike A only decides whether typed support is ever needed |
+| D24 | Resolved | SEC forbids `precision` (E38). V5 fails closed |
+| D25 | Resolved | SEC forbids excess digits (E38). The [-30, 30] range is our limit and fails loudly. Spike A only checks that no real fact is excluded |
+| D27 | Operational assumption (unchanged) | Calculations 1.1 makes the rounding mode a run-time option. SEC does not say which mode filers use |
+
+New decisions in revision 9:
+
+| # | Decision | Recommendation | Status | Evidence or tests required |
+|---|---|---|---|---|
+| D30 | Duplicate key | C10: concept, entity, period, order-insensitive dimension set, canonical unit; ids ignored | Resolved (spec-backed) | T-CTX C6 and C10; T-INTERVAL |
+| D31 | Which duplicate is kept | Maximum `decimals`; ties go to the first in document order; own interval stored | Resolved (SEC convention plus a proof in 5.5) | T-INTERVAL revision 9 rows |
+| D32 | Period normalisation | C8: date-only, as filed, end inclusive; anything else fails | Resolved (fail-closed); spike A counts any dateTime periods | T-CTX C8 |
+| D33 | Entity check | C1: scheme `http://www.sec.gov/CIK`, identifier equals the CIK | Provisionally resolved pending spike A (scheme string seen only in examples) | T-CTX C1 |
+| D34 | Context content | C2 to C4: no scenario, explicit members only, one value per axis | Resolved (SEC rules plus fail-closed) | T-CTX C2 to C4 |
+| D35 | Default members | C7: absence means default; an explicit default fails | Blocked on spike B part 2. The offline reader exists since 2026-12-21 (`extract/linkbase.py`, `extract/dimension_defaults.py`; synthetic fixtures only); the decision needs real filings' definition linkbases | T-CTX C7 |
+| D36 | QName resolution | C5: per-element scope, expanded names, prefixes never compared | Resolved | T-CTX C5 |
+| D37 | Unit canonical form | C9 | Resolved | T-CTX C9 |
+| D38 | Fractions | Never skipped or converted. Reject the fact with a recorded reason and key; fail the whole extraction only where rejection is unsafe (5.6, F1 to F3). Rejections count against completeness, eligibility and coverage | **Approved 2026-12-18, with the clarification recorded in 5.6.** The 5.6 mechanism was accepted on 2026-12-18, subject to the temporal rule (D44) | T-REJECT, T-VALUE V2 |
+| D39 | Accounting identity checks (PLAN M1) | Accounting consistency checks use Calculations 1.1 interval-overlap semantics, not arbitrary tolerances. Filer calculation linkbases are not used or stored in M1. Segment-sum checks run only on configured axes and produce review flags (`needs_review`), never automatic errors or altered facts | **Approved 2026-12-18** | T-IDENT |
+| D40 | Instance DTS entry | C12: exactly one local `schemaRef`; instance `linkbaseRef` ignored | Provisionally resolved pending spike A | T-CTX C12 |
+| D41 | Typed columns in 0003 | 0003 omits the typed-member storage columns; typed members stay explicitly unsupported and fail closed (D19); the raw filing is kept for future support | **Approved 2026-12-18** | T-TYPED fail-closed tests (no typed-column CHECK tests in 0003) |
+| D42 | Extension concept identity across filings | `ext.<cik10>` plus local name | Provisionally resolved pending spike A | Spike A declaration comparison; T-REF |
+| D43 | Company Facts role | Never written as a fact. Used only as a spike A and golden-value cross-check | Provisionally resolved pending spike A (same evidence as D11) | Spike A comparison |
+| D44 | D38 temporal semantics and representation | Claims (facts and rejections) ordered by filed_at, then accession, and filtered by learned_at (knowledge sequence). A later fact supersedes a rejection by ordering only. Rejections stay in history. The `fact_claim` view feeds `as_of`. Eligibility clause (d). Coverage `rejection_id` target (0004) | **Rule approved 2026-12-18 (user requirement). Representation requires explicit user approval** | T-REJECT 12 to 28 |
+
 PLAN.md sections 5.2 to 5.4 are updated only after the provisional decisions are approved.
 
 ## 16. Conditional GET (future, not in M1 scope)
@@ -1818,3 +2377,226 @@ Unchanged:
 - `retrieval.etag` and `last_modified` are stored from M1;
 - 304 handling comes later;
 - whether data.sec.gov sends these headers is unverified.
+
+## 17. XBRL specification review and decision matrix (revision 9, 2026-12-18)
+
+### 17.1 Sources read
+
+| Source | Version | Sections | URL |
+|---|---|---|---|
+| XBRL 2.1 | REC 2003-12-31, errata 2013-02-20 | 1.4, 3.2, 3.4, 4.2, 4.3, 4.6 to 4.6.3, 4.7 (all), 4.8 (all), 4.9, 4.10 | https://www.xbrl.org/Specification/XBRL-2.1/REC-2003-12-31/XBRL-2.1-REC-2003-12-31+corrected-errata-2013-02-20.html |
+| Open Information Model 1.0 | REC 2021-10-13, errata 2023-04-19 | 1.3, 3.3, 3.4, 4, 5.1, 6, 6.1, 6.2, 6.2.1, 6.3, 6.4, 6.5 | https://www.xbrl.org/Specification/oim/REC-2021-10-13+errata-2023-04-19/oim-REC-2021-10-13+corrected-errata-2023-04-19.html |
+| XBRL Dimensions 1.0 | REC 2006-09-18, errata 2012-01-25 | 2.2 to 2.7.1.2, 3.1 to 3.1.4.5.3, 3.2, Appendix A, D, H | https://www.xbrl.org/specification/dimensions/rec-2012-01-25/dimensions-rec-2006-09-18+corrected-errata-2012-01-25-clean.html |
+| Calculations 1.1 | REC 2023-02-22 | 3, 4.1, 5.1 to 5.7, Appendix A | https://www.xbrl.org/Specification/calculation-1.1/REC-2023-02-22/calculation-1.1-REC-2023-02-22.html |
+| EDGAR Filer Manual, Volume II | Version 79, 2026-12-07 | Index page; chapter 6 (one page, pointing to the guide) | https://www.sec.gov/submit-filings/edgar-filer-manual, https://www.sec.gov/files/edgar/filermanual/efmvol2-c6.pdf |
+| EDGAR XBRL Guide | November 2026 | 1.2.2, 2, 3.1.2, 5.11.3, 6.2.1, 6.6, 6.7.11, 8.4 to 8.6, 9.1 to 9.11 | https://www.sec.gov/files/edgar/filer-information/specifications/xbrl-guide.pdf |
+| EDGAR APIs page | Reviewed 2025-04-08 | XBRL API descriptions | https://www.sec.gov/search-filings/edgar-application-programming-interfaces |
+
+**Not read, as limitations.**
+- **EFM rule texts by number.** The requested sections 6.5.4, 6.5.5, 6.5.12, 6.5.17, 6.5.37
+  and 6.5.39 are no longer in the Filer Manual (version 79). The current guide cites
+  6.5.4, 6.5.12, 6.5.17, 6.5.37 and 6.5.39 as "EFM v68" references next to its own rule
+  text, and those rule texts are what E38 records. Old 6.5.5 is cited nowhere (E39). The
+  guide's current sections 6.5.4 and 6.5.5 are unrelated topics. EFM version 68 itself was
+  not looked for or read.
+- **Dimensions 1.1.** The guide names "XBRL Dimensions version 1.1" as governing. This
+  review knows only Dimensions 1.0 at xbrl.org, so the rules here are from 1.0 (17.5).
+- **Other XBRL texts.** xBRL-XML 1.0 (the OIM mapping of XBRL 2.1 syntax), XBRL 2.1
+  §5.2.5.2 onward, and the Duplicates Working Group Note beyond E20 were not read.
+- **SEC data files.** `edgartaxonomies.xml` and the filings themselves were not read (no
+  SEC data requests).
+
+### 17.2 Decision matrix
+
+Evidence types: **Spec** means the XBRL specifications require it. **SEC** means an EDGAR
+rule or convention from SEC's documentation. **Ours** means our engineering choice.
+**Assumption** means it still needs real filing evidence.
+
+| Decision | Current status | Evidence | Recommendation | Required test | Migration impact |
+|---|---|---|---|---|---|
+| Duplicate classification (D18) | Resolved | Spec: OIM §6.1 to 6.3 (E33). SEC: guide 9.10 (E38). Ours: fail on inconsistent | 5.5 table unchanged; check all intervals at once | T-INTERVAL | None beyond 0003 as designed |
+| Duplicate selection (D31) | Resolved | SEC: keep maximum `decimals` (9.10). Ours: document-order tie-break, own interval (proof in 5.5) | As stated | T-INTERVAL revision 9 rows, property test | `fact.value_low` and `value_high` CHECKs unchanged |
+| Duplicate key (D30) | Resolved | Spec: XBRL 2.1 §4.10, OIM §6, Dimensions §3.2. SEC: 9.10, 6.5.7 | C10 | T-CTX C6, C10 | Unique (extraction, period, concept, dimension set, unit) unchanged |
+| Precision and decimals (D24, V5 to V7) | Resolved | Spec: XBRL 2.1 §4.6.3, OIM §3.3. SEC: no `precision` (6.5.17) | Reject `precision`; require `decimals`; range [-30, 30] (Ours) | T-VALUE | CHECKs as in 5.4 |
+| Excess digits (D25, V8) | Resolved | SEC: 6.5.37. Spec: Calculations 1.1 §5.3 | Reject | T-VALUE, T-INTERVAL | CHECK as in 5.4 |
+| Value intervals and propagation (5.5, D27) | Resolved for round-to-nearest; the rounding mode is an operational assumption | Spec: Calculations 1.1 §5.2.3, §5.7 (E36). Assumption: filers round to nearest | Unchanged | T-INTERVAL, T-CALC | None |
+| Non-decimal numerics: fractions (D38) | Approved 2026-12-18 with a clarification | SEC: no fractions in EDGAR. Ours: 5.6 | Reject the fact with a recorded reason; fail the extraction where unsafe (F2, F3) | T-REJECT | `fact_rejection` table; `rejected_count` and `is_complete` replace `skipped_count`; `calculation.ended_reason` adds `inputs_unverifiable`; the eligibility triggers read `fact_rejection` |
+| Non-decimal numerics: float and double (D17) | Resolved: fail closed. Occurrence pending spike A | Spec: §1.4 counts them as numeric. Ours: V4 rejects their lexical forms | Fail | T-VALUE V4 | None |
+| Numeric detection by `unitRef` (D17) | Resolved | Spec: XBRL 2.1 §4.6.2 | Keep | T-VALUE V0 | None |
+| QName and namespace handling (D36, D7, D9) | D36 resolved; D7 and D9 provisional pending spike A | Spec: XML Schema QName, OIM §4. SEC: namespace patterns, 6.22.3. Assumption: which namespaces appear | C5; widened registry (4.1) | T-CTX C5, T-NS | `filing_namespace` unchanged; registry is code, versioned as `taxonomy_registry` |
+| Explicit dimensions (D34, C3 to C6) | Resolved | Spec: Dimensions §3.1.4. SEC: no scenario, set-equal segments | C2 to C6 | T-CTX | None |
+| Dimension defaults (D35) | Blocked on spike B | Spec: Dimensions §2.7.1.2, §3.1.4.1 | C7 once linkbases are parsed | T-CTX C7 | None (no column) |
+| Typed dimensions (D19, D8) | D19 provisional pending spike A; D8 blocked on spike A | SEC: standard typed axes only. Spec: Dimensions s-equal2 against OIM value equality (17.5) | Fail closed; OIM value equality when enabled | T-TYPED fail-closed | D41 |
+| Typed columns in 0003 (D41) | Approved 2026-12-18 | Ours | Omit them; fail closed; keep the raw filing | T-TYPED, T-MIG | `dimension_set_member` loses 2 columns and 3 CHECKs; member columns NOT NULL |
+| Unsupported context content (C1 to C4, C8, C11, C12) | Resolved, except C1 and C12 which are pending spike A | SEC rules plus Ours (fail closed) | 4.4 | T-CTX | None |
+| Context and unit normalisation (D32, D37) | Resolved | Spec: §4.7.2, §4.8, §4.10, OIM §3.4. Ours: dates as filed | C8, C9 | T-CTX C8, C9 | `fiscal_period` instant convention unchanged; `fact.unit` regex CHECK must accept `*` and `/` |
+| Company Facts against instances (D11, D43) | Provisional pending spike A | SEC: aggregate APIs restrict to non-custom taxonomies and the entire entity (E40). Assumption: no dimensional facts | Instances authoritative; Company Facts only as a cross-check | Spike A comparison; golden values | None (Company Facts is never a fact row) |
+| Taxonomy and extension concepts (D21, D42) | D21 provisional; D42 provisional pending spike A | Ours. SEC: custom concept guidance (5.6.2, heading only) | `owner_key`; `ext.<cik10>` plus local name | T-REF; spike A declaration comparison | As in 4.1 |
+| Authoritative instance (D3) | Blocked on spike A | Assumption: inline filings have an extracted `_htm.xml`. Nothing in the guide was found on this | Unchanged | Spike A filing indexes | None |
+| Extractor split (D2) | Blocked on spike B | Spike B part 1 only | Unchanged | Spike B part 2 | None |
+| Instance DTS entry (D40) | Provisional pending spike A | Spec: §4.2 needs at least one. Assumption: exactly one, local | C12 | T-CTX C12 | None |
+| Restatements and point-in-time (5.5, D14, D16, D44) | Comparison rule resolved; mechanisms as in revision 8; D44 extends currentness to rejections (rule approved, representation needs approval) | Spec classes (OIM §6) applied across filings by our choice | Unchanged | T-STALE, T-HIST | None |
+| Identity checks (D39) | Approved 2026-12-18 | Spec: Calculations 1.1 binds only aligned data points, nothing across periods or members. SEC: calculation inconsistencies do not affect validity | Interval overlap; configured axes only; review flags only | T-IDENT | None in 0003 (flags belong to coverage in 0004) |
+
+### 17.3 Recommended design for migration 0003
+
+Section 12.1 is unchanged except where a pending approval says otherwise:
+- `fact`, `fact_extraction`, `xbrl_concept`, `filing_namespace`, `concept_label`,
+  `dimension_set` (id 0 empty set) and the calculation tables, as in sections 4, 5 and 7.
+- `fact.unit` CHECK: the canonical C9 form.
+- **D41 (approved):** `dimension_set_member` without `typed_c14n` and `typed_sha256`, with
+  member concept and owner NOT NULL, and without the three typed CHECKs.
+- **D38 (approved):**
+  - the new `fact_rejection` table (5.6);
+  - `fact_extraction.rejected_count` with its deferred count trigger, and the generated
+    `is_complete`, replacing `skipped_count`;
+  - `calculation.ended_reason` adds `inputs_unverifiable`;
+  - `calculation_input_eligible` and `restatement_dependents` read `fact_rejection`.
+
+  The coverage side of 5.6 (the `needs_review` rule and `coverage_target_eligible`) lands
+  in 0004 with `coverage`.
+- **D44 (representation needs approval):**
+  - in 0003, the `fact_rejection` coverage superkey and claim-key index, and the
+    `fact_claim` view;
+  - `as_of`, `calculation_input_eligible` and `restatement_dependents` over both claim
+    kinds;
+  - in 0004, `coverage.rejection_id` with its FK and CHECKs.
+- Nothing in 4.4 adds a column. C1 to C12 are extractor rules that fail before any row is
+  written.
+
+### 17.4 Questions only spike A or spike B can answer
+
+*2026-12-18:* the execution specification, with six companies (JPMorgan Chase added)
+and observations O1 to O18, is `docs/spikes/spike-a-execution.md`.
+
+Spike A, per 10-K and 10-Q instance of the five companies in the 16-quarter window:
+1. Every namespace URI and prefix. Any outside the 4.1 allowlist? (D7, D9)
+2. Count of `xbrldi:typedMember`, with axis and namespace. (D19, D8)
+3. Count of `precision` attributes, `decimals` values outside [-30, 30], and facts with
+   excess digits. All are expected to be 0. (D24, D25)
+4. Count of float, double, fraction or non-xs:decimal lexical values. (D17, D38)
+5. Context identifier schemes, and any dateTime or time-zone periods. (D33, D32)
+6. Count of `schemaRef` and instance `linkbaseRef`, and where they point. (D40)
+7. Duplicate groups: complete, consistent and inconsistent counts. Inconsistent is
+   expected to be 0. (D18)
+8. Extension local names that repeat across filings, with their type, period type and
+   balance compared. (D42)
+9. Company Facts against the instance: dimensional facts present or absent, extension
+   concepts absent, values and `accn` equal. (D11, D43)
+10. Filing index: which file is the instance for inline filings. (D3)
+
+Spike B part 2:
+1. Can edgartools, or our own reader, give the `dimension-default` arcs from the stored
+   definition linkbases with zero network? (D35, D2)
+2. Do the five companies' calculation linkbases use the 2003 or the 2023 summation-item
+   arcrole? This is informational only, because D39 does not use them.
+
+### 17.5 Disagreements and ambiguities in the sources
+
+1. **Segment member order.** XBRL 2.1 S-Equal compares element content as a sequence, so
+   order matters. Dimensions 1.0 (Example 23), OIM and SEC's "set-equal segment children"
+   do not care about order. We follow the second group (C6). EDGAR forbids equivalent
+   contexts, so this matters only for instances EDGAR would reject.
+2. **Numeric V-Equal in XBRL 2.1 §4.10.** It says both "N significant figures" and "the
+   lower of the decimals", and it rounds rather than using intervals. OIM, Calculations 1.1
+   and SEC all use closed intervals. We use intervals.
+3. **Typed member equality.** Dimensions 1.0 uses s-equal2 (structural, XPath 2.0). OIM uses
+   the actual value in the base datatype. The revision 4 C14N rule matches neither. See 4.3
+   and D8.
+4. **Duplicates: allowed or an error.** OIM and XBRL 2.1 do not treat duplicates as an
+   error. Calculations 1.1 raises an error only inside a binding calculation. SEC rejects
+   inconsistent duplicates. We fail the extraction.
+5. **XBRL 2.1 §4.6.3 nil sentence.** It is ambiguous whether "in which case" covers the nil
+   clause. OIM §3.3 settles it: no `decimals` on nil.
+6. **Calculations 1.1 §5.2 and §5.4.** §5.2 says the duplicate error MUST be raised; §5.4
+   says the codes "should be used". It also gives no overlap rule for half-open truncation
+   intervals. Neither affects us, because D27 assumes rounding.
+7. **"XBRL Dimensions version 1.1"** in the EDGAR XBRL Guide, section 2. Only a 1.0
+   Recommendation was read. Whether this is a typo or a different document is unresolved.
+8. **The guide's wording in 9.10.** It says "V-Equal unitRef attributes" and defines
+   V-Equal through "XBRL 2.1 section 1.4". The rule it then states is the interval rule. We
+   follow the stated rule.
+9. **Old EFM 6.5.5.** Not found in current SEC material. The secondary-source reading
+   "segment children must be explicitMember" cannot be confirmed. Current SEC material
+   permits standard typed dimensions.
+10. **Company Facts and dimensions.** SEC says "Apply to the entire filing entity", not "no
+    dimensions". The exclusion of segment facts is an inference until spike A.
+
+### 17.6 Migration 0003 readiness matrix (2026-12-18, after D38 and D44)
+
+"Blocks 0003" means the migration's schema or triggers cannot be written without the
+decision. Extractor code that fills the tables (registry, context rules, linkbase reader)
+does not block the migration, but it blocks the first real extraction and backfill.
+"Approved" is used only for decisions the user or reviewer approved in words. Every
+migration suite in section 14 must exist and fail first (TDD) before 0003 is implemented.
+
+| ID | Decision | Current status | Evidence or open question | Blocks 0003? | Needs |
+|---|---|---|---|---|---|
+| D0 | Three-layer model | Approved | None | No (settled) | None |
+| D1 | Composite FKs for copied fact columns | Provisional | E8, E9 | Yes | User approval; T-EXTR, T-REF |
+| D2 | Extractor split | Spike B | Spike B part 1 only | No (extractor) | Spike B part 2 |
+| D3 | Authoritative instance rule | Spike A | Nothing found in SEC's guide | No (extractor) | Spike A |
+| D4 | Override semantics | Provisional | None | No (0004) | User approval; T-MAP |
+| D5 | Historical coverage | Provisional | None | No (0004) | User approval; T-COV, T-HIST |
+| D6 | No data-bearing downgrades | Approved | None | No (settled) | T-MIG |
+| D7 | Unknown namespace fails; widened registry | Provisionally resolved pending spike A | E38 patterns; `cyd` | No (registry code) | Spike A; T-NS |
+| D8 | Typed-member equality | Blocked on spike A, only if D19 is lifted | E34, E35 | No | Spike A |
+| D9 | Release-year collapse | Provisionally resolved pending spike A | E38 (6.22.3) | No (registry code) | Spike A |
+| D10 | Three migrations | Provisional | None | Yes (scope of 0003) | User approval; T-MIG |
+| D11 | Instances authoritative; Company Facts a cross-check | Provisionally resolved pending spike A | E40 | No | Spike A |
+| D12 | 8 core canonical concepts | Provisional | None | No (0004) | User approval; golden values |
+| D13 | Retraction | Provisional | None | Yes (`ended_reason` values) | User approval; T-EXTR, T-STALE |
+| D14 | Knowledge clock and change sets | Provisional; implemented and committed in 0002 | E13 to E16, E22 to E27; T-KNOW in 0002 | No (already in 0002) | User approval of the ADR status |
+| D15 | No calculation-to-calculation inputs | Provisional | None | Yes (`calculation_input` shape) | User approval; T-CALC |
+| D16 | Dependents closed in the same change set | Provisional | E22, E23 | Yes (triggers) | User approval; T-STALE |
+| D17 | `unitRef` means numeric; xs:decimal grammar | Resolved by specification for `unitRef` (E32); float occurrence pending spike A | E32 | Yes (CHECKs); evidence complete | User sign-off; T-VALUE; spike A count |
+| D18 | Interval rule and duplicates | Resolved by specification | E33, E36, E38 | Yes (CHECKs); evidence complete | User sign-off; T-INTERVAL |
+| D19 | Typed members fail closed | Provisionally resolved pending spike A | E38 | No (fail-closed extractor rule; schema follows D41) | Spike A count |
+| D20 | Triggers for cross-row rules | Provisional | E10, E22, E23 | Yes | User approval |
+| D21 | Extension ownership (`owner_key`) | Provisional | E8 | Yes | User approval; T-REF |
+| D22 | Build provenance | Provisional; implemented in 0002 | T-BUILD | No (already in 0002) | User approval of the ADR status |
+| D23 | Empty dimension set id 0 | Provisional | E9 | Yes | User approval; T-EXTR |
+| D24 | Reject `precision` | Resolved by SEC rule | E38 (6.5.17) | Yes (CHECK); evidence complete | User sign-off; T-VALUE |
+| D25 | Reject excess digits; `decimals` in [-30, 30] | Resolved by SEC rule plus our limit | E38 (6.5.37) | Yes (CHECKs); evidence complete | User sign-off; T-VALUE |
+| D26 | Signed build attestation deferred | Provisional (deferral) | None | No | User approval |
+| D27 | Round to nearest | Operational assumption | Not knowable from filings | No | User acknowledgement |
+| D28 | Run-start transaction | Preferred by the reviewer; implemented in 0002 | T-START | No | None |
+| D29 | Owner-level immutability | Provisional; implemented in 0002 | T-IMMUT | No (pattern reused for the 0003 tables) | User approval of the ADR status |
+| D30 | Duplicate key (C10) | Resolved by specification | E31, E33, E35, E38 | Yes (unique keys); evidence complete | User sign-off; T-CTX |
+| D31 | Duplicate kept: maximum decimals, document order | Resolved (SEC convention plus the 5.5 proof) | E38 | No (extractor rule) | User sign-off; T-INTERVAL |
+| D32 | Periods date-only, as filed | Resolved (fail-closed) | E29 | No (extractor rule) | User sign-off; T-CTX; spike A count |
+| D33 | Entity check | Provisionally resolved pending spike A | E38 (scheme seen only in examples) | No | Spike A |
+| D34 | No scenario; explicit members only | Resolved (SEC rules plus fail-closed) | E38, E35 | No (extractor rule) | User sign-off; T-CTX |
+| D35 | Default members | Blocked on spike B | E35 | No (no column) | Spike B |
+| D36 | QName resolution | Resolved by specification | E31, E34 | No (extractor rule) | User sign-off; T-CTX |
+| D37 | Unit canonical form | Resolved by specification | E30, E34 | Yes (`fact.unit` CHECK) | User sign-off; T-CTX |
+| D38 | Fractions: per-fact rejection, mechanism in 5.6 | **Approved 2026-12-18**, clarification and mechanism accepted | 5.6 | Yes (in the design) | T-REJECT 1 to 11 |
+| D39 | Identity checks by interval overlap | **Approved 2026-12-18** | E36 | No (M1 checks after 0004) | T-IDENT |
+| D40 | One local `schemaRef` | Provisionally resolved pending spike A | E28 | No (extractor) | Spike A |
+| D41 | No typed columns in 0003 | **Approved 2026-12-18** | 4.3 | Yes (in the design) | T-TYPED |
+| D42 | Extension concept identity across filings | Provisionally resolved pending spike A | None yet | No (registry code) | Spike A |
+| D43 | Company Facts never a fact | Provisionally resolved pending spike A | E40 | No | Spike A |
+| D44 | D38 temporal rule and representation | Rule **approved** (user requirement); representation requires approval | 5.6 | Yes (`fact_claim`, superkey, triggers) | User approval; T-REJECT 12 to 28 |
+
+**By category.**
+- **Approved by the user or reviewer:** D0, D6, D28, D38, D39, D41, and the D44 rule.
+- **Resolved by specifications or SEC rules** (evidence complete, but formal sign-off is
+  still needed, because the ADR marks every decision the user has not approved as
+  provisional): D17 (`unitRef`), D18, D24, D25, D30, D31, D32, D34, D36, D37.
+- **Awaiting real filing evidence (spike A):** D3, D7, D8, D9, D11, D17 (float occurrence),
+  D19, D33, D40, D42, D43.
+- **Awaiting spike B:** D2, D35.
+- **Still requiring user approval:**
+  - for 0003: D1, D10, D13, D15, D16, D20, D21, D23, and the D44 representation;
+  - for 0004 and later: D4, D5, D12;
+  - status only (already implemented in 0002): D14, D22, D29;
+  - D26 (deferral) and D27 (acknowledgement).
+
+**What blocks migration 0003 now.**
+1. User approval of D1, D10, D13, D15, D16, D20, D21, D23 and the D44 representation.
+2. User sign-off of the specification-resolved schema decisions D17, D18, D24, D25, D30
+   and D37.
+3. The 0003 suites written and failing first: T-VALUE, T-INTERVAL, T-TYPED, T-EXTR, T-REF,
+   T-CALC, T-STALE (0003 part), T-REJECT (database cases), T-MIG.
+
+No spike blocks the migration itself. Spikes A and B block the first real extraction.

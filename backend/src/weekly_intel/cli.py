@@ -15,6 +15,7 @@ from weekly_intel.api.app import openapi_document
 from weekly_intel.db.config_snapshots import export_snapshot
 from weekly_intel.db.session import create_db_engine
 from weekly_intel.settings import load_settings
+from weekly_intel.spike_a.cli import add_spike_a_actions
 from weekly_intel.universe import load_universe
 
 
@@ -78,6 +79,17 @@ def build_parser() -> argparse.ArgumentParser:
     db_sub.add_parser("check", help="connect and report the schema revision").set_defaults(
         func=cmd_db_check
     )
+
+    spike = commands.add_parser(
+        "spike-a",
+        help="the Spike A runner: the offline mock by default; SEC only with --real",
+        description=(
+            "Spike A runs against the offline mock by default. --real sends to SEC, and is "
+            "refused without --authorization FILE, written by a person for the exact plan, "
+            "and the installation's SEC ledger (docs/spikes/real-execution.md)."
+        ),
+    )
+    add_spike_a_actions(spike, _config_dir)
 
     openapi = commands.add_parser("openapi", help="write the OpenAPI document")
     openapi.add_argument("--out", help="file to write (default: stdout)")

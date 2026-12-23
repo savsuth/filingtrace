@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- An extension schema: imports, linkbaseRefs, items, axes, a typed dimension, a hypercube, a custom type, a duplicate declaration and a locally shadowed prefix. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xbrli="http://www.xbrl.org/2003/instance"
+  xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink"
+  xmlns:xbrldt="http://xbrl.org/2005/xbrldt" xmlns:syn="http://synthetic.example/2025"
+  targetNamespace="http://synthetic.example/2025" elementFormDefault="qualified">
+  <xs:annotation>
+    <xs:appinfo>
+      <link:roleType roleURI="http://synthetic.example/role/Segments" id="Segments">
+        <link:definition>9999 - Disclosure - Segments</link:definition>
+        <link:usedOn>link:definitionLink</link:usedOn>
+      </link:roleType>
+      <link:linkbaseRef xlink:type="simple" xlink:href="syn-2025_def.xml" xlink:role="http://www.xbrl.org/2003/role/definitionLinkbaseRef" xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>
+      <link:linkbaseRef xlink:type="simple" xlink:href="syn-2025_lab.xml" xlink:role="http://www.xbrl.org/2003/role/labelLinkbaseRef" xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>
+    </xs:appinfo>
+  </xs:annotation>
+  <xs:import namespace="http://www.xbrl.org/2003/instance" schemaLocation="http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd"/>
+  <xs:import namespace="http://fasb.org/us-gaap/2024" schemaLocation="standard-mini.xsd"/>
+  <xs:include schemaLocation="syn-2025-extra.xsd"/>
+  <xs:complexType name="ratioItemType">
+    <xs:simpleContent>
+      <xs:restriction base="xbrli:decimalItemType"/>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:element id="syn_ComputeMember" name="ComputeMember" type="xbrli:stringItemType" substitutionGroup="xbrli:item" abstract="true" xbrli:periodType="duration" nillable="true"/>
+  <xs:element id="syn_GraphicsMember" name="GraphicsMember" type="xbrli:stringItemType" substitutionGroup="xbrli:item" abstract="true" xbrli:periodType="duration" nillable="true"/>
+  <xs:element id="syn_ProductAxis" name="ProductAxis" type="xbrli:stringItemType" substitutionGroup="xbrldt:dimensionItem" abstract="true" xbrli:periodType="duration" nillable="true"/>
+  <xs:element id="syn_ProductDomain" name="ProductDomain" type="xbrli:stringItemType" substitutionGroup="xbrli:item" abstract="true" xbrli:periodType="duration" nillable="true"/>
+  <xs:element id="syn_ContractIdAxis" name="ContractIdAxis" type="xbrli:stringItemType" substitutionGroup="xbrldt:dimensionItem" abstract="true" xbrli:periodType="duration" xbrldt:typedDomainRef="#syn_ContractId" nillable="true"/>
+  <xs:element id="syn_ContractId" name="ContractId" type="xs:integer"/>
+  <xs:element id="syn_Ratio" name="Ratio" type="syn:ratioItemType" substitutionGroup="xbrli:item" xbrli:periodType="instant" nillable="true"/>
+  <xs:element id="syn_Duplicate" name="Duplicate" type="xbrli:monetaryItemType" substitutionGroup="xbrli:item" xbrli:periodType="duration" xbrli:balance="debit"/>
+  <xs:element id="syn_Duplicate2" name="Duplicate" type="xbrli:monetaryItemType" substitutionGroup="xbrli:item" xbrli:periodType="instant"/>
+  <xs:element id="syn_Shadowed" name="Shadowed" xmlns:syn="urn:shadow" type="syn:ratioItemType" substitutionGroup="xbrli:item" xbrli:periodType="instant"/>
+  <xs:element id="syn_Unbound" name="Unbound" type="nope:thingItemType" substitutionGroup="xbrli:item" xbrli:periodType="instant"/>
+</xs:schema>

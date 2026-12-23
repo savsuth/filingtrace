@@ -30,3 +30,11 @@ def test_settings_require_psycopg_driver() -> None:
 def test_settings_require_database_url() -> None:
     with pytest.raises(ValidationError, match="database_url"):
         load_settings({})
+
+
+def test_edgar_data_dir_has_a_default_and_an_override() -> None:
+    base = {"WI_DATABASE_URL": "postgresql+psycopg://u:p@localhost/db"}
+    assert load_settings(base).edgar_data_dir == Path("data/edgar")
+    assert load_settings({**base, "WI_EDGAR_DATA_DIR": "/data/edgar"}).edgar_data_dir == Path(
+        "/data/edgar"
+    )

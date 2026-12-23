@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC fixture for weekly-intel tests. Hand-written; not SEC data. -->
+<!-- Entry-point extension schema. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xbrldt="http://xbrl.org/2005/xbrldt" xmlns:ext="http://synthetic.example/2025" xmlns:t="http://synthetic.example/2025/types" xmlns:zz="urn:unsupplied" targetNamespace="http://synthetic.example/2025" elementFormDefault="qualified">
+  <xs:annotation><xs:appinfo>
+    <link:linkbaseRef xlink:type="simple" xlink:href="ext_def.xml" xlink:role="http://www.xbrl.org/2003/role/definitionLinkbaseRef" xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>
+    <link:linkbaseRef xlink:type="simple" xlink:href="ext_pre.xml" xlink:role="http://www.xbrl.org/2003/role/presentationLinkbaseRef" xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>
+  </xs:appinfo></xs:annotation>
+  <xs:import namespace="http://fasb.org/us-gaap/2024" schemaLocation="std-a.xsd"/>
+  <xs:import namespace="http://synthetic.example/2025/types" schemaLocation="ext-types.xsd"/>
+  <xs:import namespace="urn:dup" schemaLocation="dup-a.xsd"/>
+  <xs:import namespace="urn:wrong" schemaLocation="mismatch.xsd"/>
+  <xs:import namespace="urn:cyc1" schemaLocation="cyc-1.xsd"/>
+  <xs:import namespace="urn:missing" schemaLocation="missing.xsd"/>
+  <xs:import namespace="urn:nolocation"/>
+  <xs:redefine schemaLocation="ext-redef.xsd"/>
+  <xs:element id="ext_customItem" name="customItem" abstract="true" substitutionGroup="xbrli:item" type="xbrli:monetaryItemType" xbrli:periodType="duration"/>
+  <xs:element id="ext_SegmentRevenue" name="SegmentRevenue" substitutionGroup="ext:customItem" type="xbrli:monetaryItemType" xbrli:periodType="duration" xbrli:balance="credit"/>
+  <xs:element id="ext_Revenues" name="Revenues" substitutionGroup="xbrli:item" type="xbrli:monetaryItemType" xbrli:periodType="duration" xbrli:balance="credit"/>
+  <xs:element id="ext_ComputeMember" name="ComputeMember" substitutionGroup="xbrli:item" type="xbrli:stringItemType" abstract="true" xbrli:periodType="duration"/>
+  <xs:element id="ext_ContractIdAxis" name="ContractIdAxis" substitutionGroup="xbrldt:dimensionItem" type="xbrli:stringItemType" abstract="true" xbrli:periodType="duration" xbrldt:typedDomainRef="ext-types.xsd#t_ContractId"/>
+  <xs:element id="ext_BrokenTypedAxis" name="BrokenTypedAxis" substitutionGroup="xbrldt:dimensionItem" type="xbrli:stringItemType" abstract="true" xbrli:periodType="duration" xbrldt:typedDomainRef="ext-types.xsd#t_Nope"/>
+  <xs:element id="ext_Ratio" name="Ratio" substitutionGroup="xbrli:item" type="t:ratioType" xbrli:periodType="instant"/>
+  <xs:element id="ext_MissingType" name="MissingType" substitutionGroup="xbrli:item" type="t:noSuchType" xbrli:periodType="instant"/>
+  <xs:element id="ext_AmbiguousType" name="AmbiguousType" substitutionGroup="xbrli:item" type="t:dupType" xbrli:periodType="instant"/>
+  <xs:element id="ext_LoopType" name="LoopType" substitutionGroup="xbrli:item" type="t:loopA" xbrli:periodType="instant"/>
+  <xs:element id="ext_TupleThing" name="TupleThing" substitutionGroup="xbrli:tuple"/>
+  <xs:element id="ext_NotConcept" name="NotConcept" type="xs:string"/>
+  <xs:element id="ext_Orphan" name="Orphan" substitutionGroup="zz:head" type="xs:string"/>
+  <xs:element id="ext_SelfHead" name="SelfHead" substitutionGroup="ext:SelfHead" type="xs:string"/>
+</xs:schema>
