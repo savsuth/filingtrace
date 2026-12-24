@@ -14,8 +14,8 @@ from weekly_intel.spike_a.scope import SPIKE_A, Scope
 SIX_COMPANIES = "six-companies"
 
 # Five quarters, although the aim is the latest 10-K and the 10-Qs after it. The 10-Q before
-# the 10-K is there for its nine months: without it the fourth quarter is the year less nine
-# months that only a later report states, and a restatement in between would not show.
+# the 10-K is there for its nine months: without it only a later report states them, a
+# restatement in between would not show, and the fourth quarter would be withheld.
 NVDA_PILOT = Scope(
     companies=(SPIKE_A.company("NVDA"),),
     quarters=5,

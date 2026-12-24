@@ -26,6 +26,7 @@ from weekly_intel.ingest.bridge import read_collection, write_packages
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.publish.segments import segment_growth
 from weekly_intel.spike_a.pilot import NVDA_PILOT
+from weekly_intel.spike_a.scope import Scope
 from weekly_intel.synthetic import dataset
 from weekly_intel.synthetic.dataset import COMPANIES
 from weekly_intel.synthetic.taxonomy import standard_documents, write_library
@@ -67,15 +68,18 @@ class Bench:
     directory: Path
     company: Company = field(default_factory=company)
 
-    def collect(self, *cutoffs: date) -> None:
+    def collect(self, *cutoffs: date, scope: Scope = NVDA_PILOT) -> None:
         documents = published(self.company, self.directory / "pages")
         for cutoff in cutoffs:
-            view = self.collector.collect(documents, f"to-{cutoff}", NVDA_PILOT, as_of=cutoff)
-            assert (view.state, view.record.attempts) == ("completed", 30)
+            view = self.collector.collect(documents, f"to-{cutoff}", scope, as_of=cutoff)
+            assert view.state == "completed"
+            if scope == NVDA_PILOT:
+                assert view.record.attempts == 30
             write_packages(read_collection(view.run_dir), self.directory / "packages")
-        assert self.pipeline.ingest(self.directory / "packages", today=TODAY) == 5 * len(cutoffs)
+        filings = scope.quarters * len(cutoffs)
+        assert self.pipeline.ingest(self.directory / "packages", today=TODAY) == filings
         read = self.pipeline.extract()
-        assert (read.extracted, read.failed) == (5 * len(cutoffs), 0)
+        assert (read.extracted, read.failed) == (filings, 0)
         self.pipeline.compute()
 
     def outcomes(self) -> dict[tuple[str, int], Any]:
@@ -182,7 +186,7 @@ def test_a_quarter_of_fourteen_weeks_is_not_growth(bench: Bench) -> None:
 def test_a_restated_comparative_withholds_the_fourth_quarter(bench: Bench) -> None:
     """The newest report restates a quarter of the year before. The annual report still rests on
     the old accounts, so the year less nine months is no quarter. The 10-Q before the annual
-    report, the fifth quarter of the window, is what lets the program see it."""
+    report, the fifth quarter of the window, is what lets the program see it for certain."""
     bench.company = company(restated={30: (34, 400)})
     bench.collect(LATEST)
     outcomes = bench.outcomes()
@@ -209,3 +213,34 @@ def test_a_larger_campaign_can_follow_in_the_same_database(bench: Bench) -> None
     after = bench.outcomes()
     for key in CORE:
         assert after[key, 34].value == before[key, 34].value, key
+
+
+@pytest.mark.parametrize("change", [0, 400])
+def test_nine_months_known_only_from_a_later_report_give_no_fourth_quarter(
+    bench: Bench, change: int
+) -> None:
+    """Without the 10-Q before the annual report, the nine months come from the 10-Q a year
+    later. Nothing collected says whether they were restated in between, so the answer has to be
+    the same whether they were or not."""
+    bench.company = company(restated={30: (34, change)})
+    bench.collect(LATEST, scope=replace(NVDA_PILOT, quarters=4))
+    outcomes = bench.outcomes()
+    for key in ("operating_margin", "gross_margin", "free_cash_flow", "revenue_growth_qoq"):
+        assert outcomes[key, 31].state == "needs_review", key
+    for key in ("operating_margin", "gross_margin", "free_cash_flow", "revenue_growth_yoy"):
+        assert outcomes[key, 34].state == "present", key  # what does not need that quarter
+    bench.check_by_hand()
+
+
+@pytest.mark.parametrize(
+    ("change", "state"), [(0, "present"), (400, "needs_review")], ids=["clean", "restated"]
+)
+def test_the_next_annual_report_settles_the_fourth_quarter(
+    bench: Bench, change: int, state: str
+) -> None:
+    """A window that opens with an annual report, as those of the six companies can. The next
+    one repeats the year: unchanged, the quarter stands; restated, it does not."""
+    bench.company = company(restated={26: (30, change)})
+    bench.collect(LATEST, scope=replace(NVDA_PILOT, quarters=8, max_requests=60))
+    assert bench.outcomes()["operating_margin", 27].state == state
+    bench.check_by_hand()

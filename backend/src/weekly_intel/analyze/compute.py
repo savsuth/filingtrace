@@ -35,6 +35,7 @@ from weekly_intel.db.facts import claims_as_of, company_calendar, concept_ids, p
 from weekly_intel.db.knowledge import ChangeSet, knowledge_transaction
 from weekly_intel.db.vintage import (
     Basis,
+    Vintage,
     basis,
     divided,
     histories,
@@ -440,12 +441,16 @@ def _filed_quarters(connection: Connection, company_id: int) -> dict[date, str]:
     return states
 
 
-def _divided_quarters(connection: Connection, company_id: int) -> set[int]:
-    """Derived quarters that subtract an amount of one version of the accounts from another.
+def _doubtful_quarters(connection: Connection, company_id: int) -> tuple[set[int], set[int]]:
+    """Derived quarters whose two amounts are not known to be of one version of the accounts.
 
-    An annual report can leave a sold business out of the year while the nine months, last
-    filed before it, still contain it. The difference looks like a weak fourth quarter, and no
-    reported one exists to reveal it.
+    The first set subtracts an amount of one version from another. An annual report can leave a
+    sold business out of the year while the nine months, last filed before it, still contain it.
+    The difference looks like a weak fourth quarter, and no reported one exists to reveal it.
+
+    In the second, the shorter period is known only from a report filed after the last one with
+    the longer: the 10-Q that gave the nine months first was not collected, and a later one may
+    have restated them unseen. A report that repeats the longer period settles it.
     """
     filed = histories(connection, company_id)
     restated = restatement_dates(filed)
@@ -457,16 +462,19 @@ def _divided_quarters(connection: Connection, company_id: int) -> set[int]:
         ),
         {"c": company_id},
     )
-    inputs: dict[tuple[int, int, str], dict[str, Basis]] = {}
+    inputs: dict[tuple[int, int, str], dict[str, Vintage]] = {}
     for calculation, role, concept, period, unit in rows:
-        found = basis([vintage(filed[concept, period, unit])])
-        if found is not None:
-            inputs.setdefault((int(calculation), concept, unit), {})[role] = found
-    return {
-        calculation
-        for (calculation, concept, unit), bases in inputs.items()
-        if divided(bases, restated[concept, unit]) is not None
-    }
+        inputs.setdefault((int(calculation), concept, unit), {})[role] = vintage(
+            filed[concept, period, unit]
+        )
+    apart, unseen = set[int](), set[int]()
+    for (calculation, concept, unit), amounts in inputs.items():
+        bases = {role: b for role, v in amounts.items() if (b := basis([v])) is not None}
+        if divided(bases, restated[concept, unit]) is not None:
+            apart.add(calculation)
+        elif amounts["subtrahend"].first.at > amounts["minuend"].latest.at:
+            unseen.add(calculation)
+    return apart, unseen
 
 
 def _company_cells(
@@ -488,7 +496,7 @@ def _company_cells(
             {"c": company.id},
         )
     }
-    divided_quarters = _divided_quarters(connection, company.id)
+    divided_quarters, unseen = _doubtful_quarters(connection, company.id)
     reported = {
         int(c["claim_id"]): (c["value_low"], c["value_high"])
         for claims in data.claims.values()
@@ -535,6 +543,13 @@ def _company_cells(
                         "needs_review",
                         calculation_id=cell.calculation_id,
                         reason="the accounts were restated after one input was last filed",
+                    )
+                if cell is not None and cell.state == "present" and cell.calculation_id in unseen:
+                    cell = replace(
+                        cell,
+                        state="needs_review",
+                        reason="the shorter period is known only from a later report, which may "
+                        "have restated it",
                     )
                 if cell is not None and concept.never_negative and interval(cell)[1] < 0:
                     cell = replace(
