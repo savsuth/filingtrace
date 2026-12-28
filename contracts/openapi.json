@@ -1,6 +1,35 @@
 {
   "components": {
     "schemas": {
+      "Bearing": {
+        "description": "The latest value of one company that speaks for or against a hypothesis.",
+        "properties": {
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "text",
+          "kind",
+          "evidence"
+        ],
+        "title": "Bearing",
+        "type": "object"
+      },
       "Briefing": {
         "properties": {
           "basis": {
@@ -144,6 +173,81 @@
         "title": "BriefingSummary",
         "type": "object"
       },
+      "BusinessLineResult": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "shown_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Growth"
+          },
+          "shown_margin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Margin"
+          },
+          "shown_operating_income": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Operating Income"
+          },
+          "shown_revenue": {
+            "title": "Shown Revenue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "period_start",
+          "period_end",
+          "shown_revenue",
+          "shown_growth",
+          "shown_operating_income",
+          "shown_margin",
+          "evidence"
+        ],
+        "title": "BusinessLineResult",
+        "type": "object"
+      },
       "CalculationEvidence": {
         "description": "A quarter that no filing states: one reported period less another.",
         "properties": {
@@ -212,6 +316,88 @@
           "facts"
         ],
         "title": "CalculationEvidence",
+        "type": "object"
+      },
+      "Cell": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "quarter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarter"
+          },
+          "shown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "use": {
+            "enum": [
+              "comparable",
+              "limited",
+              "excluded",
+              "not_applicable",
+              "missing"
+            ],
+            "title": "Use",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "ticker",
+          "use",
+          "why"
+        ],
+        "title": "Cell",
         "type": "object"
       },
       "Citation": {
@@ -482,6 +668,129 @@
         "title": "CompanyReport",
         "type": "object"
       },
+      "CompanySpecific": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessLineResult"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "withheld": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withheld"
+          }
+        },
+        "required": [
+          "ticker",
+          "lines",
+          "withheld"
+        ],
+        "title": "CompanySpecific",
+        "type": "object"
+      },
+      "ComparedSection": {
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/TableRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "rows"
+        ],
+        "title": "ComparedSection",
+        "type": "object"
+      },
+      "Concentration": {
+        "additionalProperties": false,
+        "properties": {
+          "customers": {
+            "title": "Customers",
+            "type": "integer"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "largest": {
+            "title": "Largest",
+            "type": "string"
+          },
+          "largest_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Before"
+          },
+          "quarter_end": {
+            "format": "date",
+            "title": "Quarter End",
+            "type": "string"
+          },
+          "rising": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rising"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "quarter_end",
+          "text",
+          "customers",
+          "largest",
+          "largest_before",
+          "rising",
+          "evidence"
+        ],
+        "title": "Concentration",
+        "type": "object"
+      },
       "CoverageRow": {
         "properties": {
           "cells": {
@@ -501,17 +810,66 @@
             "title": "Cells",
             "type": "object"
           },
-          "figures_agreeing": {
-            "title": "Figures Agreeing",
+          "checks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "human_reviewed",
+                "programmatically_matched",
+                "partially_matched",
+                "not_checked",
+                "unresolved"
+              ]
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "facts": {
+            "title": "Facts",
             "type": "integer"
           },
           "filings": {
             "title": "Filings",
             "type": "integer"
           },
+          "first_quarter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Quarter"
+          },
+          "latest_quarter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Quarter"
+          },
+          "missing_quarters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Quarters",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "quarters": {
+            "title": "Quarters",
+            "type": "integer"
           },
           "ticker": {
             "title": "Ticker",
@@ -521,12 +879,9 @@
             "title": "Unreadable Filings",
             "type": "integer"
           },
-          "validation": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Validation",
-            "type": "object"
+          "unsupported_facts": {
+            "title": "Unsupported Facts",
+            "type": "integer"
           }
         },
         "required": [
@@ -535,10 +890,208 @@
           "filings",
           "unreadable_filings",
           "cells",
-          "validation",
-          "figures_agreeing"
+          "checks",
+          "first_quarter",
+          "latest_quarter",
+          "quarters",
+          "missing_quarters",
+          "facts",
+          "unsupported_facts"
         ],
         "title": "CoverageRow",
+        "type": "object"
+      },
+      "CrossCompany": {
+        "additionalProperties": false,
+        "properties": {
+          "calendar_quarter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Quarter"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "developments": {
+            "items": {
+              "$ref": "#/components/schemas/Development"
+            },
+            "title": "Developments",
+            "type": "array"
+          },
+          "divergences": {
+            "items": {
+              "$ref": "#/components/schemas/Divergence"
+            },
+            "title": "Divergences",
+            "type": "array"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "specific": {
+            "items": {
+              "$ref": "#/components/schemas/CompanySpecific"
+            },
+            "title": "Specific",
+            "type": "array"
+          },
+          "tensions": {
+            "items": {
+              "$ref": "#/components/schemas/TensionFound"
+            },
+            "title": "Tensions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "description",
+          "calendar_quarter",
+          "members",
+          "sections",
+          "divergences",
+          "developments",
+          "tensions",
+          "specific",
+          "limitations"
+        ],
+        "title": "CrossCompany",
+        "type": "object"
+      },
+      "Development": {
+        "additionalProperties": false,
+        "properties": {
+          "concentration": {
+            "items": {
+              "$ref": "#/components/schemas/Concentration"
+            },
+            "title": "Concentration",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "shared",
+              "mixed",
+              "opposite",
+              "single",
+              "too_few",
+              "unknown",
+              "unmeasured"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "verdict",
+          "findings",
+          "concentration",
+          "limit"
+        ],
+        "title": "Development",
+        "type": "object"
+      },
+      "Divergence": {
+        "additionalProperties": false,
+        "properties": {
+          "down": {
+            "items": {
+              "$ref": "#/components/schemas/Move"
+            },
+            "title": "Down",
+            "type": "array"
+          },
+          "metric_key": {
+            "title": "Metric Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "up": {
+            "items": {
+              "$ref": "#/components/schemas/Move"
+            },
+            "title": "Up",
+            "type": "array"
+          }
+        },
+        "required": [
+          "metric_key",
+          "name",
+          "text",
+          "up",
+          "down"
+        ],
+        "title": "Divergence",
         "type": "object"
       },
       "Evidence": {
@@ -729,9 +1282,20 @@
       "FigureValidation": {
         "description": "What `wi validate` last concluded about one figure of the company.",
         "properties": {
-          "agrees": {
-            "title": "Agrees",
+          "applies": {
+            "title": "Applies",
             "type": "boolean"
+          },
+          "check": {
+            "enum": [
+              "human_reviewed",
+              "programmatically_matched",
+              "partially_matched",
+              "not_checked",
+              "unresolved"
+            ],
+            "title": "Check",
+            "type": "string"
           },
           "compared": {
             "title": "Compared",
@@ -740,6 +1304,10 @@
           "figure": {
             "title": "Figure",
             "type": "string"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
           },
           "origin": {
             "anyOf": [
@@ -771,8 +1339,10 @@
           "status",
           "reason",
           "origin",
+          "check",
+          "applies",
           "compared",
-          "agrees"
+          "matched"
         ],
         "title": "FigureValidation",
         "type": "object"
@@ -880,6 +1450,60 @@
         "title": "Filing",
         "type": "object"
       },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "metric_key": {
+            "title": "Metric Key",
+            "type": "string"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/Move"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "shared",
+              "mixed",
+              "opposite",
+              "single",
+              "too_few",
+              "unknown",
+              "unmeasured"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "without_value": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Without Value",
+            "type": "array"
+          }
+        },
+        "required": [
+          "metric_key",
+          "name",
+          "verdict",
+          "text",
+          "moves",
+          "without_value"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -948,6 +1572,13 @@
             ],
             "title": "Confirm After"
           },
+          "contradicting": {
+            "items": {
+              "$ref": "#/components/schemas/Bearing"
+            },
+            "title": "Contradicting",
+            "type": "array"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/HypothesisEvent"
@@ -974,6 +1605,17 @@
             "title": "Indicators",
             "type": "array"
           },
+          "invalidated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidated By"
+          },
           "mechanism": {
             "title": "Mechanism",
             "type": "string"
@@ -981,6 +1623,17 @@
           "metric_key": {
             "title": "Metric Key",
             "type": "string"
+          },
+          "next_observation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Observation"
           },
           "reject_after": {
             "anyOf": [
@@ -1017,6 +1670,24 @@
             "title": "Status",
             "type": "string"
           },
+          "strengthened_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strengthened By"
+          },
+          "supporting": {
+            "items": {
+              "$ref": "#/components/schemas/Bearing"
+            },
+            "title": "Supporting",
+            "type": "array"
+          },
           "test": {
             "title": "Test",
             "type": "string"
@@ -1040,6 +1711,11 @@
           "confirm_after",
           "reject_after",
           "indicators",
+          "supporting",
+          "contradicting",
+          "strengthened_by",
+          "invalidated_by",
+          "next_observation",
           "events",
           "cited_by"
         ],
@@ -1215,6 +1891,67 @@
           "filing_ids"
         ],
         "title": "HypothesisEvent",
+        "type": "object"
+      },
+      "Member": {
+        "additionalProperties": false,
+        "properties": {
+          "archetype": {
+            "title": "Archetype",
+            "type": "string"
+          },
+          "latest_quarter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Quarter"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "quarter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarter"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "name",
+          "archetype",
+          "quarter",
+          "period_end",
+          "latest_quarter"
+        ],
+        "title": "Member",
         "type": "object"
       },
       "MetricDefinition": {
@@ -1546,6 +2283,95 @@
         "title": "ModelCall",
         "type": "object"
       },
+      "Move": {
+        "additionalProperties": false,
+        "properties": {
+          "against": {
+            "enum": [
+              "previous_quarter",
+              "year_ago",
+              "zero"
+            ],
+            "title": "Against",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "direction": {
+            "enum": [
+              "rose",
+              "fell",
+              "did not move"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "materiality": {
+            "title": "Materiality",
+            "type": "string"
+          },
+          "metric_key": {
+            "title": "Metric Key",
+            "type": "string"
+          },
+          "moved": {
+            "enum": [
+              "up",
+              "down",
+              "flat"
+            ],
+            "title": "Moved",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "now": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "shown_change": {
+            "title": "Shown Change",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "positive",
+              "negative",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "metric_key",
+          "name",
+          "moved",
+          "direction",
+          "tone",
+          "shown_change",
+          "against",
+          "materiality",
+          "now",
+          "before"
+        ],
+        "title": "Move",
+        "type": "object"
+      },
       "PeerComparison": {
         "properties": {
           "calendar_quarter": {
@@ -1561,6 +2387,20 @@
           },
           "group": {
             "$ref": "#/components/schemas/PeerGroup"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/PeerHistory"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "history_quarters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "History Quarters",
+            "type": "array"
           },
           "median": {
             "anyOf": [
@@ -1609,7 +2449,9 @@
           "quarters",
           "median",
           "shown_median",
-          "rows"
+          "rows",
+          "history_quarters",
+          "history"
         ],
         "title": "PeerComparison",
         "type": "object"
@@ -1652,8 +2494,47 @@
         "title": "PeerGroup",
         "type": "object"
       },
+      "PeerHistory": {
+        "properties": {
+          "points": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MetricPoint"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "points"
+        ],
+        "title": "PeerHistory",
+        "type": "object"
+      },
       "PeerRow": {
         "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1668,6 +2549,10 @@
               }
             ]
           },
+          "ranked": {
+            "title": "Ranked",
+            "type": "boolean"
+          },
           "ticker": {
             "title": "Ticker",
             "type": "string"
@@ -1676,7 +2561,9 @@
         "required": [
           "ticker",
           "name",
-          "point"
+          "point",
+          "limit",
+          "ranked"
         ],
         "title": "PeerRow",
         "type": "object"
@@ -2054,6 +2941,10 @@
             ],
             "title": "Growth Low"
           },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
           "revenue": {
             "title": "Revenue",
             "type": "string"
@@ -2073,6 +2964,28 @@
             ],
             "title": "Shown Growth"
           },
+          "shown_margin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Margin"
+          },
+          "shown_operating_income": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Operating Income"
+          },
           "shown_revenue": {
             "title": "Shown Revenue",
             "type": "string"
@@ -2080,12 +2993,15 @@
         },
         "required": [
           "segment",
+          "name",
           "revenue",
           "shown_revenue",
           "growth",
           "growth_low",
           "growth_high",
           "shown_growth",
+          "shown_operating_income",
+          "shown_margin",
           "evidence"
         ],
         "title": "SegmentGrowth",
@@ -2134,6 +3050,30 @@
           "segments"
         ],
         "title": "SegmentReport",
+        "type": "object"
+      },
+      "Side": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "quarter": {
+            "title": "Quarter",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "quarter",
+          "shown"
+        ],
+        "title": "Side",
         "type": "object"
       },
       "SourceFact": {
@@ -2256,6 +3196,94 @@
         "title": "Status",
         "type": "object"
       },
+      "TableRow": {
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/Cell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "highest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highest"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "shown_median": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Median"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "unit",
+          "cells",
+          "highest",
+          "shown_median"
+        ],
+        "title": "TableRow",
+        "type": "object"
+      },
+      "TensionFound": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/Move"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "ticker",
+          "text",
+          "moves"
+        ],
+        "title": "TensionFound",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2330,6 +3358,17 @@
             },
             "title": "Filings",
             "type": "array"
+          },
+          "interpreted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interpreted By"
           },
           "latest": {
             "title": "Latest",
@@ -2861,6 +3900,35 @@
         "summary": "Which figures were checked against printed statements, and with what result",
         "tags": [
           "companies"
+        ]
+      }
+    },
+    "/api/v1/comparison": {
+      "get": {
+        "operationId": "get_comparison_api_v1_comparison_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CrossCompany"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Comparison Api V1 Comparison Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The core companies side by side, with what cannot be compared and why",
+        "tags": [
+          "peer groups"
         ]
       }
     },

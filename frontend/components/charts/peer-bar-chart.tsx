@@ -10,7 +10,7 @@ const config = { value: { color: "var(--chart-1)" } } satisfies ChartConfig;
 
 export function PeerBarChart({ comparison }: { comparison: Schemas["PeerComparison"] }) {
   const data = comparison.rows.flatMap((row) =>
-    row.point?.value ? [{ ticker: row.ticker, value: Number(row.point.value), shown: row.point.shown }] : [],
+    row.ranked && row.point?.value ? [{ ticker: row.ticker, value: Number(row.point.value), shown: row.point.shown }] : [],
   );
   if (data.length === 0) return null;
   return (

@@ -3,9 +3,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { MetricLineChart } from "@/components/charts/metric-line-chart";
+import { Risks, risksOf } from "@/components/comparison";
 import { FinancialCharts, FinancialHistory, Snapshot } from "@/components/financials";
 import { SectionNav } from "@/components/nav";
 import {
+  CHECKS,
   EvidenceLink,
   PageHeader,
   Panel,
@@ -20,7 +22,7 @@ import {
   shortAmount,
 } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { type Schemas, apiGetOr404, apiGetOrNull } from "@/lib/api/client";
+import { type Schemas, apiGet, apiGetOr404, apiGetOrNull } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
 type Props = PageProps<"/companies/[ticker]">;
@@ -101,15 +103,19 @@ function Segments({ reports }: { reports: Schemas["SegmentReport"][] }) {
                   <TableHead className="pl-0">Segment</TableHead>
                   <TableHead>Revenue</TableHead>
                   <TableHead>Year over year</TableHead>
+                  <TableHead>Operating income</TableHead>
+                  <TableHead>Operating margin</TableHead>
                   <TableHead>Evidence</TableHead>
                 </TableRow>
               </thead>
               <tbody>
                 {report.segments.map((segment) => (
                   <TableRow key={segment.segment}>
-                    <TableCell className="pl-0">{nameInWords(segment.segment)}</TableCell>
+                    <TableCell className="pl-0">{segment.name}</TableCell>
                     <TableCell className="tabular-nums">{segment.shown_revenue}</TableCell>
                     <TableCell className="tabular-nums">{segment.shown_growth ?? "Not available"}</TableCell>
+                    <TableCell className="tabular-nums">{segment.shown_operating_income ?? "Not reported"}</TableCell>
+                    <TableCell className="tabular-nums">{segment.shown_margin ?? "Not reported"}</TableCell>
                     <TableCell className="flex gap-1">
                       {segment.evidence.map((id) => (
                         <EvidenceLink key={id} id={id} />
@@ -127,8 +133,10 @@ function Segments({ reports }: { reports: Schemas["SegmentReport"][] }) {
 }
 
 function Validation({ report }: { report: Schemas["ValidationReport"] }) {
-  const checked = report.figures.filter((figure) => figure.status !== "unsupported");
-  const agreeing = checked.filter((figure) => figure.agrees).length;
+  const checked = report.figures.filter((figure) => figure.applies);
+  const counts = Object.entries(CHECKS)
+    .map(([key, name]) => [name, checked.filter((figure) => figure.check === key).length] as const)
+    .filter(([, count]) => count > 0);
   return (
     <Panel title="Comparison with filings" id="validation" data-testid="validation">
       {report.figures.length === 0 ? (
@@ -136,7 +144,8 @@ function Validation({ report }: { report: Schemas["ValidationReport"] }) {
       ) : (
         <details>
           <summary className="cursor-pointer pb-3">
-            {agreeing} of {checked.length} figures match the statements printed in the filings.
+            {checked.length} figures.{" "}
+            {counts.map(([name, count]) => `${name}: ${count}`).join(". ")}.
           </summary>
           <Table>
             <tbody>
@@ -163,16 +172,18 @@ function Validation({ report }: { report: Schemas["ValidationReport"] }) {
 
 export default async function Company({ params }: Props) {
   const { ticker } = await params;
-  const [company, metrics, segments, validation, figures, written] = await Promise.all([
+  const [company, metrics, segments, validation, figures, written, comparison] = await Promise.all([
     apiGetOr404("/api/v1/companies/{ticker}", { path: { ticker } }),
     apiGetOr404("/api/v1/companies/{ticker}/metrics", { path: { ticker } }),
     apiGetOr404("/api/v1/companies/{ticker}/segments", { path: { ticker } }),
     apiGetOr404("/api/v1/companies/{ticker}/validation", { path: { ticker } }),
     apiGetOr404("/api/v1/companies/{ticker}/figures", { path: { ticker } }),
     apiGetOrNull("/api/v1/companies/{ticker}/report", { path: { ticker } }),
+    apiGet("/api/v1/comparison"),
   ]);
   const shown = CATEGORIES.filter(([key]) => metrics.some((s) => s.metric.category === key));
   const revenue = figures.find((series) => series.key === "revenue")?.points ?? [];
+  const risks = comparison ? risksOf(comparison, company.ticker) : [];
   return (
     <>
       <PageHeader
@@ -219,6 +230,7 @@ export default async function Company({ params }: Props) {
               ["performance", "Revenue and profit"],
               ["history", "Quarterly history"],
               ...shown,
+              ...(risks.length > 0 ? ([["risks", "Risks"]] as [string, string][]) : []),
               ...(segments.length > 0 ? ([["segments", "Segments"]] as [string, string][]) : []),
               ["validation", "Comparison"],
               ["filings", "Filings"],
@@ -245,6 +257,11 @@ export default async function Company({ params }: Props) {
           </Panel>
         );
       })}
+      {risks.length > 0 && (
+        <Panel title="Risks in the figures" id="risks">
+          <Risks items={risks} />
+        </Panel>
+      )}
       <Segments reports={segments} />
       <Validation report={validation} />
       <Panel title="Filings" id="filings">

@@ -4,21 +4,26 @@ that calculates it, never from here."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import Connection, text
 
+from weekly_intel.analyze.comparison import FILE as COMPARISON_FILE
+from weekly_intel.analyze.comparison import ComparisonConfig, parse_comparison
 from weekly_intel.analyze.config import Metric, MetricsConfig, parse_metrics
 from weekly_intel.api import schemas
 from weekly_intel.db.vintage import histories, vintage
-from weekly_intel.publish.basis import describe, warnings
-from weekly_intel.publish.claims import EMPTY, EMPTY_BEFORE_TRENDS, SECTIONS
-from weekly_intel.publish.company import WrittenReport
-from weekly_intel.publish.factsheet import median
+from weekly_intel.publish.basis import describe, missing_quarters, warnings
+from weekly_intel.publish.claims import outline
+from weekly_intel.publish.company import WrittenReport, set_aside
+from weekly_intel.publish.crosscompany import CrossCompany, cross_company
+from weekly_intel.publish.factsheet import median, metric_values
 from weekly_intel.publish.format import format_value
 from weekly_intel.publish.segments import segment_growth
+from weekly_intel.reason.hypotheses import bearing, outlook
 from weekly_intel.validate.crosscheck import QUARTERS
 
 Row = Mapping[str, Any]
@@ -36,18 +41,36 @@ def _exact(value: Decimal | None) -> str | None:
     return None if value is None else format(value, "f")
 
 
-def metrics_config(connection: Connection, run_id: int | None = None) -> MetricsConfig | None:
-    """The configuration a run used (default: the latest metrics run), from its snapshot."""
-    content = connection.execute(
+def _snapshot(connection: Connection, path: str, run_id: int | None = None) -> str | None:
+    """A configuration file as a run used it (default: the latest metrics run)."""
+    return connection.execute(
         text(
             "SELECT f.content FROM run r JOIN config_snapshot_file f "
-            "ON f.snapshot_id = r.config_snapshot_id AND f.path = 'metrics.yaml' "
+            "ON f.snapshot_id = r.config_snapshot_id AND f.path = :path "
             "WHERE r.id = coalesce(:run, (SELECT max(id) FROM run "
             "WHERE stage = 'metrics' AND status = 'succeeded'))"
         ),
-        {"run": run_id},
+        {"path": path, "run": run_id},
     ).scalar_one_or_none()
+
+
+def metrics_config(connection: Connection, run_id: int | None = None) -> MetricsConfig | None:
+    content = _snapshot(connection, "metrics.yaml", run_id)
     return None if content is None else parse_metrics(content)
+
+
+def comparison_config(connection: Connection, metrics: MetricsConfig) -> ComparisonConfig | None:
+    content = _snapshot(connection, COMPARISON_FILE)
+    return None if content is None else parse_comparison(content, metrics)
+
+
+def comparison(connection: Connection) -> CrossCompany | None:
+    """The core companies side by side, as of now. None before `wi compute` read its rules."""
+    metrics = metrics_config(connection)
+    config = metrics and comparison_config(connection, metrics)
+    if metrics is None or config is None:
+        return None
+    return cross_company(connection, config, metrics, metric_values(connection, datetime.now(UTC)))
 
 
 def definition(metric: Metric) -> schemas.MetricDefinition:
@@ -187,7 +210,18 @@ def peer_groups(connection: Connection) -> list[schemas.PeerGroup]:
         "AND m.valid_to IS NULL JOIN company c ON c.id = m.company_id AND c.enabled "
         "GROUP BY g.id ORDER BY g.name",
     )
-    return [schemas.PeerGroup.model_validate(row) for row in rows]
+    groups = [schemas.PeerGroup.model_validate(row) for row in rows]
+    metrics = metrics_config(connection)
+    core = metrics and comparison_config(connection, metrics)
+    if core is None:
+        return groups
+    first = schemas.PeerGroup(
+        slug=core.slug,
+        name=core.name,
+        description=core.description,
+        tickers=list(core.companies),
+    )
+    return [first, *groups]
 
 
 def compare(
@@ -218,15 +252,20 @@ def compare(
         (q for q in quarters if present[q] > 1), quarters[0] if quarters else None
     )
     chosen = {row["ticker"]: row for row in rows if row["calendar_quarter"] == quarter}
-    values = [row["value"] for row in chosen.values() if row["state"] == "present"]
+    rules = comparison_config(connection, config) if config else None
+    limits = {t: rules.limit(t, metric_key) if rules else None for t in group.tickers}
+    ranked = {t for t, limit in limits.items() if limit is None or limit.use != "excluded"}
+    values = [r["value"] for t, r in chosen.items() if r["state"] == "present" and t in ranked]
+    shown = sorted(q for q in quarters if quarter is not None and q <= quarter)[-8:]
+    at = {(row["ticker"], row["calendar_quarter"]): row for row in rows}
     middle = median(values) if len(values) > 1 else None
     names = {c.ticker: c.name for c in companies(connection)}
     ordered = sorted(
         group.tickers,
         key=lambda t: (
-            (0, -chosen[t]["value"], t)
+            (0 if t in ranked else 1, -chosen[t]["value"], t)
             if t in chosen and chosen[t]["state"] == "present"
-            else (1, Decimal(0), t)
+            else (2, Decimal(0), t)
         ),
     )
     return schemas.PeerComparison(
@@ -238,17 +277,38 @@ def compare(
         shown_median=None if middle is None else format_value(middle, metric.unit),
         rows=[
             schemas.PeerRow(
-                ticker=t, name=names[t], point=_point(chosen[t]) if t in chosen else None
+                ticker=t,
+                name=names[t],
+                point=_point(chosen[t]) if t in chosen else None,
+                limit=limit.why if (limit := limits[t]) else None,
+                ranked=t in ranked,
+            )
+            for t in ordered
+        ],
+        history_quarters=shown,
+        history=[
+            schemas.PeerHistory(
+                ticker=t, points=[_point(at[t, q]) if (t, q) in at else None for q in shown]
             )
             for t in ordered
         ],
     )
 
 
+_CHECK = """CASE
+  WHEN v.status = 'contradicted' THEN 'unresolved'
+  WHEN v.status = 'validated' THEN 'human_reviewed'
+  WHEN v.expected_count = 0 THEN 'not_checked'
+  WHEN v.matched_count = v.expected_count THEN 'programmatically_matched'
+  WHEN v.matched_count > 0 THEN 'partially_matched'
+  ELSE 'unresolved' END"""
+"""One word for each figure. A printed value that no stored value matches is unresolved."""
+
+
 def coverage(connection: Connection) -> list[schemas.CoverageRow]:
     rows = _rows(
         connection,
-        "SELECT c.ticker, c.name, "
+        "SELECT c.id, c.ticker, c.name, "  # noqa: S608 (fixed text)
         "(SELECT count(*) FROM filing f WHERE f.company_id = c.id) AS filings, "
         "(SELECT count(*) FROM filing f WHERE f.company_id = c.id AND "
         "  (f.collection_status = 'failed' OR (SELECT e.status FROM fact_extraction e "
@@ -256,23 +316,51 @@ def coverage(connection: Connection) -> list[schemas.CoverageRow]:
         "   ORDER BY e.id DESC LIMIT 1) = 'failed')) AS unreadable_filings, "
         "(SELECT coalesce(jsonb_object_agg(state, n), '{}') FROM (SELECT state, count(*) AS n "
         "  FROM coverage_current v WHERE v.company_id = c.id GROUP BY state) s) AS cells, "
-        "(SELECT coalesce(jsonb_object_agg(status, n), '{}') FROM (SELECT status, count(*) AS n "
-        "  FROM (SELECT DISTINCT ON (v.figure) v.status FROM metric_validation v "
-        "        WHERE v.company_id = c.id ORDER BY v.figure, v.id DESC) latest "
-        "  GROUP BY status) s) AS validation, "
-        "(SELECT count(*) FROM (SELECT DISTINCT ON (v.figure) v.* FROM metric_validation v "
-        "  WHERE v.company_id = c.id ORDER BY v.figure, v.id DESC) latest "
-        "  WHERE evidence_origin <> 'synthetic' AND expected_count > 0 "
-        "  AND matched_count = expected_count) AS figures_agreeing "
+        "(SELECT coalesce(jsonb_object_agg(latest.check, n), '{}') FROM ("
+        f"  SELECT {_CHECK} AS check, count(*) AS n "
+        "  FROM (SELECT DISTINCT ON (v.figure) v.* FROM metric_validation v "
+        "        WHERE v.company_id = c.id ORDER BY v.figure, v.id DESC) v "
+        "  WHERE v.status <> 'unsupported' GROUP BY 1) latest) AS checks "
         "FROM company c WHERE c.enabled ORDER BY c.ticker",
     )
-    return [schemas.CoverageRow.model_validate(row) for row in rows]
+    found: list[schemas.CoverageRow] = []
+    for row in rows:
+        quarters = _rows(
+            connection,
+            "SELECT DISTINCT p.fiscal_year, p.fiscal_quarter FROM metric_value m "
+            "JOIN fiscal_period p ON p.id = m.period_id WHERE m.company_id = :c "
+            "AND m.ended_change_set_id IS NULL AND m.state = 'present' "
+            "ORDER BY p.fiscal_year, p.fiscal_quarter",
+            c=row["id"],
+        )
+        filings = _rows(
+            connection,
+            "SELECT f.company_id, f.period_of_report, e.fact_count, e.pending_checks "
+            "FROM filing f LEFT JOIN LATERAL (SELECT * FROM fact_extraction x "
+            "WHERE x.filing_id = f.id ORDER BY x.id DESC LIMIT 1) e ON true "
+            "WHERE f.company_id = :c",
+            c=row["id"],
+        )
+        found.append(
+            schemas.CoverageRow.model_validate(
+                {
+                    **row,
+                    "first_quarter": _quarter(quarters[0]) if quarters else None,
+                    "latest_quarter": _quarter(quarters[-1]) if quarters else None,
+                    "quarters": len(quarters),
+                    "missing_quarters": missing_quarters(connection, filings) if filings else [],
+                    "facts": sum(f["fact_count"] or 0 for f in filings),
+                    "unsupported_facts": sum(set_aside(f["pending_checks"] or ()) for f in filings),
+                }
+            )
+        )
+    return found
 
 
 _BRIEFINGS = """
 SELECT DISTINCT ON (b.week_start) b.id, b.week_start, b.revision, b.mode, b.is_synthetic,
   b.is_provisional, b.published_at, b.knowledge_seq, b.dropped_claims, b.llm_call_id, b.markdown,
-  b.fact_sheet->'basis' AS basis, jsonb_exists(b.fact_sheet, 'trends') AS has_trends,
+  b.fact_sheet->'basis' AS basis,
   (SELECT count(*) FROM claim c WHERE c.briefing_id = b.id) AS claims
 FROM briefing b
 """
@@ -318,6 +406,9 @@ def briefing(connection: Connection, week: object) -> schemas.Briefing | None:
         "WHERE id = :i",
         i=row["llm_call_id"],
     )
+    sheet = connection.execute(
+        text("SELECT fact_sheet FROM briefing WHERE id = :b"), {"b": row["id"]}
+    ).scalar_one()
     return schemas.Briefing.model_validate(
         {
             **row,
@@ -328,10 +419,10 @@ def briefing(connection: Connection, week: object) -> schemas.Briefing | None:
                 {
                     "number": number,
                     "title": title,
-                    "empty_text": (EMPTY if row["has_trends"] else EMPTY_BEFORE_TRENDS)[number],
+                    "empty_text": empty,
                     "claims": [c for c in claims if c["section"] == number],
                 }
-                for number, title in SECTIONS.items()
+                for number, title, empty in outline(sheet)
             ],
         }
     )
@@ -379,13 +470,15 @@ def hypotheses(connection: Connection, event_id: int | None = None) -> list[sche
         "SELECT h.id, h.slug, c.ticker, h.statement, h.mechanism, h.test, h.identified_on, "
         "h.resolve_by, e.id AS event_id, e.kind, e.from_status, e.to_status, e.judgment, "
         "e.explanation, e.reason, e.confidence, e.supporting, e.contradicting, e.neutral, "
-        "e.observed_at, e.metric_value_id, "
+        "e.observed_at, e.metric_value_id, m.metric_key, o.ticker AS metric_ticker, "
         "ARRAY(SELECT DISTINCT f.filing_id FROM metric_input i LEFT JOIN calculation_input ci "
         "  ON ci.calculation_id = i.calculation_id JOIN fact f "
         "  ON f.id = coalesce(i.fact_id, ci.fact_id) "
         "  WHERE i.metric_value_id = e.metric_value_id ORDER BY f.filing_id) AS filings "
         "FROM hypothesis h "
         "JOIN company c ON c.id = h.company_id JOIN hypothesis_event e ON e.hypothesis_id = h.id "
+        "LEFT JOIN metric_value m ON m.id = e.metric_value_id "
+        "LEFT JOIN company o ON o.id = m.company_id "
         "WHERE CAST(:e AS bigint) IS NULL OR h.id = "
         "  (SELECT hypothesis_id FROM hypothesis_event WHERE id = :e) ORDER BY h.id, e.id",
         e=event_id,
@@ -412,7 +505,19 @@ def _hypothesis(
         )
         return f"{metric.name if metric else rule['metric']} {rule['comparison']} {limit}"
 
+    supporting, contradicting = bearing(events)
+    is_open = last["to_status"] not in ("confirmed", "rejected", "inconclusive")
+    more, fewer = (
+        outlook(test, last["supporting"] or 0, last["contradicting"] or 0)
+        if is_open and resolution
+        else (None, None)
+    )
     return schemas.Hypothesis(
+        supporting=[schemas.Bearing.model_validate(b) for b in supporting],
+        contradicting=[schemas.Bearing.model_validate(b) for b in contradicting],
+        strengthened_by=more,
+        invalidated_by=fewer,
+        next_observation=_next_report(connection, first["ticker"]) if is_open else None,
         slug=first["slug"],
         ticker=first["ticker"],
         statement=first["statement"],
@@ -449,6 +554,26 @@ def _hypothesis(
             for e in events
         ],
         cited_by=_citations(connection, "hypothesis_event_id", {e["event_id"] for e in events}),
+    )
+
+
+def _next_report(connection: Connection, ticker: str) -> str | None:
+    """The next report by last year's dates: 52 weeks after each, the first not yet due."""
+    rows = _rows(
+        connection,
+        "SELECT f.form, (f.accepted_at AT TIME ZONE 'UTC')::date + 364 AS due FROM filing f "
+        "JOIN company c ON c.id = f.company_id AND c.ticker = :t "
+        "WHERE f.form IN ('10-K', '10-Q') AND f.accepted_at + interval '364 days' > ("
+        "  SELECT max(accepted_at) + interval '30 days' FROM filing WHERE company_id = c.id) "
+        "ORDER BY f.accepted_at LIMIT 1",
+        t=ticker,
+    )
+    if not rows:
+        return None
+    due: date = rows[0]["due"]
+    return (
+        f"The next {rows[0]['form']} of {ticker}, estimated around {due.day} {due:%B %Y} from "
+        "last year's date. Not an announced date."
     )
 
 
@@ -615,9 +740,9 @@ def _calculation_evidence(
 def validations(connection: Connection, ticker: str) -> dict[str, schemas.FigureValidation]:
     rows = _rows(
         connection,
-        "SELECT DISTINCT ON (v.figure) v.figure, v.status, v.reason, v.evidence_origin AS origin, "
-        "v.expected_count AS compared, coalesce(v.evidence_origin <> 'synthetic' "
-        "  AND v.expected_count > 0 AND v.matched_count = v.expected_count, false) AS agrees "
+        "SELECT DISTINCT ON (v.figure) v.figure, v.status, v.reason, v.evidence_origin AS origin, "  # noqa: S608 (fixed)
+        f"{_CHECK} AS check, v.status <> 'unsupported' AS applies, "
+        "v.expected_count AS compared, v.matched_count AS matched "
         "FROM metric_validation v JOIN company c ON c.id = v.company_id AND c.ticker = :t "
         "ORDER BY v.figure, v.id DESC",
         t=ticker,
@@ -748,6 +873,14 @@ def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvi
     )
 
 
+def _matched(validation: schemas.FigureValidation | None) -> bool:
+    return (
+        validation is not None
+        and validation.origin != "synthetic"
+        and validation.check in ("human_reviewed", "programmatically_matched")
+    )
+
+
 def _limitations(
     row: Row,
     inputs: list[Row],
@@ -764,11 +897,7 @@ def _limitations(
             "of debt, cash flow and margins with other companies."
         )
     unchecked = sorted(
-        {
-            i["concept"].replace("_", " ")
-            for i in inputs
-            if i["concept"] not in checked or not checked[i["concept"]].agrees
-        }
+        {i["concept"].replace("_", " ") for i in inputs if not _matched(checked.get(i["concept"]))}
     )
     if unchecked:
         found.append(

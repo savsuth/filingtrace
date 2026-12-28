@@ -155,7 +155,7 @@ def test_a_per_share_amount_is_in_dollars_and_cents(client: TestClient) -> None:
 
 def test_figures_never_checked_say_so(client: TestClient) -> None:
     assert get(client, "companies/ZALDR/validation") == {"figures": []}
-    assert {str(row["validation"]) for row in get(client, "coverage")} == {"{}"}
+    assert {str(row["checks"]) for row in get(client, "coverage")} == {"{}"}
 
 
 def test_exact_values_travel_as_strings(client: TestClient) -> None:
@@ -246,3 +246,52 @@ def test_an_empty_database_answers_everywhere(migrated_database: str) -> None:
         assert get(empty, "status")["latest_briefing_week"] is None
         for path in ("companies", "metrics", "peer-groups", "coverage", "briefings", "hypotheses"):
             assert get(empty, path) == []
+
+
+def test_the_core_companies_are_served_with_their_limits(client: TestClient) -> None:
+    found = get(client, "comparison")
+
+    assert len(found["members"]) == 6
+    assert found["limitations"]
+    rows = {r["key"]: r for s in found["sections"] for r in s["rows"]}
+    bank = next(c for c in rows["net_margin"]["cells"] if c["ticker"] == "ZFIRB")
+    assert (bank["use"], bool(bank["why"])) == ("excluded", True)
+    cited = {c["evidence"] for r in rows.values() for c in r["cells"] if c["evidence"]}
+    for identity in sorted(cited)[::25]:
+        assert get(client, f"evidence/{identity}")
+
+
+def test_an_excluded_figure_is_shown_last_and_left_out_of_the_median(client: TestClient) -> None:
+    slug = get(client, "comparison")["slug"]
+    assert get(client, "peer-groups")[0]["slug"] == slug
+
+    found = get(client, f"peer-groups/{slug}/compare?metric=net_margin")
+
+    bank = next(r for r in found["rows"] if r["ticker"] == "ZFIRB")
+    assert not bank["ranked"]
+    assert bank["limit"]
+    known = [r for r in found["rows"] if r["point"] and r["point"]["value"]]
+    assert known[-1]["ticker"] == "ZFIRB"
+    assert len(found["history_quarters"]) == len(found["history"][0]["points"])
+    assert found["history_quarters"][-1] == found["calendar_quarter"]
+
+
+def test_coverage_names_missing_quarters_and_unread_facts(client: TestClient) -> None:
+    rows = {r["ticker"]: r for r in get(client, "coverage")}
+
+    assert rows["ZALDR"]["quarters"] >= 8
+    assert rows["ZALDR"]["first_quarter"] != rows["ZALDR"]["latest_quarter"]
+    assert all(isinstance(r["missing_quarters"], list) for r in rows.values())
+    assert all(r["facts"] > r["unsupported_facts"] >= 0 for r in rows.values())
+
+
+def test_an_open_hypothesis_says_what_would_settle_it(client: TestClient) -> None:
+    found = {h["slug"]: h for h in get(client, "hypotheses")}
+
+    growth = found["alder-growth-persists"]
+    assert growth["supporting"]
+    assert "would confirm it" in growth["strengthened_by"]
+    assert "would reject it" in growth["invalidated_by"]
+    assert "Not an announced date." in growth["next_observation"]
+    settled = next(h for h in found.values() if h["status"] in ("confirmed", "rejected"))
+    assert settled["next_observation"] is None

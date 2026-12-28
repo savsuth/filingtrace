@@ -116,6 +116,16 @@ class PeerRow(BaseModel):
     ticker: str
     name: str
     point: MetricPoint | None
+    limit: str | None
+    """Why the figure means something else at this company."""
+    ranked: bool
+    """False for a figure that is shown and never compared."""
+
+
+class PeerHistory(BaseModel):
+    ticker: str
+    points: list[MetricPoint | None]
+    """One for each of ``history_quarters``."""
 
 
 class PeerComparison(BaseModel):
@@ -126,6 +136,16 @@ class PeerComparison(BaseModel):
     median: str | None
     shown_median: str | None
     rows: list[PeerRow]
+    history_quarters: list[str]
+    """Up to eight calendar quarters ending with the one compared, oldest first."""
+    history: list[PeerHistory]
+
+
+Check = Literal[
+    "human_reviewed", "programmatically_matched", "partially_matched", "not_checked", "unresolved"
+]
+"""How far a figure was compared with a printed statement. Only a person's review of the filing
+makes it ``human_reviewed``; a program that finds the same number does not."""
 
 
 class CoverageRow(BaseModel):
@@ -134,9 +154,16 @@ class CoverageRow(BaseModel):
     filings: int
     unreadable_filings: int
     cells: dict[CoverageState, int]
-    validation: dict[str, int]
-    """Checked figures by their latest `wi validate` status; empty if it never ran."""
-    figures_agreeing: int
+    checks: dict[Check, int]
+    """Figures that apply to the company by how far they were checked; empty if never."""
+    first_quarter: str | None
+    latest_quarter: str | None
+    quarters: int
+    missing_quarters: list[str]
+    """Between the first and the last report, and covered by none."""
+    facts: int
+    unsupported_facts: int
+    """Set aside unread, because the reader does not support how they are tagged."""
 
 
 class BriefingSummary(BaseModel):
@@ -220,10 +247,12 @@ class FigureValidation(BaseModel):
     status: str
     reason: str
     origin: Origin | None
+    check: Check
+    applies: bool
+    """False for a figure that the company does not report by its nature."""
     compared: int
     """How many printed values it was compared with."""
-    agrees: bool
-    """Every one of them agrees, and they come from a real filing."""
+    matched: int
 
 
 class MetricInput(BaseModel):
@@ -271,6 +300,15 @@ class HypothesisEvent(BaseModel):
     filing_ids: list[str]
 
 
+class Bearing(BaseModel):
+    """The latest value of one company that speaks for or against a hypothesis."""
+
+    ticker: str
+    text: str
+    kind: str
+    evidence: str
+
+
 class Hypothesis(BaseModel):
     slug: str
     ticker: str
@@ -285,6 +323,12 @@ class Hypothesis(BaseModel):
     confirm_after: int | None
     reject_after: int | None
     indicators: list[str]
+    supporting: list[Bearing]
+    contradicting: list[Bearing]
+    strengthened_by: str | None
+    """What would confirm it. None once it is settled."""
+    invalidated_by: str | None
+    next_observation: str | None
     events: list[HypothesisEvent]  # oldest first
     cited_by: list[Citation]
 
@@ -297,12 +341,16 @@ class ValidationReport(BaseModel):
 
 class SegmentGrowth(BaseModel):
     segment: str
+    name: str
     revenue: str
     shown_revenue: str
     growth: str | None
     growth_low: str | None
     growth_high: str | None
     shown_growth: str | None
+    shown_operating_income: str | None
+    """As the company measures it, before corporate costs. None if it is not tagged so."""
+    shown_margin: str | None
     evidence: list[str]
 
 

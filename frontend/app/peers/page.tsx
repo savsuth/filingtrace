@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { ComparisonLimits, ComparisonTable, withData } from "@/components/comparison";
 import { PeerBarChart } from "@/components/charts/peer-bar-chart";
 import { PageHeader, Panel, PointValue, TextLink, formulaInWords } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -53,15 +54,18 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
       </>
     );
   }
-  const largest = groups.reduce((a, b) => (b.tickers.length > a.tickers.length ? b : a));
-  const slug = first(query.group) ?? largest.slug;
+  const slug = first(query.group) ?? groups[0].slug;
   const metric = first(query.metric) ?? metrics[0].key;
   const asked = first(query.quarter);
   const quarter = asked && /^\d{4}Q[1-4]$/.test(asked) ? asked : undefined;
-  const comparison = await apiGetOr404("/api/v1/peer-groups/{slug}/compare", {
-    path: { slug },
-    query: { metric, quarter },
-  });
+  const [comparison, core] = await Promise.all([
+    apiGetOr404("/api/v1/peer-groups/{slug}/compare", {
+      path: { slug },
+      query: { metric, quarter },
+    }),
+    apiGet("/api/v1/comparison"),
+  ]);
+  const limits = comparison.rows.filter((row) => row.limit);
   const known = comparison.rows.filter((row) => row.point?.value);
   return (
     <>
@@ -121,6 +125,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
                 <TableCell>{row.point?.quarter}</TableCell>
                 <TableCell className="text-right">
                   <PointValue point={row.point} />
+                  {row.limit && row.point?.value && <sup aria-label="limited comparability">*</sup>}
                   {row.point?.reason && (
                     <p className="text-xs text-muted-foreground">
                       {formulaInWords(row.point.reason)}
@@ -131,7 +136,63 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
             ))}
           </tbody>
         </Table>
+        {limits.length > 0 && (
+          <div className="text-sm">
+            <h3 className="font-semibold">Limited comparability</h3>
+            <ul className="flex max-w-[80ch] list-disc flex-col gap-1 pt-1.5 pl-5">
+              {limits.map((row) => (
+                <li key={row.ticker}>
+                  {row.ticker}: {row.limit}
+                  {!row.ranked && " Left out of the chart and the median."}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Panel>
+      {known.length > 0 && comparison.history_quarters.length > 1 && (
+        <Panel title={`${comparison.metric.name} over time`} note="By the calendar quarter nearest each fiscal quarter.">
+          <Table data-testid="peer-history">
+            <thead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-0">Company</TableHead>
+                {comparison.history_quarters.map((name) => (
+                  <TableHead key={name} className="text-right">
+                    {name}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </thead>
+            <tbody>
+              {comparison.history
+                .filter((row) => row.points.some((point) => point?.value))
+                .map((row) => (
+                  <TableRow key={row.ticker}>
+                    <TableCell className="pl-0 font-medium">{row.ticker}</TableCell>
+                    {row.points.map((point, index) => (
+                      <TableCell key={comparison.history_quarters[index]} className="text-right whitespace-nowrap">
+                        <PointValue point={point} />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+            </tbody>
+          </Table>
+        </Panel>
+      )}
+      {core && slug === core.slug && withData(core).length > 0 && (
+        <>
+          <Panel
+            title={`All measures${core.calendar_quarter ? `, quarters nearest ${core.calendar_quarter}` : ""}`}
+            note="Every figure links to its evidence. An asterisk marks a figure with limited comparability."
+          >
+            <ComparisonTable comparison={core} />
+          </Panel>
+          <Panel title="What cannot be compared">
+            <ComparisonLimits items={core.limitations} />
+          </Panel>
+        </>
+      )}
     </>
   );
 }

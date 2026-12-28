@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 import { QuarterBarChart } from "@/components/charts/quarter-bar-chart";
+import { Developments, withData } from "@/components/comparison";
 import { ClaimList, PageHeader, Panel, Tag, TextLink, formatDate, shortAmount } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { type Schemas, apiGet } from "@/lib/api/client";
@@ -65,10 +66,15 @@ async function LatestFiler({ company }: { company: Schemas["Company"] }) {
 }
 
 export default async function Overview() {
-  const [status, companies] = await Promise.all([
+  const [status, companies, comparison, hypotheses] = await Promise.all([
     apiGet("/api/v1/status"),
     apiGet("/api/v1/companies"),
+    apiGet("/api/v1/comparison"),
+    apiGet("/api/v1/hypotheses"),
   ]);
+  const known = comparison ? withData(comparison).length : 0;
+  const developments = comparison?.developments.filter((d) => ["shared", "opposite"].includes(d.verdict)) ?? [];
+  const open = hypotheses.filter((h) => !["confirmed", "rejected", "inconclusive"].includes(h.status));
   const covered = companies.filter((company) => company.latest_quarter);
   const awaiting = companies.filter((company) => !company.latest_quarter);
   const latest = covered
@@ -93,6 +99,43 @@ export default async function Overview() {
         )}
         {latest && <LatestFiler company={latest} />}
       </div>
+      {comparison && known > 0 && (
+        <div className="grid items-start gap-6 lg:grid-cols-[1.15fr_1fr]">
+          <Panel
+            title="Across the companies"
+            actions={<TextLink href="/intelligence">Read the comparison</TextLink>}
+          >
+            {developments.length > 0 ? (
+              <Developments items={developments} />
+            ) : (
+              <p>
+                {known} of {comparison.members.length} core companies {known === 1 ? "has" : "have"}{" "}
+                data. {known < 3 ? "An industry development needs at least three." : "They share no direction this quarter."}
+              </p>
+            )}
+          </Panel>
+          <Panel
+            title="Emerging hypotheses"
+            actions={<TextLink href="/hypotheses">See the evidence</TextLink>}
+          >
+            {open.length === 0 ? (
+              <p>No open hypothesis is being tracked.</p>
+            ) : (
+              <ul className="flex flex-col gap-4 text-sm">
+                {open.map((item) => (
+                  <li key={item.slug} className="flex flex-col gap-0.5">
+                    <TextLink href={`/hypotheses#${item.slug}`}>{item.statement}</TextLink>
+                    <span className="text-muted-foreground first-letter:uppercase">
+                      {item.status}
+                      {item.confidence && `, ${item.confidence} confidence`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+      )}
       <Panel title="Companies" id="companies">
         {companies.length === 0 && <p>No companies are loaded.</p>}
         {covered.length > 0 && (

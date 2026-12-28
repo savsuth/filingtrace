@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { PageHeader, Panel, TextLink } from "@/components/page";
+import { CHECKS, PageHeader, Panel, TextLink } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { apiGet } from "@/lib/api/client";
 
@@ -26,7 +26,7 @@ export default async function Coverage() {
       </PageHeader>
       <Panel
         title="Inputs by company"
-        note="A missing input is never treated as zero. A figure matches when every value compared agrees with the printed filing."
+        note="A missing input is never treated as zero."
       >
         {rows.length === 0 && <p>No companies are loaded.</p>}
         {covered.length > 0 && (
@@ -41,7 +41,6 @@ export default async function Coverage() {
                     {name}
                   </TableHead>
                 ))}
-                <TableHead className="text-right">Figures matching</TableHead>
               </TableRow>
             </thead>
             <tbody>
@@ -62,21 +61,88 @@ export default async function Coverage() {
                       {count}
                     </TableCell>
                   ))}
-                  <TableCell className="text-right tabular-nums">
-                    <TextLink href={`/companies/${row.ticker}#validation`}>
-                      {Object.keys(row.validation).length === 0
-                        ? "Not compared"
-                        : `${row.figures_agreeing} of ${Object.entries(row.validation)
-                            .filter(([status]) => status !== "unsupported")
-                            .reduce((sum, [, count]) => sum + count, 0)}`}
-                    </TextLink>
-                  </TableCell>
                 </TableRow>
               ))}
             </tbody>
           </Table>
         )}
       </Panel>
+      {covered.length > 0 && (
+        <>
+          <Panel title="Quarters and facts">
+            <Table>
+              <thead>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="pl-0">Company</TableHead>
+                  <TableHead>Quarters with figures</TableHead>
+                  <TableHead>Missing quarters</TableHead>
+                  <TableHead className="text-right">Facts read</TableHead>
+                  <TableHead className="text-right">Unsupported facts</TableHead>
+                </TableRow>
+              </thead>
+              <tbody>
+                {covered.map((row) => (
+                  <TableRow key={row.ticker}>
+                    <TableCell className="pl-0 font-medium">{row.name}</TableCell>
+                    <TableCell>
+                      {row.quarters > 0
+                        ? `${row.quarters}, ${row.first_quarter} to ${row.latest_quarter}`
+                        : "None"}
+                    </TableCell>
+                    <TableCell className="whitespace-normal">
+                      {row.missing_quarters.length > 0 ? row.missing_quarters.join(", ") : "None"}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{row.facts.toLocaleString("en-US")}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.unsupported_facts.toLocaleString("en-US")}</TableCell>
+                  </TableRow>
+                ))}
+              </tbody>
+            </Table>
+            <p className="max-w-[75ch] text-sm text-muted-foreground">
+              Unsupported facts are tagged in a way the reader does not support. They are set aside
+              and never used.
+            </p>
+          </Panel>
+          <Panel
+            title="How far figures were checked"
+            id="checks"
+            note="Programmatically matched means that a program found the same number in the printed filing. Only a person's review counts as human reviewed."
+          >
+            <Table data-testid="checks">
+              <thead>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="pl-0">Company</TableHead>
+                  {Object.values(CHECKS).map((name) => (
+                    <TableHead key={name} className="text-right">
+                      {name}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </thead>
+              <tbody>
+                {covered.map((row) => (
+                  <TableRow key={row.ticker}>
+                    <TableCell className="pl-0 font-medium">
+                      <TextLink href={`/companies/${row.ticker}#validation`}>{row.name}</TextLink>
+                    </TableCell>
+                    {Object.keys(row.checks).length === 0 ? (
+                      <TableCell colSpan={5} className="text-right">
+                        No figure has been checked
+                      </TableCell>
+                    ) : (
+                      Object.keys(CHECKS).map((key) => (
+                        <TableCell key={key} className="text-right tabular-nums">
+                          {row.checks[key] ?? 0}
+                        </TableCell>
+                      ))
+                    )}
+                  </TableRow>
+                ))}
+              </tbody>
+            </Table>
+          </Panel>
+        </>
+      )}
       {awaiting.length > 0 && (
         <Panel title={`Awaiting filings (${awaiting.length})`}>
           <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">

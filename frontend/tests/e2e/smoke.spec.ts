@@ -34,23 +34,28 @@ test("a claim leads through its evidence to the filed facts", async ({ page }) =
   await page.getByRole("link", { name: "compare with synthetic chips" }).click();
   await expect(page).toHaveURL(/metric=operating_margin&quarter=2026Q3/);
   await expect(page.getByRole("heading", { name: /Operating margin, quarters nearest 2026Q3/ })).toBeVisible();
-  await page.getByRole("link", { name: "24.0%" }).click();
+  await page.getByRole("link", { name: "24.0%" }).first().click();
   await page.getByRole("link", { name: /Week of 14 Dec 2026, section 3/ }).first().click();
   await expect(page).toHaveURL(/briefings\/2026-12-14#section-3/);
 });
 
 test("a figure no filing confirms says so, and no figure looks confirmed", async ({ page }) => {
   await page.goto("/peers?metric=operating_margin");
-  await page.getByRole("link", { name: "24.0%" }).click();
+  await page.getByRole("link", { name: "24.0%" }).first().click();
   await expect(page.getByRole("note").filter({ hasText: "Before relying" })).toContainText(
     "Not matched to a printed statement of a real filing",
   );
 
   await page.goto("/companies/ZALDR");
-  await expect(page.getByTestId("validation")).toContainText(/0 of \d+ figures match/);
-  await expect(page.getByText("matches the filing", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("validation")).toContainText("Programmatically matched");
+  await expect(page.getByTestId("validation")).not.toContainText("Human reviewed");
   await page.goto("/coverage");
-  await expect(page.getByRole("link", { name: /^0 of \d+$/ })).toHaveCount(6);
+  const checks = page.getByTestId("checks").getByRole("row");
+  await expect(checks).toHaveCount(7);
+  await expect(checks.first()).toContainText("Human reviewed");
+  for (const row of (await checks.all()).slice(1)) {
+    await expect(row.getByRole("cell").nth(1)).toHaveText("0");
+  }
 });
 
 test("a restated amount shows what was first reported", async ({ page }) => {
@@ -124,6 +129,7 @@ test("the quarterly history leads from a dollar figure to its filings", async ({
 
 test("peers are compared on the chosen metric", async ({ page }) => {
   await page.goto("/peers");
+  await page.getByLabel("Group").selectOption({ label: "Synthetic chips" });
   await page.getByLabel("Metric").selectOption({ label: "Gross margin" });
   await page.getByRole("button", { name: "Compare" }).click();
 
@@ -131,6 +137,40 @@ test("peers are compared on the chosen metric", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /Gross margin, quarters nearest 2026Q3/ })).toBeVisible();
   await expect(page.getByText("median 50.0%")).toBeVisible();
   await expect(page.locator(".recharts-bar-rectangle")).toHaveCount(3);
+});
+
+test("the six companies are read side by side, with what cannot be compared", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("development").first()).toBeVisible();
+  await page.getByRole("link", { name: "Read the comparison" }).click();
+
+  await expect(page.getByTestId("consolidated-status")).toContainText("6 of 6 companies have data");
+  await expect(page.getByText("Opposite moves").first()).toBeVisible();
+  await expect(page.getByText("Not measured").first()).toBeVisible();
+  const table = page.getByTestId("comparison-table");
+  const grossMargin = table.getByRole("row", { name: /^Gross margin / });
+  await expect(grossMargin.getByRole("cell", { name: "n/a" })).toHaveCount(1); // the bank
+  await expect(page.locator("#limits li").first()).toBeVisible();
+  await grossMargin.getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/evidence\/M\d+/);
+});
+
+test("a bank's margin is shown with its limit and never ranked", async ({ page }) => {
+  await page.goto("/peers?metric=net_margin");
+
+  await expect(page.getByText(/ZFIRB: .* Left out of the chart and the median\./)).toBeVisible();
+  await expect(page.locator(".recharts-yAxis")).not.toContainText("ZFIRB");
+  await expect(page.getByTestId("peer-history").getByRole("row")).toHaveCount(7);
+});
+
+test("a hypothesis shows both sides and what would settle it", async ({ page }) => {
+  await page.goto("/hypotheses");
+  const open = page.getByTestId("hypothesis").filter({ hasText: "ZALDR" }).first();
+
+  await expect(open).toContainText("Supporting evidence");
+  await expect(open).toContainText("Contradicting evidence");
+  await expect(open).toContainText("would reject it");
+  await expect(open).toContainText("Not an announced date.");
 });
 
 test("hypotheses and coverage come from the database", async ({ page }) => {
@@ -143,7 +183,7 @@ test("hypotheses and coverage come from the database", async ({ page }) => {
   await expect(confirmed.getByRole("link", { name: /Evidence F/ }).first()).toBeVisible();
 
   await page.goto("/coverage");
-  await expect(page.getByRole("row", { name: /Elm Systems/ })).toContainText("11");
+  await expect(page.getByRole("row", { name: /Elm Systems/ }).first()).toContainText("11");
 });
 
 test("an unknown address is a 404 page", async ({ page }) => {

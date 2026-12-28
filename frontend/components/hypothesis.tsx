@@ -13,6 +13,23 @@ const KINDS: Record<NonNullable<Event["kind"]>, string> = {
   deadline: "deadline",
 };
 
+function Bearings({ items }: { items: Schemas["Bearing"][] }) {
+  if (items.length === 0) return "None yet";
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {items.map((item) => (
+        <li key={item.evidence} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span>
+            {item.text}
+            {item.kind === "background" && " Known before it was written, so it does not count."}
+          </span>
+          <EvidenceLink id={item.evidence} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What resolves the hypothesis, fixed when it was written down. */
 function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
   const last = hypothesis.events[hypothesis.events.length - 1];
@@ -33,6 +50,32 @@ function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
             {last.contradicting} of {hypothesis.reject_after} that would reject it, {last.neutral}{" "}
             undecided
           </dd>
+        </>
+      )}
+      <dt>Supporting evidence</dt>
+      <dd>
+        <Bearings items={hypothesis.supporting} />
+      </dd>
+      <dt>Contradicting evidence</dt>
+      <dd>
+        <Bearings items={hypothesis.contradicting} />
+      </dd>
+      {hypothesis.strengthened_by && (
+        <>
+          <dt>What would confirm it</dt>
+          <dd>{hypothesis.strengthened_by}</dd>
+        </>
+      )}
+      {hypothesis.invalidated_by && (
+        <>
+          <dt>What would reject it</dt>
+          <dd>{hypothesis.invalidated_by}</dd>
+        </>
+      )}
+      {hypothesis.next_observation && (
+        <>
+          <dt>Next observation</dt>
+          <dd>{hypothesis.next_observation}</dd>
         </>
       )}
       {hypothesis.identified_on && hypothesis.resolve_by && (

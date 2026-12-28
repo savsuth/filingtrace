@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 const PAGES = [
   ["/", "Overview"],
   ["/briefings", "Briefings"],
+  ["/intelligence", "Intelligence"],
   ["/peers", "Peers"],
   ["/hypotheses", "Hypotheses"],
   ["/coverage", "Coverage"],

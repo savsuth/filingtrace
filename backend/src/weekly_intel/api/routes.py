@@ -12,6 +12,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import Connection, Engine
 
 from weekly_intel.api import queries, schemas
+from weekly_intel.publish.crosscompany import CrossCompany
 
 NOT_FOUND: dict[int | str, dict[str, Any]] = {
     404: {"model": schemas.Problem, "description": "Not found"}
@@ -123,6 +124,15 @@ def compare_peers(
     quarter: Annotated[str | None, Query(pattern=r"^\d{4}Q[1-4]$")] = None,
 ) -> schemas.PeerComparison:
     return _found(queries.compare(db, slug, metric, quarter), f"group {slug} with metric {metric}")
+
+
+@router.get(
+    "/comparison",
+    tags=["peer groups"],
+    summary="The core companies side by side, with what cannot be compared and why",
+)
+def get_comparison(db: Db) -> CrossCompany | None:
+    return queries.comparison(db)
 
 
 @router.get("/coverage", tags=["status"])

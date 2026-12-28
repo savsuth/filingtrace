@@ -174,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The core companies side by side, with what cannot be compared and why */
+        get: operations["get_comparison_api_v1_comparison_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/coverage": {
         parameters: {
             query?: never;
@@ -331,6 +348,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Bearing
+         * @description The latest value of one company that speaks for or against a hypothesis.
+         */
+        Bearing: {
+            /** Evidence */
+            evidence: string;
+            /** Kind */
+            kind: string;
+            /** Text */
+            text: string;
+            /** Ticker */
+            ticker: string;
+        };
         /** Briefing */
         Briefing: {
             /** Basis */
@@ -394,6 +425,31 @@ export interface components {
              */
             week_start: string;
         };
+        /** BusinessLineResult */
+        BusinessLineResult: {
+            /** Evidence */
+            evidence: string[];
+            /** Name */
+            name: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /** Shown Growth */
+            shown_growth: string | null;
+            /** Shown Margin */
+            shown_margin: string | null;
+            /** Shown Operating Income */
+            shown_operating_income: string | null;
+            /** Shown Revenue */
+            shown_revenue: string;
+        };
         /**
          * CalculationEvidence
          * @description A quarter that no filing states: one reported period less another.
@@ -424,6 +480,26 @@ export interface components {
             validation: components["schemas"]["FigureValidation"] | null;
             /** Value */
             value: string;
+        };
+        /** Cell */
+        Cell: {
+            /** Evidence */
+            evidence?: string | null;
+            /** Quarter */
+            quarter?: string | null;
+            /** Shown */
+            shown?: string | null;
+            /** Ticker */
+            ticker: string;
+            /**
+             * Use
+             * @enum {string}
+             */
+            use: "comparable" | "limited" | "excluded" | "not_applicable" | "missing";
+            /** Value */
+            value?: string | null;
+            /** Why */
+            why: string | null;
         };
         /**
          * Citation
@@ -516,26 +592,130 @@ export interface components {
             is_current: boolean;
             report: components["schemas"]["WrittenReport"];
         };
+        /** CompanySpecific */
+        CompanySpecific: {
+            /** Lines */
+            lines: components["schemas"]["BusinessLineResult"][];
+            /** Ticker */
+            ticker: string;
+            /** Withheld */
+            withheld: string | null;
+        };
+        /** ComparedSection */
+        ComparedSection: {
+            /** Rows */
+            rows: components["schemas"]["TableRow"][];
+            /** Title */
+            title: string;
+        };
+        /** Concentration */
+        Concentration: {
+            /** Customers */
+            customers: number;
+            /** Evidence */
+            evidence: string[];
+            /** Largest */
+            largest: string;
+            /** Largest Before */
+            largest_before: string | null;
+            /**
+             * Quarter End
+             * Format: date
+             */
+            quarter_end: string;
+            /** Rising */
+            rising: boolean | null;
+            /** Text */
+            text: string;
+            /** Ticker */
+            ticker: string;
+        };
         /** CoverageRow */
         CoverageRow: {
             /** Cells */
             cells: {
                 [key: string]: number;
             };
-            /** Figures Agreeing */
-            figures_agreeing: number;
+            /** Checks */
+            checks: {
+                [key: string]: number;
+            };
+            /** Facts */
+            facts: number;
             /** Filings */
             filings: number;
+            /** First Quarter */
+            first_quarter: string | null;
+            /** Latest Quarter */
+            latest_quarter: string | null;
+            /** Missing Quarters */
+            missing_quarters: string[];
             /** Name */
             name: string;
+            /** Quarters */
+            quarters: number;
             /** Ticker */
             ticker: string;
             /** Unreadable Filings */
             unreadable_filings: number;
-            /** Validation */
-            validation: {
-                [key: string]: number;
-            };
+            /** Unsupported Facts */
+            unsupported_facts: number;
+        };
+        /** CrossCompany */
+        CrossCompany: {
+            /** Calendar Quarter */
+            calendar_quarter: string | null;
+            /** Description */
+            description: string;
+            /** Developments */
+            developments: components["schemas"]["Development"][];
+            /** Divergences */
+            divergences: components["schemas"]["Divergence"][];
+            /** Limitations */
+            limitations: string[];
+            /** Members */
+            members: components["schemas"]["Member"][];
+            /** Name */
+            name: string;
+            /** Sections */
+            sections: components["schemas"]["ComparedSection"][];
+            /** Slug */
+            slug: string;
+            /** Specific */
+            specific: components["schemas"]["CompanySpecific"][];
+            /** Tensions */
+            tensions: components["schemas"]["TensionFound"][];
+        };
+        /** Development */
+        Development: {
+            /** Concentration */
+            concentration: components["schemas"]["Concentration"][];
+            /** Findings */
+            findings: components["schemas"]["Finding"][];
+            /** Key */
+            key: string;
+            /** Limit */
+            limit: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "shared" | "mixed" | "opposite" | "single" | "too_few" | "unknown" | "unmeasured";
+        };
+        /** Divergence */
+        Divergence: {
+            /** Down */
+            down: components["schemas"]["Move"][];
+            /** Metric Key */
+            metric_key: string;
+            /** Name */
+            name: string;
+            /** Text */
+            text: string;
+            /** Up */
+            up: components["schemas"]["Move"][];
         };
         /**
          * Evidence
@@ -603,12 +783,19 @@ export interface components {
          * @description What `wi validate` last concluded about one figure of the company.
          */
         FigureValidation: {
-            /** Agrees */
-            agrees: boolean;
+            /** Applies */
+            applies: boolean;
+            /**
+             * Check
+             * @enum {string}
+             */
+            check: "human_reviewed" | "programmatically_matched" | "partially_matched" | "not_checked" | "unresolved";
             /** Compared */
             compared: number;
             /** Figure */
             figure: string;
+            /** Matched */
+            matched: number;
             /** Origin */
             origin: ("manual" | "automated" | "synthetic") | null;
             /** Reason */
@@ -651,6 +838,24 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /** Finding */
+        Finding: {
+            /** Metric Key */
+            metric_key: string;
+            /** Moves */
+            moves: components["schemas"]["Move"][];
+            /** Name */
+            name: string;
+            /** Text */
+            text: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "shared" | "mixed" | "opposite" | "single" | "too_few" | "unknown" | "unmeasured";
+            /** Without Value */
+            without_value: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -674,16 +879,22 @@ export interface components {
             confidence: ("low" | "medium" | "high") | null;
             /** Confirm After */
             confirm_after: number | null;
+            /** Contradicting */
+            contradicting: components["schemas"]["Bearing"][];
             /** Events */
             events: components["schemas"]["HypothesisEvent"][];
             /** Identified On */
             identified_on: string | null;
             /** Indicators */
             indicators: string[];
+            /** Invalidated By */
+            invalidated_by: string | null;
             /** Mechanism */
             mechanism: string;
             /** Metric Key */
             metric_key: string;
+            /** Next Observation */
+            next_observation: string | null;
             /** Reject After */
             reject_after: number | null;
             /** Resolve By */
@@ -694,6 +905,10 @@ export interface components {
             statement: string;
             /** Status */
             status: string;
+            /** Strengthened By */
+            strengthened_by: string | null;
+            /** Supporting */
+            supporting: components["schemas"]["Bearing"][];
             /** Test */
             test: string;
             /** Ticker */
@@ -733,6 +948,21 @@ export interface components {
             status: string;
             /** Supporting */
             supporting: number | null;
+        };
+        /** Member */
+        Member: {
+            /** Archetype */
+            archetype: string;
+            /** Latest Quarter */
+            latest_quarter: string | null;
+            /** Name */
+            name: string;
+            /** Period End */
+            period_end: string | null;
+            /** Quarter */
+            quarter: string | null;
+            /** Ticker */
+            ticker: string;
         };
         /** MetricDefinition */
         MetricDefinition: {
@@ -837,11 +1067,50 @@ export interface components {
             /** Simulated */
             simulated: boolean;
         };
+        /** Move */
+        Move: {
+            /**
+             * Against
+             * @enum {string}
+             */
+            against: "previous_quarter" | "year_ago" | "zero";
+            before: components["schemas"]["Side"] | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "rose" | "fell" | "did not move";
+            /** Materiality */
+            materiality: string;
+            /** Metric Key */
+            metric_key: string;
+            /**
+             * Moved
+             * @enum {string}
+             */
+            moved: "up" | "down" | "flat";
+            /** Name */
+            name: string;
+            now: components["schemas"]["Side"];
+            /** Shown Change */
+            shown_change: string;
+            /** Ticker */
+            ticker: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "positive" | "negative" | "neutral";
+        };
         /** PeerComparison */
         PeerComparison: {
             /** Calendar Quarter */
             calendar_quarter: string | null;
             group: components["schemas"]["PeerGroup"];
+            /** History */
+            history: components["schemas"]["PeerHistory"][];
+            /** History Quarters */
+            history_quarters: string[];
             /** Median */
             median: string | null;
             metric: components["schemas"]["MetricDefinition"];
@@ -863,11 +1132,22 @@ export interface components {
             /** Tickers */
             tickers: string[];
         };
+        /** PeerHistory */
+        PeerHistory: {
+            /** Points */
+            points: (components["schemas"]["MetricPoint"] | null)[];
+            /** Ticker */
+            ticker: string;
+        };
         /** PeerRow */
         PeerRow: {
+            /** Limit */
+            limit: string | null;
             /** Name */
             name: string;
             point: components["schemas"]["MetricPoint"] | null;
+            /** Ranked */
+            ranked: boolean;
             /** Ticker */
             ticker: string;
         };
@@ -995,12 +1275,18 @@ export interface components {
             growth_high: string | null;
             /** Growth Low */
             growth_low: string | null;
+            /** Name */
+            name: string;
             /** Revenue */
             revenue: string;
             /** Segment */
             segment: string;
             /** Shown Growth */
             shown_growth: string | null;
+            /** Shown Margin */
+            shown_margin: string | null;
+            /** Shown Operating Income */
+            shown_operating_income: string | null;
             /** Shown Revenue */
             shown_revenue: string;
         };
@@ -1024,6 +1310,15 @@ export interface components {
             segments: components["schemas"]["SegmentGrowth"][];
             /** Withheld */
             withheld: string | null;
+        };
+        /** Side */
+        Side: {
+            /** Evidence */
+            evidence: string;
+            /** Quarter */
+            quarter: string;
+            /** Shown */
+            shown: string;
         };
         /**
          * SourceFact
@@ -1071,6 +1366,32 @@ export interface components {
             /** Latest Briefing Week */
             latest_briefing_week: string | null;
         };
+        /** TableRow */
+        TableRow: {
+            /** Cells */
+            cells: components["schemas"]["Cell"][];
+            /** Highest */
+            highest: string | null;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Shown Median */
+            shown_median: string | null;
+            /** Unit */
+            unit: string;
+        };
+        /** TensionFound */
+        TensionFound: {
+            /** Key */
+            key: string;
+            /** Moves */
+            moves: components["schemas"]["Move"][];
+            /** Text */
+            text: string;
+            /** Ticker */
+            ticker: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1101,6 +1422,8 @@ export interface components {
             documents: components["schemas"]["ReportDocument"][];
             /** Filings */
             filings: string[];
+            /** Interpreted By */
+            interpreted_by?: string | null;
             /** Latest */
             latest: string;
             /** Sections */
@@ -1477,6 +1800,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_comparison_api_v1_comparison_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrossCompany"] | null;
                 };
             };
         };

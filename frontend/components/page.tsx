@@ -150,42 +150,53 @@ export function PointValue({ point }: { point: Schemas["MetricPoint"] | null }) 
   );
 }
 
-const VALIDATION: Record<string, string> = {
-  validated: "matches the filing",
-  provisional: "provisional",
-  reconciled_synthetic: "agrees with invented statements only",
-  contradicted: "contradicted by a printed statement",
-  awaiting_evidence: "awaiting evidence",
-  unsupported: "not supported for this company",
+type Check = Schemas["FigureValidation"]["check"];
+
+/** How far a figure was compared with print. A program that finds the same number is not a
+ * person who read the page, and the words keep the two apart. */
+export const CHECKS: Record<Check, string> = {
+  human_reviewed: "Human reviewed",
+  programmatically_matched: "Programmatically matched",
+  partially_matched: "Partially matched",
+  not_checked: "Not checked",
+  unresolved: "Unresolved",
 };
 
-function validationLabel({ status, agrees }: Schemas["FigureValidation"]) {
-  return agrees ? VALIDATION.validated : (VALIDATION[status] ?? status.replaceAll("_", " "));
+export function validationReason({ check, compared, matched, origin, reason, applies }: Schemas["FigureValidation"]) {
+  if (!applies || compared === 0) return reason;
+  const values = origin === "synthetic" ? "invented values" : "printed values";
+  if (check === "programmatically_matched") {
+    return `A program found all ${compared} ${values} it compared.`;
+  }
+  if (check === "partially_matched") {
+    return `A program found ${matched} of the ${compared} ${values} it compared.`;
+  }
+  return reason;
 }
 
-export function validationReason({ agrees, compared, reason }: Schemas["FigureValidation"]) {
-  return agrees ? `All ${compared} printed values agree.` : reason;
-}
-
-/** Whether the figure agrees with print. Green is kept for the status "validated". */
+/** How far the figure was checked. Green is kept for a person's review. */
 export function ValidationTag({
   validation,
 }: {
   validation: Schemas["FigureValidation"] | null;
 }) {
-  if (validation?.status === "validated") {
+  const label =
+    validation && !validation.applies
+      ? "Not supported for this company"
+      : CHECKS[validation?.check ?? "not_checked"];
+  if (validation?.check === "human_reviewed") {
     return (
-      <span className="inline-block rounded-md bg-emerald-100 px-2 py-0.5 text-xs first-letter:uppercase whitespace-nowrap text-emerald-950">
-        {validationLabel(validation)}
+      <span className="inline-block rounded-md bg-emerald-100 px-2 py-0.5 text-xs whitespace-nowrap text-emerald-950">
+        {label}
       </span>
     );
   }
   return (
     <span
       title={validation ? validationReason(validation) : undefined}
-      className="inline-block rounded-md border border-dashed border-input px-2 py-0.5 text-xs first-letter:uppercase"
+      className="inline-block rounded-md border border-dashed border-input px-2 py-0.5 text-xs"
     >
-      {validation ? validationLabel(validation) : "not compared"}
+      {label}
     </span>
   );
 }
@@ -259,12 +270,14 @@ const EARLIER: Record<string, string> = {
   2: "two quarters earlier",
   3: "three quarters earlier",
   4: "a year earlier",
+  8: "two years earlier",
+  12: "three years earlier",
 };
 
 /** "revenue / revenue[-4] - 1" in words. */
 export function formulaInWords(formula: string) {
   return formula
-    .replace(/\[-(\d)\]/g, (_, back) => ` ${EARLIER[back]}`)
+    .replace(/\[-(\d+)\]/g, (_, back) => ` ${EARLIER[back] ?? `${back} quarters earlier`}`)
     .replaceAll("_", " ")
     .replaceAll(" / ", " \u00f7 ")
     .replaceAll(" - ", " \u2212 ");

@@ -22,6 +22,7 @@ from tests.integration.conftest import TODAY
 from tests.integration.helpers import scalar
 from weekly_intel import product_cli
 from weekly_intel.api import queries
+from weekly_intel.api.schemas import Check
 from weekly_intel.cli import main
 from weekly_intel.db.knowledge import open_change_set
 from weekly_intel.pipeline import MixedDataError, Pipeline
@@ -290,22 +291,23 @@ def test_synthetic_evidence_cannot_be_recorded_as_validated(computed: Pipeline) 
 
 
 @pytest.mark.parametrize(
-    ("status", "origin", "compared", "matched", "agrees"),
+    ("status", "origin", "compared", "matched", "check"),
     [
-        ("provisional", "automated", 2, 2, True),
-        ("validated", "manual", 2, 2, True),
-        ("provisional", "automated", 2, 1, False),
-        ("contradicted", "manual", 2, 1, False),
-        ("reconciled_synthetic", "synthetic", 2, 2, False),
-        ("awaiting_evidence", None, 0, 0, False),
+        ("provisional", "automated", 2, 2, "programmatically_matched"),
+        ("validated", "manual", 2, 2, "human_reviewed"),
+        ("provisional", "manual", 2, 2, "programmatically_matched"),
+        ("provisional", "automated", 2, 1, "partially_matched"),
+        ("provisional", "automated", 2, 0, "unresolved"),
+        ("contradicted", "manual", 2, 1, "unresolved"),
+        ("awaiting_evidence", None, 0, 0, "not_checked"),
     ],
 )
-def test_a_figure_agrees_with_print_only_if_every_real_value_does(
-    computed: Pipeline, status: str, origin: str | None, compared: int, matched: int, agrees: bool
+def test_a_figure_is_human_reviewed_only_if_people_validated_it(
+    computed: Pipeline, status: str, origin: str | None, compared: int, matched: int, check: Check
 ) -> None:
     computed.validate(filings(computed))
     with computed.engine.connect() as connection:  # rolled back at the end
-        before = {r.ticker: r.figures_agreeing for r in queries.coverage(connection)}
+        before = {r.ticker: r.checks.get(check, 0) for r in queries.coverage(connection)}
         run = scalar(computed.engine, "SELECT max(run_id) FROM metric_validation")
         change_set = open_change_set(connection, run, "validation")
         ticker = connection.execute(
@@ -328,9 +330,9 @@ def test_a_figure_agrees_with_print_only_if_every_real_value_does(
             },
         ).scalar_one()
         found = queries.validations(connection, ticker)["x"]
-        after = {r.ticker: r.figures_agreeing for r in queries.coverage(connection)}
-    assert (found.compared, found.agrees) == (compared, agrees)
-    assert after[ticker] - before[ticker] == int(agrees)
+        after = {r.ticker: r.checks.get(check, 0) for r in queries.coverage(connection)}
+    assert (found.compared, found.matched, found.check) == (compared, matched, check)
+    assert after[ticker] - before[ticker] == 1
 
 
 def command(pipeline: Pipeline, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
