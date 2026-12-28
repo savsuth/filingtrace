@@ -342,3 +342,19 @@ def test_a_well_chained_event_added_after_the_head_is_refused(tmp_path: Path) ->
         handle.write(forged.line())
     with pytest.raises(LedgerRefusalError, match="added after it"):
         SecLedger(tmp_path / "sec")
+
+
+def test_a_file_is_replaced_whole_or_not_at_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "manifest.json"
+    durable.replace_file(path, b"first")
+
+    def full_disk(descriptor: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(durable, "sync", full_disk)
+    with pytest.raises(OSError, match="No space"):
+        durable.replace_file(path, b"second")
+
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == {"manifest.json": b"first"}

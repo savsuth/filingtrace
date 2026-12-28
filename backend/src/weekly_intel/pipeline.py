@@ -95,6 +95,7 @@ class Pipeline:
         packages = [d for d in read_packages(filings) if d.package.accepted_at.date() <= today]
         added = 0
         with self.run("ingest", {}) as run_id:
+            self.store.remove_abandoned_temporary_files()
             with self.engine.begin() as connection:
                 sync_universe(connection, universe, today=today)
             for directory in packages:

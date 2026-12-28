@@ -1397,7 +1397,9 @@ The storage path is `sha256/ab/cd/<hash>`. *Implemented 2026-12-18 in
   overwrites;*
 - *idempotent duplicates, and hash-verified reads;*
 - *a damaged file raises `CorruptDocumentError` and is never replaced. The bytes stay on
-  disk; the `document` row is the caller's job.*
+  disk; the `document` row is the caller's job;*
+- *revised 2026-12-28: a read-only file is taken in by hard link, and a package names the stored
+  file the same way, so a filing is on disk once (`docs/storage.md`).*
 
 The M0 columns `company_id`, `source`,
 `doc_type`, `published_at`, `url`, `fetched_at`, `accession_no`, `parent_document_id` and

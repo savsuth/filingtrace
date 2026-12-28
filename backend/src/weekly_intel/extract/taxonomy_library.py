@@ -25,6 +25,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from weekly_intel.durable import replace_file
 from weekly_intel.extract.locations import is_url
 
 MANIFEST = "manifest.json"
@@ -121,6 +122,7 @@ def add_documents(root: Path, source: Path, base_url: str) -> int:
     if library.origin == "synthetic":
         raise TaxonomyLibraryError(f"{root} holds invented taxonomies")
     documents = {location: library.document(location) for location in library}
+    held = {d.file for d in documents.values()}
     added = 0
     for path in sorted(p for p in source.rglob("*") if p.suffix in (".xsd", ".xml")):
         data = path.read_bytes()
@@ -133,11 +135,11 @@ def add_documents(root: Path, source: Path, base_url: str) -> int:
         file = f"files/{digest}{path.suffix}"
         documents[location] = _Document(location=location, file=file, sha256=digest)
         (root / "files").mkdir(parents=True, exist_ok=True)
-        (root / file).write_bytes(data)
+        if file not in held:  # the same bytes at another address are kept once
+            replace_file(root / file, data)
+            held.add(file)
         added += 1
     if added:
         manifest = _Manifest(origin="official", documents=tuple(documents.values()))
-        temporary = root / f".{MANIFEST}.partial"
-        temporary.write_text(manifest.model_dump_json(indent=2) + "\n", "utf-8")
-        temporary.replace(root / MANIFEST)
+        replace_file(root / MANIFEST, (manifest.model_dump_json(indent=2) + "\n").encode())
     return added

@@ -17,7 +17,6 @@ and ``ingest.extract_facts`` decides whether a filing can be read.
 from __future__ import annotations
 
 import hashlib
-import os
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -25,6 +24,7 @@ from pathlib import Path
 from typing import Literal
 
 from weekly_intel.document_store import DocumentStore
+from weekly_intel.durable import replace_file
 from weekly_intel.extract.facts import ExtractionError, extract_instance
 from weekly_intel.extract.filing_taxonomy import FilingTaxonomy
 from weekly_intel.extract.locations import is_url
@@ -266,10 +266,10 @@ def _write_package(store: DocumentStore, package: FilingPackage, out: Path) -> W
             if hashlib.sha256(path.read_bytes()).hexdigest() != item.sha256:
                 raise FilingPackageError(f"{path} does not match its sha256")
             continue
-        _write(path, store.read(item.sha256))
+        store.place(item.sha256, path)
     if package == before:
         return "unchanged"
-    _write(manifest, (package.model_dump_json(indent=2, exclude_none=True) + "\n").encode())
+    replace_file(manifest, (package.model_dump_json(indent=2, exclude_none=True) + "\n").encode())
     return "written" if before is None else "extended"
 
 
@@ -284,13 +284,3 @@ def _union(before: FilingPackage, now: FilingPackage) -> FilingPackage:
         if files.setdefault(item.filename, item).sha256 != item.sha256:
             raise FilingPackageError(f"{now.accession_no}: {item.filename} changed between runs")
     return before.model_copy(update={"files": tuple(files.values())})
-
-
-def _write(path: Path, data: bytes) -> None:
-    """Whole or not at all."""
-    temporary = path.with_name(f".{path.name}.partial")
-    with temporary.open("wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    temporary.replace(path)

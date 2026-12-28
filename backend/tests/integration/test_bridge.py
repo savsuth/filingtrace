@@ -9,8 +9,10 @@ temporary directory and a throwaway database only.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
+import os
 import shutil
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -37,6 +39,7 @@ from tests.spike_a_helpers import (
     small,
     snapshot_of,
 )
+from weekly_intel import durable
 from weekly_intel.collect.campaign import SecLedger
 from weekly_intel.extract.taxonomy_library import TaxonomyLibrary, add_documents
 from weekly_intel.ingest.bridge import (
@@ -275,6 +278,82 @@ def test_packaging_and_ingesting_again_changes_nothing(
     assert scalar(real.engine, "SELECT count(*) FROM filing") == 5
 
 
+def inodes(directory: Path) -> set[int]:
+    return {p.stat().st_ino for p in directory.rglob("*") if p.is_file()}
+
+
+def test_a_filing_is_on_disk_once_from_collection_to_database(
+    corpus: dict[str, bytes], collector: Collector, real: Pipeline, tmp_path: Path
+) -> None:
+    """The run, its packages and the document store name the same bytes; repeating adds none."""
+    collection = read_collection(collector.collect(corpus).run_dir)
+    originals = snapshot_of(collector.root)
+    collected = inodes(collector.root / "documents")
+    out = tmp_path / "packages"
+
+    write_packages(collection, out)
+    real.ingest(out, today=TODAY)
+    packaged = {p.stat().st_ino for p in out.glob("*/*/*") if p.name != "filing.json"}
+    stored = inodes(real.store.root)
+    assert packaged == stored
+    assert stored <= collected
+    assert snapshot_of(collector.root) == originals
+
+    real.extract()
+    real.compute()
+    facts = scalar(real.engine, "SELECT count(*) FROM fact")
+    on_disk = snapshot_of(tmp_path)
+    write_packages(collection, out)
+    assert real.ingest(out, today=TODAY) == 0
+    assert real.extract().extracted == 0
+    real.compute()
+    assert scalar(real.engine, "SELECT count(*) FROM fact") == facts > 0
+    assert snapshot_of(tmp_path) == on_disk
+    assert inodes(real.store.root) == stored
+
+    shutil.rmtree(out)  # the packages can go: the store and the run keep the bytes
+    assert snapshot_of(collector.root) == originals
+    for path in real.store.root.glob("sha256/*/*/*"):
+        real.store.verify(path.name)
+
+
+def test_a_package_that_cannot_be_written_leaves_nothing_half_done(
+    corpus: dict[str, bytes],
+    collector: Collector,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    collection = read_collection(collector.collect(corpus).run_dir)
+    originals = snapshot_of(collector.root)
+    out = tmp_path / "packages"
+
+    def full_disk(descriptor: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(durable, "sync", full_disk)
+        with pytest.raises(OSError, match="No space"):
+            write_packages(collection, out)
+    assert not list(out.rglob("*.partial"))
+    assert not list(out.rglob("filing.json"))
+    assert snapshot_of(collector.root) == originals
+    assert set(write_packages(collection, out).values()) == {"written"}
+
+
+def test_ingestion_clears_what_a_killed_ingestion_left(
+    corpus: dict[str, bytes], collector: Collector, real: Pipeline, tmp_path: Path
+) -> None:
+    out = tmp_path / "packages"
+    write_packages(read_collection(collector.collect(corpus).run_dir), out)
+    leftover = real.store.root / "tmp" / ".abcd1234.tmp"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_bytes(b"half a document")
+    os.utime(leftover, (0, 0))
+
+    assert real.ingest(out, today=TODAY) == 5
+    assert real.store.temporary_files() == []
+
+
 def test_an_interrupted_package_is_finished_by_the_next_call(
     corpus: dict[str, bytes], collector: Collector, tmp_path: Path
 ) -> None:
@@ -447,6 +526,9 @@ def test_altered_bytes_are_never_packaged(
     out = tmp_path / "packages"
     write_packages(collection, out)
     damaged = next(out.glob("*/*/*.xsd"))
+    with pytest.raises(PermissionError):  # it is the collected original, and read-only
+        damaged.write_bytes(b"changed")
+    damaged.unlink()
     damaged.write_bytes(b"changed")
     with pytest.raises(FilingPackageError, match="sha256"):
         write_packages(collection, out)

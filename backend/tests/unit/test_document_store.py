@@ -6,11 +6,13 @@ byte strings, checked against ``hashlib`` independently of the store.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import multiprocessing
 import os
 import stat
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -268,3 +270,133 @@ def test_a_writer_removes_only_its_own_leftovers(tmp_path: Path) -> None:
 def test_a_writer_without_a_prefix_may_not_remove_anything(tmp_path: Path) -> None:
     with pytest.raises(DocumentStoreError):
         DocumentStore(tmp_path).remove_own_temporary_files()
+
+
+# --- One copy on disk ---------------------------------------------------------------------------
+
+
+def _no_copies(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_: object, **__: object) -> None:
+        raise AssertionError("a copy was written")
+
+    monkeypatch.setattr("weekly_intel.document_store.tempfile.mkstemp", refuse)
+
+
+def test_a_file_already_stored_is_verified_and_not_copied_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = DocumentStore(tmp_path / "store")
+    store.put(HELLO)
+    source = tmp_path / "again"
+    source.write_bytes(HELLO)
+    _no_copies(monkeypatch)
+
+    assert not store.put_file(source, expected_sha256=HELLO_SHA).created
+
+
+def test_a_read_only_file_is_stored_without_a_second_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = DocumentStore(tmp_path / "one").put(HELLO).path
+    _no_copies(monkeypatch)
+
+    stored = DocumentStore(tmp_path / "two").put_file(source, expected_sha256=HELLO_SHA)
+
+    assert stored.created
+    assert stored.path.samefile(source)
+    source.unlink()  # either name can go; the bytes stay with the other
+    assert DocumentStore(tmp_path / "two").read(HELLO_SHA) == HELLO
+
+
+def test_a_file_someone_can_still_edit_is_copied(tmp_path: Path) -> None:
+    source = tmp_path / "draft"
+    source.write_bytes(HELLO)
+
+    stored = DocumentStore(tmp_path / "store").put_file(source)
+    source.write_bytes(b"edited")
+
+    assert stored.path.read_bytes() == HELLO
+
+
+def test_a_read_only_symbolic_link_is_followed_to_its_bytes(tmp_path: Path) -> None:
+    source = DocumentStore(tmp_path / "one").put(HELLO).path
+    (tmp_path / "pointer").symlink_to(source)
+
+    stored = DocumentStore(tmp_path / "two").put_file(tmp_path / "pointer")
+
+    assert not stored.path.is_symlink()
+    assert stored.path.read_bytes() == HELLO
+
+
+def test_a_file_with_other_bytes_than_expected_is_not_stored(tmp_path: Path) -> None:
+    source = DocumentStore(tmp_path / "one").put(HELLO).path
+    store = DocumentStore(tmp_path / "two")
+
+    with pytest.raises(HashMismatchError):
+        store.put_file(source, expected_sha256=EMPTY_SHA)
+    store.put(b"")
+    with pytest.raises(HashMismatchError):  # also when the expected document is there
+        store.put_file(source, expected_sha256=EMPTY_SHA)
+    assert not store.contains(HELLO_SHA)
+
+
+def test_a_stored_document_gets_a_second_name_not_a_second_copy(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path / "store")
+    path = store.put(HELLO).path
+
+    store.place(HELLO_SHA, tmp_path / "report.xml")
+
+    assert (tmp_path / "report.xml").samefile(path)
+    assert stat.S_IMODE((tmp_path / "report.xml").stat().st_mode) == 0o444
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["report.xml", "store"]
+
+
+def test_where_links_do_not_work_the_bytes_are_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = DocumentStore(tmp_path / "one")
+    source = first.put(HELLO).path
+    link = os.link
+
+    def other_disk(src: Path, dst: Path, **_: object) -> None:
+        if Path(src).suffix != ".tmp":  # the store's own temporary file is on its own disk
+            raise OSError(errno.EXDEV, "cross-device link")
+        link(src, dst)
+
+    monkeypatch.setattr(os, "link", other_disk)
+    first.place(HELLO_SHA, tmp_path / "report.xml")
+    stored = DocumentStore(tmp_path / "two").put_file(source)
+
+    assert (tmp_path / "report.xml").read_bytes() == stored.path.read_bytes() == HELLO
+    assert not (tmp_path / "report.xml").samefile(source)
+    assert not stored.path.samefile(source)
+
+
+def test_a_damaged_document_is_not_given_a_second_name(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path / "store")
+    path = store.put(HELLO).path
+    path.chmod(0o644)
+    path.write_bytes(b"damaged")
+
+    with pytest.raises(CorruptDocumentError):
+        store.place(HELLO_SHA, tmp_path / "report.xml")
+    assert [p.name for p in tmp_path.iterdir()] == ["store"]
+
+
+def test_leftovers_of_killed_writers_are_removed_after_a_day(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path)
+    kept = store.put(HELLO).path
+    names = [".abcd1234.tmp", ".efgh5678.tmp", ".spike-a-one~abcd1234.tmp", "notes.txt"]
+    for name in names:
+        (tmp_path / "tmp" / name).write_bytes(b"half")
+    old = time.time() - 2 * 86400
+    for name in names[1:]:
+        os.utime(tmp_path / "tmp" / name, (old, old))
+    os.utime(kept, (old, old))
+
+    # The first may still be being written; the third is a run's own, which its journal names.
+    assert store.remove_abandoned_temporary_files() == [".efgh5678.tmp"]
+    assert sorted(p.name for p in (tmp_path / "tmp").iterdir()) == sorted(
+        [names[0], names[2], names[3]]
+    )
+    assert store.read(HELLO_SHA) == HELLO

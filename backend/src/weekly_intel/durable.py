@@ -31,6 +31,19 @@ def sync(descriptor: int) -> None:
         os.fsync(descriptor)
 
 
+def replace_file(path: Path, data: bytes) -> None:
+    """Put ``data`` at ``path``, whole or not at all: a failure leaves what was there."""
+    partial = path.with_name(f".{path.name}.partial")
+    try:
+        with partial.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            sync(handle.fileno())
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def sync_directory(directory: Path) -> None:
     """Make the directory's entries durable: a new file, a link or a rename outlives a crash."""
     descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)

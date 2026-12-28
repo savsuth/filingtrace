@@ -6,6 +6,7 @@ here. Expected findings are worked out from the defect, by hand.
 
 from __future__ import annotations
 
+import errno
 import random
 import socket
 from collections.abc import Mapping
@@ -14,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.spike_a_helpers import snapshot_of
+from weekly_intel import durable
 from weekly_intel.extract.filing_taxonomy import FilingTaxonomy, resolve_filing_taxonomy
 from weekly_intel.extract.instance import read_instance_bytes
 from weekly_intel.extract.linkbase_needs import needed_linkbases
@@ -487,6 +490,40 @@ def test_a_downloaded_directory_becomes_part_of_the_library(tmp_path: Path) -> N
         add_documents(library, download, "https://taxonomy.example/2026")
     with pytest.raises(TaxonomyLibraryError, match="URL"):
         add_documents(library, download, "elts")
+
+
+def test_a_document_published_at_two_addresses_is_kept_once(tmp_path: Path) -> None:
+    download, library = tmp_path / "types", tmp_path / "library"
+    download.mkdir()
+    (download / "a.xsd").write_bytes(b"<a/>")
+    assert add_documents(library, download, "https://taxonomy.example/2025") == 1
+    [file] = (library / "files").iterdir()
+    before = file.stat()
+    assert add_documents(library, download, "https://taxonomy.example/2026") == 1
+
+    assert set(TaxonomyLibrary.open(library).values()) == {b"<a/>"}
+    assert [f.stat() for f in (library / "files").iterdir()] == [before]  # not written again
+
+
+def test_a_failed_addition_leaves_the_library_as_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    download, library = tmp_path / "types", tmp_path / "library"
+    download.mkdir()
+    (download / "a.xsd").write_bytes(b"<a/>")
+    add_documents(library, download, "https://taxonomy.example/2025")
+    before = snapshot_of(library)
+    (download / "b.xsd").write_bytes(b"<b/>")
+
+    def full_disk(descriptor: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(durable, "sync", full_disk)
+        with pytest.raises(OSError, match="No space"):
+            add_documents(library, download, "https://taxonomy.example/2025")
+    assert snapshot_of(library) == before
+    assert add_documents(library, download, "https://taxonomy.example/2025") == 1
 
 
 def test_official_documents_are_not_added_to_an_invented_library(tmp_path: Path) -> None:

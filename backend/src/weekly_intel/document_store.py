@@ -19,6 +19,11 @@ Guarantees:
   reported as ``CorruptDocumentError``, never replaced silently. Repair is an operator
   action.
 - **Verified reads.** ``read`` and ``verify`` recompute the hash (and the size, when given).
+- **One copy on disk.** ``place`` gives a document a second name outside the store, and
+  ``put_file`` takes in a read-only file, both by hard link: a collected filing, its package
+  and the ingested document are the same bytes. Every name is read-only, removing one leaves
+  the others, and every read still checks the hash. A file that can still be edited, or is on
+  another filesystem, is copied.
 
 The root must be one filesystem (hard links do not cross filesystems).
 """
@@ -30,16 +35,20 @@ import logging
 import os
 import re
 import tempfile
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 
-from weekly_intel.durable import sync, sync_directory
+from weekly_intel.durable import replace_file, sync, sync_directory
 
 logger = logging.getLogger(__name__)
 
 CHUNK_SIZE = 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_UNOWNED = re.compile(r"\.[a-z0-9_]+\.tmp")  # a temporary file of a writer without a prefix
+ABANDONED = timedelta(days=1)  # no document takes a day to write
 
 
 class DocumentStoreError(Exception):
@@ -101,11 +110,64 @@ class DocumentStore:
         return self.put_stream([data], expected_sha256=expected_sha256)
 
     def put_file(self, source: Path, *, expected_sha256: str | None = None) -> StoredDocument:
-        """Store the bytes of a local file, streamed in chunks."""
+        """Store a local file, without holding it in memory.
+
+        Bytes already stored are verified and not written again. A read-only file on the same
+        filesystem becomes the document itself, by hard link; any other is copied.
+        """
         with source.open("rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            size = handle.tell()
+            if expected_sha256 is not None and digest != _checked(expected_sha256):
+                raise HashMismatchError(f"bytes hash to {digest}, expected {expected_sha256}")
+            if self.contains(digest):
+                self.verify(digest, byte_size=size)
+                return StoredDocument(digest, size, self.path_for(digest), created=False)
+            read_only = not os.fstat(handle.fileno()).st_mode & 0o222
+            if read_only and not source.is_symlink():
+                sync(handle.fileno())
+                if (linked := self._link(source, digest, size)) is not None:
+                    return linked
+            handle.seek(0)
             return self.put_stream(
-                iter(lambda: handle.read(CHUNK_SIZE), b""), expected_sha256=expected_sha256
+                iter(lambda: handle.read(CHUNK_SIZE), b""), expected_sha256=digest
             )
+
+    def place(self, sha256: str, target: Path) -> None:
+        """Give a stored document the name ``target`` too, replacing what is there."""
+        self.verify(sha256)
+        partial = target.with_name(f".{target.name}.partial")
+        partial.unlink(missing_ok=True)
+        try:
+            os.link(self.path_for(sha256), partial)
+            partial.replace(target)
+        except OSError:  # another filesystem, or one without links; a full disk fails again
+            replace_file(target, self.read(sha256))
+        finally:
+            partial.unlink(missing_ok=True)
+
+    def _link(self, source: Path, digest: str, size: int) -> StoredDocument | None:
+        """Make ``source`` the document ``digest``. None if this filesystem cannot link it."""
+        final = self.path_for(digest)
+        final.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(source, final)
+        except OSError:  # as in ``place``, or another writer was first: the copy finds out
+            return None
+        try:
+            self.verify(digest, byte_size=size)
+        except CorruptDocumentError:  # changed since it was hashed: undo the link just made
+            final.unlink()
+            raise
+        self._settle(final)
+        logger.info("stored document %s (%d bytes, linked)", digest, size)
+        return StoredDocument(digest, size, final, created=True)
+
+    def _settle(self, final: Path) -> None:
+        """The new link, and any directory created on the way (sha256/ab/cd), must survive a
+        power loss once the caller records the document in PostgreSQL."""
+        for directory in (final.parent, *final.parents[1:3], self.root):
+            _fsync_directory(directory)
 
     def put_stream(
         self, chunks: Iterable[bytes], *, expected_sha256: str | None = None
@@ -140,10 +202,7 @@ class DocumentStore:
             except FileExistsError:
                 self.verify(digest, byte_size=size)
                 return StoredDocument(digest, size, final, created=False)
-            # The new link, and any directory created on the way (sha256/ab/cd), must
-            # survive a power loss once the caller records the document in PostgreSQL.
-            for directory in (final.parent, *final.parents[1:3], self.root):
-                _fsync_directory(directory)
+            self._settle(final)
             logger.info("stored document %s (%d bytes)", digest, size)
             return StoredDocument(digest, size, final, created=True)
         finally:
@@ -186,6 +245,21 @@ class DocumentStore:
         if not temp_dir.is_dir():
             return []
         return sorted(p for p in temp_dir.iterdir() if p.is_file() and p.suffix == ".tmp")
+
+    def remove_abandoned_temporary_files(self) -> list[str]:
+        """Delete what a killed writer without a prefix left more than a day ago.
+
+        Files of a writer with its own prefix are its business: a run's journal names them.
+        """
+        before = time.time() - ABANDONED.total_seconds()
+        old = [
+            p
+            for p in self.temporary_files()
+            if _UNOWNED.fullmatch(p.name) and p.stat().st_mtime < before
+        ]
+        for path in old:
+            path.unlink()
+        return [path.name for path in old]
 
     def remove_own_temporary_files(self) -> list[str]:
         """Delete leftovers with this writer's prefix. Only safe if no such writer is active."""

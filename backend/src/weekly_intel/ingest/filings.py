@@ -18,7 +18,6 @@ package brings its files. No code here sends a request; SEC access goes through
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -30,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Row, text
 
 from weekly_intel.db.knowledge import ChangeSet
-from weekly_intel.document_store import DocumentStore
+from weekly_intel.document_store import DocumentStore, HashMismatchError
 
 SYNTHETIC_CIK_PREFIX = "99999999"  # the same rule as company.is_synthetic (migration 0003)
 
@@ -209,10 +208,11 @@ def _store_files(
     """Put each file's verified bytes in the store; return the sizes by sha256."""
     sizes: dict[str, int] = {}
     for item in files:
-        data = (directory.path / item.filename).read_bytes()
-        if hashlib.sha256(data).hexdigest() != item.sha256:
-            raise FilingPackageError(f"{directory.path / item.filename} does not match its sha256")
-        sizes[item.sha256] = store.put(data, expected_sha256=item.sha256).byte_size
+        path = directory.path / item.filename
+        try:
+            sizes[item.sha256] = store.put_file(path, expected_sha256=item.sha256).byte_size
+        except HashMismatchError as exc:
+            raise FilingPackageError(f"{path} does not match its sha256") from exc
     return sizes
 
 
