@@ -20,10 +20,11 @@ import yaml
 from tests.conftest import REPO_DIR
 from tests.integration import two_people
 from tests.integration.conftest import synthetic_pipeline
+from tests.integration.own_tags import standard_documents
 from tests.integration.test_universe_growth import run, stand, write
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.spike_a.scope import SPIKE_A
-from weekly_intel.synthetic.taxonomy import standard_documents, write_library
+from weekly_intel.synthetic.taxonomy import write_library
 from weekly_intel.validate.config import EvidenceFileError
 from weekly_intel.validate.report import CompanyReport
 

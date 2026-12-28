@@ -15,7 +15,7 @@ import json
 import os
 import shutil
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -29,6 +29,7 @@ from tests.conftest import REPO_DIR
 from tests.integration import two_people
 from tests.integration.conftest import TODAY
 from tests.integration.helpers import scalar
+from tests.integration.own_tags import standard_documents, write_filing
 from tests.spike_a_helpers import (
     CORPUS,
     REAL_IDENTITY,
@@ -63,9 +64,8 @@ from weekly_intel.spike_a.scope import (
     companyfacts_url,
     submissions_url,
 )
-from weekly_intel.synthetic import dataset
 from weekly_intel.synthetic.dataset import COMPANIES, SyntheticCompany
-from weekly_intel.synthetic.taxonomy import standard_documents, write_library
+from weekly_intel.synthetic.taxonomy import write_library
 
 pytestmark = pytest.mark.db
 
@@ -102,7 +102,6 @@ CAST = (
     posing("CAT", 0),
     posing("JPM", 5),
 )
-WRITTEN: Callable[..., Any] = dataset._write_filing  # pyright: ignore[reportPrivateUsage]
 
 
 def published(company: Posing, root: Path) -> dict[str, bytes]:
@@ -111,7 +110,7 @@ def published(company: Posing, root: Path) -> dict[str, bytes]:
     rows: list[Mapping[str, Any]] = []
     documents: dict[str, bytes] = {companyfacts_url(cik): CORPUS[companyfacts_url(cik)]}
     for index in range(4, len(company.revenue)):
-        WRITTEN(company, index, root)
+        write_filing(company, index, root)
     for manifest in sorted((root / cik).glob("*/filing.json")):
         package = json.loads(manifest.read_text())
         accession = package["accession_no"]
@@ -633,7 +632,7 @@ def test_six_companies_from_one_collection_to_validated_figures(
     for company in CAST:
         ticker = company.stands_for.ticker
         filings = [
-            WRITTEN(company, index, tmp_path / "again", figures)
+            write_filing(company, index, tmp_path / "again", figures)
             for index in range(4, len(company.revenue))
             if (ticker, company.bounds(index)[1]) in readable
         ]

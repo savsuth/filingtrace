@@ -1,8 +1,7 @@
 # Canonical concepts, the XBRL tags expected to report them, and metric definitions.
 #
-# The tag lists are expectations, not findings: none has been checked against a real filing
-# yet (spike A). A company whose filings use another tag shows "not reported" until a company
-# list is added under concept_overrides. A tag is never guessed.
+# The tag lists are expectations. A company whose filings use another tag shows "not reported"
+# until a company list is added under concept_overrides. A tag is never guessed.
 #
 # A formula works on discrete fiscal quarters. "revenue[-4]" is the same quarter one year
 # earlier; balance sheet items are read at the end of the quarter. Only + - * / and whole
@@ -77,6 +76,23 @@ concept_map:
 # Per ticker: replaces the archetype list for that one canonical concept.
 concept_overrides:
   WMT: {revenue: [us-gaap:Revenues]}
+  # The rest were read from the filings of September 2023 to December 2026.
+  ORCL:
+    # The 10-K also tags us-gaap:Revenues, with the same amount. One tag for all periods lets the
+    # fourth quarter be worked out.
+    revenue: [us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax]
+    # "Notes payable and other borrowings", current and non-current. In each 10-K the two add up
+    # to the total debt of the notes.
+    debt_current: [us-gaap:NotesPayableCurrent]
+    long_term_debt: [us-gaap:LongTermNotesAndLoans]
+  CAT:
+    # "Profit attributable to common stockholders". NetIncomeLoss is not tagged.
+    net_income: [us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic]
+    # "Total shareholders' equity", with noncontrolling interests of 9 million dollars at most.
+    stockholders_equity: [us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest]
+  JPM:
+    # "Total net revenue". The 10-K also tags us-gaap:Revenues, with the same amount.
+    revenue: [us-gaap:RevenuesNetOfInterestExpense]
 
 # direction: whether a higher value is usually better (up), worse (down) or neither (none).
 metrics:

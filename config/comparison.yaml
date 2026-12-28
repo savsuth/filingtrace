@@ -16,15 +16,14 @@ table:
   - title: Cash flow
     rows: [operating_cash_flow, capital_expenditure, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
   - title: Balance sheet
-    rows: [cash_and_equivalents, total_debt, net_debt, receivables, inventory]
+    rows: [cash_and_equivalents, long_term_debt, total_debt, net_debt, debt_to_equity, receivables, inventory]
   - title: Investment
     rows: [research_and_development, rnd_intensity, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy]
   - title: Banking
     rows: [net_interest_income, net_interest_income_growth_yoy, credit_loss_provision, credit_cost_ratio, noninterest_expense, efficiency_ratio, deposits]
 
 # limited: shown and ranked, with the reason. excluded: shown, never ranked or counted.
-# These follow from how each company prints its statements. Read them again beside the first
-# filings of a company, and correct them here.
+# These follow from how each company prints its statements.
 limits:
   - companies: [JPM]
     measures: [revenue, revenue_growth_yoy, revenue_growth_qoq, revenue_growth_2y, revenue_growth_3y]
@@ -50,12 +49,20 @@ limits:
     measures: [cash_and_equivalents, net_debt]
     use: limited
     why: Cash and equivalents leave out marketable securities, so the money at hand is larger and the net debt smaller than shown.
+  - companies: [MSFT, ORCL]
+    measures: [capital_expenditure, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
+    use: limited
+    why: Capital expenditure is cash paid. Equipment under finance leases is left out.
+  - companies: [AMZN]
+    measures: [receivables]
+    use: limited
+    why: Amazon's line is accounts receivable, net and other.
   - companies: [CAT]
-    measures: [total_debt, net_debt, receivables]
+    measures: [long_term_debt, total_debt, net_debt, debt_to_equity, receivables]
     use: excluded
     why: Caterpillar's balance sheet includes its lending business, which borrows in order to lend.
   - companies: [CAT]
-    measures: [revenue, operating_margin, capital_expenditure, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
+    measures: [revenue, gross_margin, operating_margin, capital_expenditure, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
     use: limited
     why: Consolidated figures include Caterpillar's lending business, and equipment bought to lease to others is a separate line.
 
@@ -81,7 +88,7 @@ themes:
     companies: [NVDA, AMD, AVGO, QCOM, TXN, INTC]
     signals: [revenue_growth_yoy, inventory_growth_gap_yoy]
   - key: margin_pressure
-    name: Margin pressure
+    name: Margin pressure or relief
     companies: [NVDA, MSFT, AMZN, ORCL, CAT]
     signals: [gross_margin, operating_margin]
   - key: cash_conversion

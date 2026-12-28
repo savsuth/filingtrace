@@ -21,12 +21,12 @@ from sqlalchemy import text
 
 from tests.conftest import REPO_DIR
 from tests.integration import two_people
+from tests.integration.own_tags import standard_documents, write_filing
 from weekly_intel.api.queries import evidence
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.spike_a.scope import SPIKE_A, check_universe
-from weekly_intel.synthetic import dataset
 from weekly_intel.synthetic.dataset import COMPANIES, SyntheticCompany
-from weekly_intel.synthetic.taxonomy import standard_documents, write_library
+from weekly_intel.synthetic.taxonomy import write_library
 from weekly_intel.universe import load_universe
 from weekly_intel.universe_report import render_universe
 from weekly_intel.validate.config import load_rules
@@ -35,7 +35,6 @@ from weekly_intel.validate.report import CompanyReport, ValidationReport
 pytestmark = pytest.mark.db
 
 LATER = date(2027, 6, 30)
-WRITE: Any = dataset._write_filing  # pyright: ignore[reportPrivateUsage]
 MONTH_YEARS = {"1231": date(2024, 1, 1), "0630": date(2023, 7, 1), "0531": date(2023, 6, 1),
                "0131": date(2023, 2, 1), "0930": date(2023, 10, 1)}  # fmt: skip
 
@@ -60,7 +59,7 @@ def write(company: Stand, indices: Sequence[int], out: Path) -> dict[int, dict[s
     """Filing packages as a collection would leave them; returns what each page prints."""
     figures = {f.key for f in load_rules(REPO_DIR / "config").figures if f.concept is not None}
     printed: dict[int, dict[str, Any]] = {
-        index: WRITE(company, index, out, figures) for index in indices
+        index: write_filing(company, index, out, figures) for index in indices
     }
     for path in (out / company.cik).glob("*/filing.json"):
         package = json.loads(path.read_text())
