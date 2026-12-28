@@ -217,7 +217,7 @@ def test_supported_claims_are_stored_and_the_rest_dropped(computed: Pipeline) ->
             ),
             {"b": briefing.id},
         ).one()
-    assert tuple(call) == ("claude-opus-5-6", "test-double", "synthesis/3", True, 100, 1)
+    assert tuple(call) == ("claude-opus-5-6", "test-double", "synthesis/4", True, 100, 1)
 
     again = computed.briefing(WEEK, gateway=gateway)
     assert again.id == briefing.id

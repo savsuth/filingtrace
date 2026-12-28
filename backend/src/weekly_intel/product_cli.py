@@ -313,9 +313,11 @@ def cmd_company_report(args: argparse.Namespace) -> int:
         return 1
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.md").write_text(report.markdown, encoding="utf-8")
+    data = report.written.model_dump_json(indent=1) + "\n"
+    (out / "report.json").write_text(data, encoding="utf-8")  # for the page that shows it
     (out / "evidence.md").write_text(report.evidence, encoding="utf-8")
     (out / "cross-checks.md").write_text(render_cross_checks(report.checks), encoding="utf-8")
-    print(f"ok: report.md, evidence.md and cross-checks.md written to {out}")
+    print(f"ok: report.md, report.json, evidence.md and cross-checks.md written to {out}")
     wrong = [c for c in report.checks if c.status == "DIFFERS"]
     for c in wrong:
         print(f"differs: {c.accession_no} {c.name} {c.span[1]}, page {c.page}", file=sys.stderr)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -12,7 +13,15 @@ from pydantic import ValidationError
 
 from tests.conftest import REPO_DIR
 from weekly_intel.analyze.config import load_metrics
-from weekly_intel.publish.company import Cell, Company, Note, NotesError, check_note
+from weekly_intel.publish.company import (
+    Cell,
+    Company,
+    CompanyNotes,
+    Note,
+    NotesError,
+    check_note,
+    check_writing,
+)
 from weekly_intel.publish.segments import is_segment
 from weekly_intel.validate.config import load_rules
 from weekly_intel.validate.crosscheck import CrossCheck, table_rows
@@ -207,6 +216,64 @@ READING = {"label": "interpretation", "confidence": "low"}
 def test_a_note_its_sources_do_not_bear_out_is_refused(given: Note, message: str) -> None:
     with pytest.raises(NotesError, match=message):
         check_note(given, PAGES, company())
+
+
+TABLE = {
+    "10-Q": "In the third quarter of fiscal year 2026 three customers bought more.\n(In millions)\n"
+    "Securities $ 65,528 $ 43,050 $ 97 2027"
+}
+
+
+def on_table(text: str, **changes: Any) -> Note:
+    cite = {"document": "10-Q", "page": 1, "find": "three customers"}
+    return note(text, cites=[cite], **changes)
+
+
+@pytest.mark.parametrize("amount", ["$65.5 billion", "$65,528 million", "$43.05 billion"])
+def test_an_amount_may_carry_the_unit_that_its_table_prints_apart(amount: str) -> None:
+    assert check_note(on_table(f"Securities were {amount}."), TABLE, company())
+
+
+@pytest.mark.parametrize(
+    "amount",
+    ["$65.6 billion", "$65.5 million", "$66 billion", "$97 million", "$2.03 billion"],
+)
+def test_another_amount_or_unit_is_refused(amount: str) -> None:
+    with pytest.raises(NotesError, match="do not show"):
+        check_note(on_table(f"Securities were {amount}."), TABLE, company())
+
+
+def test_a_period_is_one_that_the_sources_speak_of() -> None:
+    assert check_note(on_table("Three customers bought more in Q3 FY2026."), TABLE, company())
+    for period in ("Q2 FY2026", "Q3 FY2027"):
+        with pytest.raises(NotesError, match=f"do not speak of {period}"):
+            check_note(on_table(f"Three customers bought more in {period}."), TABLE, company())
+
+
+def test_a_difference_of_two_rates_is_in_percentage_points() -> None:
+    gap = {("growth_gap", "Q3 FY2026"): Cell(Decimal("0.395"), "ratio", "M8")}
+    given = note(
+        "The gap was 39.5 percentage points.", cites=[], figures=["growth_gap Q3 FY2026"], **READING
+    )
+    one = replace(company(), cells=gap)
+    assert check_note(given, {}, replace(one, differences=frozenset({"growth_gap"}))) == ("M8",)
+    with pytest.raises(NotesError, match=r"do not show 39\.5 percentage points"):
+        check_note(given, {}, one)
+
+
+def test_a_section_opens_with_one_lead_and_says_nothing_twice() -> None:
+    def problems(*notes: Note) -> list[str]:
+        documents = {"10-Q": {"title": "Q3", "accession_no": "1"}}
+        return check_writing(
+            CompanyNotes.model_validate(
+                {"ticker": "X", "written_by": "a test", "documents": documents, "notes": notes}
+            )
+        )
+
+    opening = note("Revenue rose.", lead=True)
+    assert problems(opening, note("Costs fell.")) == []
+    assert "section 8 has 0 notes marked `lead`" in problems(note("Costs fell."))[0]
+    assert "said twice" in problems(opening, note("Costs fell. Revenue rose."))[0]
 
 
 def test_a_note_cannot_rest_on_a_contradicted_figure() -> None:

@@ -3,8 +3,9 @@
 # Each note names a document, a page of its PDF and a few words of that page. The command refuses
 # the whole file if the words are not there, or if a number is on no cited page and in no stored
 # figure named here. It cannot tell whether a page was read rightly: a person has to.
+# How they are written: docs/editorial-standard.md, checked in part by the command as well.
 ticker: NVDA
-written_by: Claude (an AI model) on 2026-12-28, and reviewed by no person
+written_by: Claude (an AI model) on 2026-12-28
 documents:
   10-Q Q3 FY2026:
     title: Quarterly report for October 26, 2025
@@ -29,21 +30,66 @@ documents:
 notes:
 - section: 1
   label: fact
-  text: 'NVIDIA sells accelerated computing platforms: processors, networking, systems and software.
-    It reports a Compute & Networking segment (data center, networking, automotive) and a Graphics segment
-    (GPUs for gaming, PCs and workstations).'
+  lead: true
+  text: NVIDIA reported revenue of $115.8 billion, operating income of $77.5 billion and net income of
+    $65.3 billion in Q3 FY2027. Revenue rose 103% from a year earlier and 20% from the previous quarter.
+    At the end of the quarter, the company held $53.5 billion of cash, cash equivalents and marketable
+    debt securities against $32.4 billion of debt.
   cites:
   - document: 10-Q Q3 FY2027
-    page: 24
-    find: The Compute & Networking segment includes our Data Center
-  - document: 10-K FY2026
-    page: 5
-    find: Our platforms address four large markets
+    page: 33
+    find: Third Quarter of Fiscal Year 2027 Summary
+  - document: 10-Q Q3 FY2027
+    page: 37
+    find: Cash, cash equivalents, and marketable debt securities
+  - document: 10-Q Q3 FY2027
+    page: 18
+    find: Net carrying amount
+- section: 1
+  label: interpretation
+  text: Profitability improved alongside growth. Operating income rose 115% from a year earlier, faster
+    than revenue, mainly because operating expenses increased more slowly, by 57%. Operating margin consequently
+    reached 66.9%, compared with 63.2% a year earlier.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 33
+    find: Third Quarter of Fiscal Year 2027 Summary
+  figures:
+  - operating_margin Q3 FY2027
+  - operating_margin Q3 FY2026
+  confidence: high
+- section: 1
+  label: interpretation
+  text: NVIDIA's results depend largely on a single market. Data Center generated $107.6 billion of the
+    $115.8 billion of revenue in Q3 FY2027, so demand, supply and customer finances in that market largely
+    determine the other results in this report.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 33
+    find: Data Center revenue was $107.6 billion
+  confidence: high
+- section: 1
+  label: interpretation
+  text: The main financial risks concern cash collection and commitments. Accounts receivable grew faster
+    than revenue over the year, supply and capacity commitments reached $390 billion, and NVIDIA has agreed
+    to support obligations of its partners. These exposures would weigh more heavily if spending on AI
+    infrastructure slowed. In addition, the control weaknesses described below bear on every figure in
+    this report.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 30
+    find: supply and capacity commitments to $390 billion
+  - document: 10-Q Q3 FY2027
+    page: 40
+    find: These material weaknesses did not result in a misstatement
+  figures:
+  - receivables_growth_gap_yoy Q3 FY2027
+  confidence: medium
 - section: 1
   label: fact
-  text: 'Read every figure here with this in mind: NVIDIA concluded that its disclosure controls were
-    not effective at October 25, 2026, because of material weaknesses in internal control over financial
-    reporting. It says they caused no misstatement of its earlier statements or of this quarter''s.'
+  text: NVIDIA concluded that its disclosure controls were not effective at 25 October 2026 because of
+    material weaknesses in internal control over financial reporting. It states that these weaknesses
+    did not cause a misstatement in its earlier financial statements or in those for Q3 FY2027.
   cites:
   - document: 10-Q Q3 FY2027
     page: 39
@@ -53,33 +99,86 @@ notes:
     find: These material weaknesses did not result in a misstatement
 - section: 1
   label: interpretation
-  text: NVIDIA's results now rest on one business. Data Center was $107.6 billion of $115.8 billion
-    of revenue in the latest quarter, so its demand, supply and customers decide nearly everything else
-    in this report.
+  text: The next annual report is the main checkpoint. It should show whether gross margin has fallen
+    into the guided range of 71.0% to 72.0%, whether receivables are being collected at the pace of sales,
+    and whether the control weaknesses have been remediated.
+  cites:
+  - document: CFO commentary Q3 FY2027
+    page: 5
+    find: Revenue is expected to be $130.0 billion, plus or minus 3%
+  - document: 10-Q Q3 FY2027
+    page: 41
+    find: we will not consider the material weaknesses remediated until
+  figures:
+  - receivables_growth_gap_yoy Q3 FY2027
+  confidence: medium
+- section: 1
+  label: fact
+  text: NVIDIA supplies accelerated computing platforms that combine processors, networking, systems and
+    software. It reports two segments. Compute & Networking covers data center, networking and automotive
+    products. Graphics covers GPUs for gaming, PCs and workstations.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 24
+    find: The Compute & Networking segment includes our Data Center
+  - document: 10-K FY2026
+    page: 5
+    find: Our platforms address four large markets
+- section: 2
+  label: interpretation
+  lead: true
+  text: Growth came mainly from Data Center, where revenue rose 110% from a year earlier, compared with
+    42% for Edge Computing. Its durability therefore depends mainly on data center customers and on their
+    ability to finance new capacity.
   cites:
   - document: 10-Q Q3 FY2027
     page: 33
-    find: Data Center revenue was $107.6 billion
-  confidence: high
+    find: Revenue by Market Platform (1) (2)
+  - document: 10-Q Q3 FY2027
+    page: 30
+    find: access to capital
+  confidence: medium
 - section: 2
   label: fact
-  text: NVIDIA attributes the growth of the latest quarter to the introduction of Rubin systems, standalone
-    Vera CPUs and continued growth of Blackwell Ultra.
+  text: NVIDIA attributes the growth in Data Center revenue to the introduction of Rubin systems, sales
+    of standalone Vera CPUs and the continued growth of Blackwell Ultra.
   cites:
   - document: 10-Q Q3 FY2027
     page: 33
     find: driven by the introduction of our Rubin infrastructure
 - section: 2
   label: fact
-  text: AI Clouds, Industrial, & Enterprise revenue rose 195% over the year and Hyperscale revenue 71%.
+  text: 'AI Clouds, Industrial, & Enterprise revenue rose 195% from a year earlier, compared with 71%
+    for Hyperscale. Measured against the previous quarter, the order reversed: Hyperscale revenue rose
+    23% and AI Clouds, Industrial, & Enterprise revenue 18%.'
   cites:
   - document: 10-Q Q3 FY2027
     page: 33
     find: Revenue by Market Platform (1) (2)
 - section: 2
+  label: interpretation
+  text: The fastest growth over the year came from the customer group that includes neoclouds, which NVIDIA
+    says currently lack investment-grade financing capacity. NVIDIA reports that neoclouds have faced
+    delays in raising capital and in completing sites, whereas it expects large cloud providers to keep
+    securing capacity independently. Growth from the first group may therefore be less secure.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 30
+    find: neoclouds in particular have experienced
+  - document: 10-Q Q3 FY2027
+    page: 33
+    find: Revenue by Market Platform (1) (2)
+  - document: 10-Q Q3 FY2027
+    page: 30
+    find: investment-grade financing capacity
+  - document: 10-Q Q3 FY2027
+    page: 30
+    find: We expect our large cloud service
+  confidence: medium
+- section: 2
   label: fact
-  text: Data Center Hopper products brought in $2.4 billion of revenue from China in the quarter. In
-    November 2026 NVIDIA said it no longer ships H200 products into the China market.
+  text: Data Center Hopper products generated $2.4 billion of revenue from China in the quarter. In November
+    2026, NVIDIA announced that it was no longer shipping H200 products into the China market.
   cites:
   - document: 10-Q Q3 FY2027
     page: 33
@@ -89,56 +188,71 @@ notes:
     find: we are no longer shipping H200 into the China market
 - section: 2
   label: interpretation
-  text: The fastest growth comes from the customer group that includes neoclouds, which NVIDIA itself
-    says face delays in raising capital and in completing sites. That growth is less secure than growth
-    from large cloud companies.
-  cites:
-  - document: 10-Q Q3 FY2027
-    page: 30
-    find: neoclouds in particular have experienced
-  - document: 10-Q Q3 FY2027
-    page: 33
-    find: Revenue by Market Platform (1) (2)
-  confidence: medium
-- section: 2
-  label: interpretation
-  text: Part of the jump in revenue from customers headquartered in China is unlikely to repeat, because
-    the Hopper shipments behind it have stopped.
+  text: Part of the increase in revenue from customers headquartered in China is unlikely to recur. That
+    revenue rose to $11.05 billion from $2.97 billion a year earlier, and the Hopper shipments that contributed
+    to it have stopped.
   cites:
   - document: 10-Q Q3 FY2027
     page: 31
     find: we are no longer shipping H200 into the China market
+  - document: 10-Q Q3 FY2027
+    page: 26
+    find: China (including Hong Kong) (4)
   confidence: medium
 - section: 3
-  label: fact
-  text: Diluted earnings per share for the quarter ended January 25, 2026 were $1.76. The next report
-    prints this as a comparison. The filed data has no fact for it and earnings per share cannot be
-    subtracted, so the table shows n/a.
+  label: interpretation
+  lead: true
+  text: This section separates operating performance from investment gains. Operating margin rose in every
+    quarter from Q3 FY2026 (63.2%) to Q3 FY2027 (66.9%). Net margin, by contrast, peaked at 71.5% in Q1
+    FY2027 and then fell to 56.4%.
+  cites: []
+  figures:
+  - operating_margin Q3 FY2026
+  - operating_margin Q4 FY2026
+  - operating_margin Q1 FY2027
+  - operating_margin Q2 FY2027
+  - operating_margin Q3 FY2027
+  - net_margin Q1 FY2027
+  - net_margin Q2 FY2027
+  - net_margin Q3 FY2027
+  confidence: high
+- section: 3
+  label: interpretation
+  text: Slower growth in operating expenses than in revenue explains most of the increase in operating
+    margin over the year. The increases were 57% and 103%, so operating expenses absorbed a smaller share
+    of revenue. Gross margin contributed less, rising from 73.4% to 74.8%.
   cites:
+  - document: 10-Q Q3 FY2027
+    page: 33
+    find: Third Quarter of Fiscal Year 2027 Summary
+  figures:
+  - operating_margin Q3 FY2027
+  - gross_margin Q3 FY2027
+  confidence: high
+- section: 3
+  label: fact
+  text: Gross margin was 60.5% in Q1 FY2026, a quarter that included a $4.5 billion charge for excess
+    H20 inventory and purchase obligations.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 35
+    find: Gross margin for the first nine months of fiscal year 2026 was also impacted
   - document: 10-Q Q1 FY2027
     page: 24
     find: First Quarter of Fiscal Year 2027 Summary
 - section: 3
   label: fact
-  text: The low gross margin of the first quarter of fiscal year 2026 reflects a $4.5 billion charge
-    for H20 inventory and purchase obligations.
-  cites:
-  - document: 10-Q Q3 FY2027
-    page: 35
-    find: Gross margin for the first nine months of fiscal year 2026 was also impacted
-- section: 3
-  label: fact
-  text: Gains from equity securities added $25.5 billion before tax in the first nine months of fiscal
-    year 2027, against income of $1.8 billion from them in the latest quarter.
+  text: Gains from equity securities added $25.5 billion to income before tax in the first nine months
+    of FY2027. Only $1.8 billion of that amount arose in Q3 FY2027.
   cites:
   - document: 10-Q Q3 FY2027
     page: 36
     find: Gains from equity securities, net, for the third quarter
 - section: 3
   label: interpretation
-  text: Net margin has not been a clean guide to the business. At 71.5% in Q1 FY2027 it stood above
-    the operating margin of 65.6%, which only income from outside operations can explain. Operating
-    margin shows the trend better.
+  text: Net margin is a poor guide to operating performance over this period. In Q1 FY2027 it stood at
+    71.5%, above the operating margin of 65.6%, which is possible only when income from outside operations
+    is added. Its later decline is consistent with smaller investment gains rather than with weaker operations.
   cites:
   - document: 10-Q Q3 FY2027
     page: 36
@@ -148,47 +262,53 @@ notes:
   - operating_margin Q1 FY2027
   confidence: high
 - section: 3
+  label: fact
+  text: Diluted earnings per share were $1.76 for the quarter ended 25 January 2026, according to the
+    comparison printed in the following quarterly report. The table shows n/a for that quarter because
+    the filed data contains no such fact, and quarterly earnings per share cannot be derived by subtraction.
+  cites:
+  - document: 10-Q Q1 FY2027
+    page: 24
+    find: First Quarter of Fiscal Year 2027 Summary
+- section: 4
   label: interpretation
-  text: The rise in operating margin over the year owes much to operating expenses, up 57% while revenue
-    rose 103%. Gross margin added a smaller part.
+  lead: true
+  text: Operations funded both investment and share repurchases in the quarter. Operating cash flow of
+    $48.3 billion exceeded the combined total of $4.4 billion of capital expenditure and $22.2 billion
+    of repurchases. The open question is how much of future profit converts into cash while receivables
+    grow faster than revenue.
   cites:
   - document: 10-Q Q3 FY2027
-    page: 33
-    find: Third Quarter of Fiscal Year 2027 Summary
+    page: 37
+    find: we repurchased 100 million and 303 million shares
   figures:
-  - operating_margin Q3 FY2027
-  - gross_margin Q3 FY2027
-  confidence: high
+  - operating_cash_flow Q3 FY2027
+  - capital_expenditure Q3 FY2027
+  - receivables_growth_gap_yoy Q3 FY2027
+  confidence: medium
 - section: 4
   label: fact
-  text: NVIDIA says an increase in accounts receivable held back operating cash flow in the first nine
-    months, due to extended payment terms on large multi-quarter agreements with certain investment-grade
-    customers.
+  text: NVIDIA states that the timing of federal cash tax payments also affected the increase in operating
+    cash flow from the previous quarter.
+  cites:
+  - document: CFO commentary Q3 FY2027
+    page: 5
+    find: increase was also impacted by the timing of federal cash tax payments
+- section: 4
+  label: fact
+  text: Higher revenue increased operating cash flow in the first nine months of FY2027, but a rise in
+    accounts receivable offset part of the gain. NVIDIA attributes that rise to extended payment terms
+    on large multi-quarter agreements with certain investment-grade customers.
   cites:
   - document: 10-Q Q3 FY2027
     page: 37
     find: partially offset by an increase in accounts receivable
 - section: 4
-  label: fact
-  text: NVIDIA spent $22.2 billion on repurchases of its shares in the third quarter and $62.1 billion
-    in the first nine months of fiscal year 2027. The remaining authorization was $227.3 billion.
-  cites:
-  - document: 10-Q Q3 FY2027
-    page: 37
-    find: we repurchased 100 million and 303 million shares
-- section: 4
-  label: fact
-  text: Free cash flow here is operating cash flow less capital expenditure. NVIDIA's own measure also
-    subtracts principal payments on property, equipment and intangible assets, so its figure can be
-    lower.
-  cites:
-  - document: CFO commentary Q3 FY2027
-    page: 5
-    find: Free cash flow is calculated as GAAP net cash provided by operating
-- section: 4
   label: interpretation
-  text: Over the last year operating cash flow was 0.7x net income. Investment gains that bring no cash
-    and slower collection from customers both point that way, and the second is the one to watch.
+  text: Operating cash flow over the trailing twelve months was 0.7x net income, so reported profit exceeded
+    the cash that operations generated. Investment gains raise net income without adding to operating
+    cash flow, and higher receivables delay collection. The effect of receivables deserves closer attention
+    because it depends on customers rather than on market values.
   cites:
   - document: 10-Q Q3 FY2027
     page: 37
@@ -199,18 +319,76 @@ notes:
   figures:
   - cash_conversion_ttm Q3 FY2027
   confidence: medium
+- section: 4
+  label: fact
+  text: NVIDIA repurchased $22.2 billion of its shares in Q3 FY2027 and $62.1 billion in the first nine
+    months of FY2027. A repurchase authorization of $227.3 billion remained at the end of the quarter.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 37
+    find: we repurchased 100 million and 303 million shares
+- section: 4
+  label: fact
+  text: In this report, free cash flow is operating cash flow less capital expenditure. NVIDIA's own measure
+    also deducts principal payments on property, equipment and intangible assets, so its figure can be
+    lower.
+  cites:
+  - document: CFO commentary Q3 FY2027
+    page: 5
+    find: Free cash flow is calculated as GAAP net cash provided by operating
+- section: 5
+  label: interpretation
+  lead: true
+  text: NVIDIA remains liquid, with current assets at 4.1x current liabilities. The composition of its
+    assets has changed, however. Receivables, inventory and holdings in other companies have all grown
+    since the last annual report, which ties more of the balance sheet to customers and to the AI sector.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 6
+    find: Condensed Consolidated Balance Sheets (In millions
+  - document: 10-Q Q3 FY2027
+    page: 48
+    find: Our investments are concentrated in the AI ecosystem
+  figures:
+  - current_ratio Q3 FY2027
+  confidence: medium
 - section: 5
   label: fact
-  text: 'Cash alone understates liquidity: NVIDIA held $53.5 billion of cash, cash equivalents and marketable
-    debt securities, and $44.2 billion of marketable equity securities.'
+  text: Days sales outstanding, a measure of how long customers take to pay, rose to 64 days from 60 days
+    in the previous quarter. NVIDIA attributes the increase to the timing of shipments during the Rubin
+    launch and to extended payment terms on large, multi-quarter agreements.
+  cites:
+  - document: CFO commentary Q3 FY2027
+    page: 4
+    find: 64 days sales outstanding
+  - document: CFO commentary Q3 FY2027
+    page: 4
+    find: shipment linearity from our Rubin launch
+- section: 5
+  label: interpretation
+  text: Cash collection deserves attention. Accounts receivable grew faster than revenue over the year,
+    with a gap of 39.5 percentage points between the growth rates. Extended payment terms delay cash receipts,
+    although NVIDIA also cites shipment timing and describes the customers concerned as investment-grade.
+    A gap that persisted after the Rubin launch would point to payment terms rather than timing.
+  cites:
+  - document: CFO commentary Q3 FY2027
+    page: 4
+    find: extended payment terms on large, multi-quarter agreements
+  figures:
+  - receivables_growth_gap_yoy Q3 FY2027
+  confidence: high
+- section: 5
+  label: fact
+  text: Cash is only part of NVIDIA's liquidity. The company held $53.5 billion of cash, cash equivalents
+    and marketable debt securities, and a further $44.2 billion of marketable equity securities.
   cites:
   - document: 10-Q Q3 FY2027
     page: 37
     find: as well as $44.2 billion of marketable equity securities
 - section: 5
   label: fact
-  text: NVIDIA issued $25.0 billion of senior unsecured notes in June 2026, which explains the step
-    up in debt, and repaid its 3.20% notes due 2026 in the third quarter.
+  text: NVIDIA issued $25.0 billion of senior unsecured notes in June 2026, which accounts for the increase
+    in debt over the year. It repaid its 3.20% notes due 2026 in Q3 FY2027.
   cites:
   - document: 10-Q Q3 FY2027
     page: 19
@@ -220,37 +398,19 @@ notes:
     find: We repaid the 3.20% Notes Due 2026
 - section: 5
   label: fact
-  text: Non-marketable securities, mainly stakes in private companies, stood at 65,528 on the balance
-    sheet (in millions of dollars), against 22,251 at January 25, 2026.
+  text: Non-marketable securities, which are mainly stakes in private companies, stood at $65.5 billion
+    at 25 October 2026, compared with $22.3 billion at 25 January 2026.
   cites:
   - document: 10-Q Q3 FY2027
     page: 6
     find: Condensed Consolidated Balance Sheets (In millions
 - section: 5
-  label: fact
-  text: Accounts receivable equaled 64 days of sales, up from 60 days a quarter earlier.
-  cites:
-  - document: CFO commentary Q3 FY2027
-    page: 4
-    find: 64 days sales outstanding
-- section: 5
   label: interpretation
-  text: Customers are taking longer to pay. Receivables grew faster than revenue over the year, a gap
-    of 39.5% between the growth rates, and NVIDIA confirms longer terms for some large agreements. That
-    is weaker cash quality, though the customers named are investment-grade.
-  cites:
-  - document: CFO commentary Q3 FY2027
-    page: 4
-    find: extended payment terms on large, multi-quarter agreements
-  figures:
-  - receivables_growth_gap_yoy Q3 FY2027
-  confidence: high
-- section: 5
-  label: interpretation
-  text: The balance sheet shows only a small part of what NVIDIA has promised. Future commitments of
-    518 and support for partners' obligations of up to 118.0 (both in billions of dollars) compare with
-    total debt of $32.4 billion. Most depend on conditions or are spread over years, so they are not
-    debt, but they would weigh heavily if demand fell.
+  text: NVIDIA's commitments are far larger than its recorded debt. Future commitments of $518 billion
+    and support for partners' obligations of up to $118.0 billion compare with total debt of $32.4 billion.
+    These amounts are not recorded as debt; payments extend over several years, and many depend on conditions.
+    They exclude $32 billion of conditional cloud service commitments with neoclouds. All would become
+    a heavier burden if demand weakened.
   cites:
   - document: 10-Q Q3 FY2027
     page: 19
@@ -258,49 +418,48 @@ notes:
   - document: 10-Q Q3 FY2027
     page: 20
     find: maximum gross exposure related to our guarantees
+  - document: 10-Q Q3 FY2027
+    page: 30
+    find: totaled $32 billion as of October 25, 2026
   figures:
   - total_debt Q3 FY2027
   confidence: medium
 - section: 6
+  label: interpretation
+  lead: true
+  text: Management expects revenue to increase again in Q4 FY2027, but at a lower gross margin. The guidance
+    leaves open whether the change to Rubin systems reduces profitability only during the launch or for
+    longer.
+  cites:
+  - document: CFO commentary Q3 FY2027
+    page: 5
+    find: Revenue is expected to be $130.0 billion, plus or minus 3%
+  - document: CFO commentary Q3 FY2027
+    page: 2
+    find: the initial Rubin ramp
+  confidence: medium
+- section: 6
   label: fact
-  text: 'Guidance for the fourth quarter of fiscal 2027: revenue of $130.0 billion, plus or minus 3%,
-    with an additional week in the quarter and no Data Center compute revenue from China assumed.'
+  text: For Q4 FY2027, NVIDIA expects revenue of $130.0 billion, plus or minus 3%. The quarter includes
+    an additional week, and the outlook assumes no Data Center compute revenue from China.
   cites:
   - document: CFO commentary Q3 FY2027
     page: 5
     find: Revenue is expected to be $130.0 billion, plus or minus 3%
 - section: 6
   label: fact
-  text: 'Guidance for the same quarter: gross margin between 71.0% and 72.0%, and operating expenses
-    of approximately $11.0 billion under GAAP.'
+  text: For the same quarter, NVIDIA expects a gross margin of 71.0% to 72.0% and operating expenses of
+    approximately $11.0 billion, both under GAAP.
   cites:
   - document: CFO commentary Q3 FY2027
     page: 5
     find: Revenue is expected to be $130.0 billion, plus or minus 3%
-- section: 6
-  label: fact
-  text: The guidance comes from the CFO commentary published by NVIDIA. That document is not one of
-    the filings that were loaded; its figures are used only in these notes.
-  cites:
-  - document: CFO commentary Q3 FY2027
-    page: 1
-    find: CFO Commentary on Third Quarter Fiscal 2027 Results
-- section: 6
-  label: fact
-  text: Management says demand continues to outpace supply and that production shipments of Rubin systems
-    began in the third quarter.
-  cites:
-  - document: 10-Q Q3 FY2027
-    page: 29
-    find: With demand continuing to outpace supply
-  - document: 10-Q Q3 FY2027
-    page: 29
-    find: we commenced production shipments to customers of our next-generation
 - section: 6
   label: interpretation
-  text: The guided gross margin of 71.0% to 72.0% is clearly below the 74.8% just reported. The outlook
-    gives no reason. NVIDIA tied the small decline this quarter to the first Rubin shipments, so a larger
-    share of Rubin is a likely cause, but that is a reading.
+  text: The guided gross margin of 71.0% to 72.0% is below the 74.8% reported for Q3 FY2027, and the outlook
+    gives no reason. NVIDIA attributed the slight decline in Q3 FY2027 to the initial Rubin ramp, so a
+    larger share of Rubin shipments is a plausible cause. This is an inference, not a statement by the
+    company.
   cites:
   - document: CFO commentary Q3 FY2027
     page: 5
@@ -313,19 +472,59 @@ notes:
   confidence: medium
 - section: 6
   label: interpretation
-  text: The additional week makes guided growth look stronger than the growth of the business. A fair
-    comparison needs revenue per week.
+  text: The additional week adds to guided revenue, so a direct comparison with Q3 FY2027 overstates underlying
+    growth. Revenue per week would provide a fairer comparison.
   cites:
   - document: CFO commentary Q3 FY2027
     page: 5
     find: Revenue is expected to be $130.0 billion, plus or minus 3%
   confidence: high
+- section: 6
+  label: fact
+  text: Management states that demand continues to exceed supply and that production shipments of Rubin
+    systems began in Q3 FY2027.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 29
+    find: With demand continuing to outpace supply
+  - document: 10-Q Q3 FY2027
+    page: 29
+    find: we commenced production shipments to customers of our next-generation
+- section: 6
+  label: fact
+  text: The guidance is taken from the CFO commentary that NVIDIA published on its results. That document
+    is not one of the filings loaded into this application, and its figures are used only in these written
+    statements.
+  cites:
+  - document: CFO commentary Q3 FY2027
+    page: 1
+    find: CFO Commentary on Third Quarter Fiscal 2027 Results
+- section: 7
+  label: interpretation
+  lead: true
+  text: The filings describe a widening set of obligations, as NVIDIA has committed more to securing supply,
+    supporting partners and acquiring technology. Separately, the events of November and December 2026
+    concern its leadership and internal control.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 30
+    find: supply and capacity commitments to $390 billion
+  - document: 10-Q Q3 FY2027
+    page: 40
+    find: we identified material weaknesses in our internal control
+  - document: 10-Q Q3 FY2027
+    page: 28
+    find: cash purchase price of approximately $11.9 billion
+  - document: 10-Q Q3 FY2027
+    page: 20
+    find: These strategic commitments and guarantees
+  confidence: high
 - section: 7
   label: fact
-  text: 'Supply and capacity commitments rose from report to report: $50.3 billion at October 26, 2025,
-    $95.2 billion at January 25, 2026, $119 billion at April 26, 2026, $279 billion at July 26, 2026
-    and $390 billion at October 25, 2026. The reports do not describe the item in the same words, so
-    the early figures may not be fully like for like.'
+  text: 'Supply and capacity commitments increased in every report: $50.3 billion at 26 October 2025,
+    $95.2 billion at 25 January 2026, $119 billion at 26 April 2026, $279 billion at 26 July 2026 and
+    $390 billion at 25 October 2026. The reports describe this item in different words, so the earlier
+    amounts may not be fully comparable.'
   cites:
   - document: 10-Q Q3 FY2026
     page: 18
@@ -344,25 +543,25 @@ notes:
     find: supply and capacity commitments to $390 billion
 - section: 7
   label: fact
-  text: 'April 2025: the U.S. government required a license for exports of H20 to China, and NVIDIA
-    took a $4.5 billion charge.'
+  text: In April 2025, the U.S. government required a license for exports of H20 products to China. NVIDIA
+    recorded a $4.5 billion charge for excess inventory and purchase obligations.
   cites:
   - document: 10-Q Q3 FY2026
     page: 26
     find: a license is required for exports of our H20 product
 - section: 7
   label: fact
-  text: 'December 2025: a license agreement with Groq and the hiring of some of its employees, with
-    $14.4 billion of goodwill recorded.'
+  text: In December 2025, NVIDIA entered into a non-exclusive license agreement with Groq and hired some
+    of its employees. It recorded $14.4 billion of goodwill.
   cites:
   - document: 10-K FY2026
     page: 61
     find: In December 2025, we entered into a non
 - section: 7
   label: fact
-  text: 'August 2026: credit support of up to $105 billion for SB Energy''s data center campus in Ohio,
-    leased to OpenAI for terms of 20 years. It takes effect as buildings are completed; the first is
-    scheduled for fiscal year 2029.'
+  text: In August 2026, NVIDIA agreed to provide credit support of up to $105 billion for SB Energy's
+    data center campus in Ohio, which OpenAI is to lease for terms of 20 years. The support takes effect
+    as buildings are completed, and the first is scheduled for FY2029.
   cites:
   - document: 10-Q Q3 FY2027
     page: 20
@@ -375,17 +574,18 @@ notes:
     find: In August 2026, we entered into guarantees
 - section: 7
   label: fact
-  text: 'September 2026: an agreement to acquire Hugging Face for approximately $11.9 billion in cash,
-    still subject to regulatory approval.'
+  text: In September 2026, NVIDIA agreed to acquire Hugging Face for approximately $11.9 billion in cash,
+    subject to regulatory approval and other closing conditions.
   cites:
   - document: 10-Q Q3 FY2027
     page: 28
     find: cash purchase price of approximately $11.9 billion
 - section: 7
   label: fact
-  text: 'November 2026: the board opened an independent investigation of Jen-Hsun Huang''s relationship
-    with a former executive of Megaspeed, accepted Huang''s resignation as Chief Executive Officer on
-    November 11, citing a lack of candor, and reinstated Huang on November 22. The investigation continues.'
+  text: In November 2026, the board of directors opened an independent investigation into Jen-Hsun Huang's
+    relationship with a former executive of Megaspeed. After considering Huang's lack of candor, it accepted
+    Huang's resignation as Chief Executive Officer on 11 November and reinstated Huang on 22 November.
+    The investigation is ongoing.
   cites:
   - document: 10-Q Q3 FY2027
     page: 31
@@ -395,10 +595,11 @@ notes:
     find: reinstated Mr. Huang as President, Chief Executive Officer
 - section: 7
   label: fact
-  text: 'December 2026: NVIDIA reported material weaknesses in internal control. It said management''s
-    conclusion in the 10-K for fiscal year 2026 that this control was effective, and the auditor''s
-    report on that control, should no longer be relied upon. This concerns the controls, not the financial
-    statements.'
+  text: In December 2026, NVIDIA disclosed material weaknesses in internal control over financial reporting.
+    It stated that management's conclusion in the FY2026 10-K that this control was effective, and the
+    auditor's report on that control, should no longer be relied upon. The same applies to its conclusions
+    on disclosure controls in the 10-Qs for 26 April 2026 and 26 July 2026. The disclosure concerns the
+    controls, not the financial statements.
   cites:
   - document: 10-Q Q3 FY2027
     page: 40
@@ -406,56 +607,15 @@ notes:
   - document: 10-Q Q3 FY2027
     page: 40
     find: These material weaknesses did not result in a misstatement
-- section: 8
-  label: fact
-  text: Three direct customers made up 14%, 11% and 11% of revenue in the third quarter of fiscal year
-    2027.
-  cites:
   - document: 10-Q Q3 FY2027
-    page: 26
-    find: three direct customers represented 14%, 11%, and 11% of total revenue
-- section: 8
-  label: fact
-  text: Government bodies, including the SEC and the Departments of Justice and Commerce, are investigating
-    matters related to Megaspeed, export control compliance and NVIDIA's disclosures. Securities class
-    actions and derivative lawsuits were filed in November and December 2026. NVIDIA says it cannot
-    predict the outcome.
-  cites:
-  - document: 10-Q Q3 FY2027
-    page: 32
-    find: In November and December 2026, multiple securities class action and derivative lawsuits
-  - document: 10-Q Q3 FY2027
-    page: 55
-    find: We cannot predict the timing, duration, outcome or
-- section: 8
-  label: fact
-  text: NVIDIA is reviewing certain deliveries of controlled products in Taiwan for one customer. It
-    considers fines reasonably possible and possibly material, and cannot estimate them.
-  cites:
-  - document: 10-Q Q3 FY2027
-    page: 23
-    find: We continue to review certain Taiwan deliveries of controlled products
-- section: 8
-  label: fact
-  text: New U.S. export rules took effect on November 19, 2026. They add licensing requirements for
-    overseas data centers that give certain foreign entities access to large computing capacity.
-  cites:
-  - document: 10-Q Q3 FY2027
-    page: 31
-    find: effective November 19, 2026
-- section: 8
-  label: fact
-  text: NVIDIA recorded impairments of approximately $1.8 billion on non-marketable securities in the
-    third quarter, and says its investments share the risks of its own business.
-  cites:
-  - document: 10-Q Q3 FY2027
-    page: 48
-    find: approximately $1.8 billion in impairment losses
+    page: 39
+    find: filed with the SEC on December 4, 2026
 - section: 8
   label: interpretation
-  text: 'Several exposures lean on the same thing, continued spending on AI infrastructure: revenue,
-    the long supply commitments, the support for partners'' leases, and the stakes in AI companies.
-    A slowdown would likely reach all of them together instead of one at a time.'
+  lead: true
+  text: 'NVIDIA''s main exposures share one source: continued spending on AI infrastructure. Revenue,
+    long-term supply commitments, support for partners'' leases and stakes in AI companies all depend
+    on it. A slowdown would therefore be likely to affect them together rather than one at a time.'
   cites:
   - document: 10-Q Q3 FY2027
     page: 48
@@ -465,9 +625,50 @@ notes:
     find: supply and capacity commitments to $390 billion
   confidence: high
 - section: 8
+  label: fact
+  text: Three direct customers accounted for 14%, 11% and 11% of revenue in Q3 FY2027. A year earlier,
+    four direct customers accounted for 22%, 15%, 13% and 11%.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 26
+    find: three direct customers represented 14%, 11%, and 11% of total revenue
+- section: 8
+  label: fact
+  text: New U.S. export controls took effect on 19 November 2026. They add licensing requirements for
+    certain transactions with overseas data centers that give specified foreign entities access to significant
+    computing capacity.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 31
+    find: effective November 19, 2026
+- section: 8
+  label: fact
+  text: NVIDIA is reviewing certain deliveries of controlled products in Taiwan that involve one customer.
+    It considers fines and penalties reasonably possible and potentially material, and states that it
+    cannot estimate the amount.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 23
+    find: We continue to review certain Taiwan deliveries of controlled products
+- section: 8
+  label: fact
+  text: Government entities, including the SEC and the U.S. Departments of Justice and Commerce, are investigating
+    matters related to Megaspeed, export control compliance and NVIDIA's public disclosures. Securities
+    class action and derivative lawsuits were filed in November and December 2026. NVIDIA states that
+    it cannot predict the outcome.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 32
+    find: In November and December 2026, multiple securities class action and derivative lawsuits
+  - document: 10-Q Q3 FY2027
+    page: 55
+    find: We cannot predict the timing, duration, outcome or
+- section: 8
   label: interpretation
-  text: The control weaknesses concern conduct, conflicts of interest and escalation. No filing names
-    an error in the accounts. The risk is that the open investigation finds more.
+  text: The control weaknesses relate to conduct, conflicts of interest and the escalation of reports,
+    and none of the filings identifies an error in the accounts. NVIDIA states, however, that the weaknesses
+    could result in a material misstatement that is not prevented or detected. The open investigation
+    may also bring further matters to light.
   cites:
   - document: 10-Q Q3 FY2027
     page: 41
@@ -476,11 +677,20 @@ notes:
     page: 40
     find: failed to set an appropriate tone at the top
   confidence: medium
+- section: 8
+  label: fact
+  text: NVIDIA recorded impairment losses of approximately $1.8 billion on non-marketable securities in
+    Q3 FY2027. It states that its investments are exposed to many of the same risks as its operating business.
+  cites:
+  - document: 10-Q Q3 FY2027
+    page: 48
+    find: approximately $1.8 billion in impairment losses
 - section: 9
   label: interpretation
-  text: 'The changes to other non-operating income come from a finer split of the same line, not from
-    a change in profit: total other income for the first nine months of fiscal 2026 is 4,964 (in millions
-    of dollars) in both reports.'
+  lead: true
+  text: The change in other non-operating income is one of classification, not of profit. The 10-Q for
+    25 October 2026 shows gains from equity securities on a separate line, so the remaining line is smaller.
+    Total other income for the first nine months of FY2026 is $4,964 million in both reports.
   cites:
   - document: 10-Q Q3 FY2026
     page: 3
@@ -488,13 +698,30 @@ notes:
   - document: 10-Q Q3 FY2027
     page: 4
     find: Other income, net 1,497 1,926 25,636 4,964
+  - document: 10-Q Q3 FY2027
+    page: 36
+    find: Gains from equity securities, net 1,767 1,354
+  confidence: high
+- section: 9
+  label: interpretation
+  text: The change in other noncurrent assets at 26 January 2025 also appears to be one of classification.
+    The FY2026 annual report lists $3,387 million of non-marketable equity securities on a separate line
+    and $3,038 million of other assets, whereas the earlier quarterly report shows $6,425 million of other
+    assets in total.
+  cites:
+  - document: 10-K FY2026
+    page: 53
+    find: Non-marketable equity securities
+  - document: 10-Q Q3 FY2026
+    page: 15
+    find: Total other assets
   confidence: high
 - section: 9
   label: fact
-  text: Revenue by market was recast. The first quarter of fiscal year 2027 replaced the earlier end
-    markets with Hyperscale, AI Clouds, Industrial, & Enterprise and Edge Computing. The second quarter
-    then moved one company to Hyperscale, which raised Hyperscale revenue for the quarter ended April
-    26, 2026 from 37,869 to 43,050 (in millions of dollars).
+  text: NVIDIA changed how it reports revenue by market. In Q1 FY2027, it replaced the earlier end markets
+    with Hyperscale, AI Clouds, Industrial, & Enterprise, and Edge Computing. In Q2 FY2027, it moved one
+    company to Hyperscale, which raised Hyperscale revenue for the quarter ended 26 April 2026 from $37.87
+    billion to $43.05 billion.
   cites:
   - document: 10-Q Q1 FY2027
     page: 21
@@ -507,17 +734,29 @@ notes:
     find: we reclassified a company from ACIE to Hyperscale
 - section: 9
   label: fact
-  text: Revenue by region has been based on the location of customers' headquarters since the third
-    quarter of fiscal year 2026. Before that it was based on billing location, so older reports are
-    not comparable.
+  text: Since Q3 FY2026, revenue by region has been based on the location of customers' headquarters.
+    Earlier reports used the billing location, so their regional figures are not comparable.
   cites:
   - document: 10-Q Q3 FY2027
     page: 26
     find: Prior to the third quarter of fiscal year 2026, revenue by geographic area
 - section: 10
+  label: interpretation
+  lead: true
+  text: The next annual report offers the first test of the hypotheses below on gross margin, receivables
+    and investment gains. Internal control, commitments and customer financing may take longer to resolve.
+  cites:
+  - document: CFO commentary Q3 FY2027
+    page: 5
+    find: Revenue is expected to be $130.0 billion, plus or minus 3%
+  - document: 10-Q Q3 FY2027
+    page: 41
+    find: The timing of the completion of the
+  confidence: medium
+- section: 10
   label: hypothesis
-  text: Gross margin falls in the fourth quarter of fiscal 2027, into the guided range of 71.0% to 72.0%.
-    The next annual report shows it wrong if the margin stays near 74.8%.
+  text: Gross margin may fall into the guided range of 71.0% to 72.0% in Q4 FY2027. A margin that remained
+    near 74.8% in the next annual report would disprove this.
   cites:
   - document: CFO commentary Q3 FY2027
     page: 5
@@ -527,8 +766,8 @@ notes:
   confidence: medium
 - section: 10
   label: hypothesis
-  text: Receivables keep growing faster than revenue as longer payment terms spread. It is wrong if
-    the next report shows them growing at the pace of revenue or slower.
+  text: Accounts receivable may continue to grow faster than revenue as longer payment terms spread. Growth
+    at or below the pace of revenue in the next report would disprove this.
   cites:
   - document: CFO commentary Q3 FY2027
     page: 4
@@ -538,9 +777,9 @@ notes:
   confidence: medium
 - section: 10
   label: hypothesis
-  text: Net income in the fourth quarter gets another lift from investments, because one private stake
-    showed an estimated unrealized gain of $12.7 billion in November 2026. It is wrong if other income
-    in the annual report shows no such gain.
+  text: Investments may again add to net income in the next quarter, because one private holding showed
+    an estimated unrealized gain of $12.7 billion in November 2026. The absence of such a gain from other
+    income in the next annual report would disprove this.
   cites:
   - document: 10-Q Q3 FY2027
     page: 15
@@ -548,8 +787,9 @@ notes:
   confidence: medium
 - section: 10
   label: interpretation
-  text: 'Controls: watch whether the next annual report calls the material weaknesses remediated, what
-    the auditor says of internal control, and what the board''s investigation concludes.'
+  text: 'Internal control: the next annual report should show whether the material weaknesses have been
+    remediated and what the auditor concludes about internal control. The findings of the board''s investigation
+    should also be monitored.'
   cites:
   - document: 10-Q Q3 FY2027
     page: 41
@@ -557,8 +797,9 @@ notes:
   confidence: high
 - section: 10
   label: interpretation
-  text: 'Commitments: watch whether supply commitments keep rising from $390 billion while inventory
-    and provisions stay in step with sales. That is where a fall in demand would show first.'
+  text: 'Commitments: supply commitments of $390 billion are intended to meet future demand. If that demand
+    did not materialize, inventory and inventory provisions would probably rise relative to sales first,
+    so these are the figures to compare.'
   cites:
   - document: 10-Q Q3 FY2027
     page: 30
@@ -568,8 +809,9 @@ notes:
   confidence: medium
 - section: 10
   label: interpretation
-  text: 'Customers'' financing: watch neocloud funding delays and the start of the SB Energy leases,
-    since both decide when promised support turns into payments or into revenue.'
+  text: 'Customer financing: further funding delays at neoclouds could postpone revenue. At the SB Energy
+    campus, the start of each lease determines when NVIDIA''s credit support takes effect, and payments
+    could follow if a tenant defaulted.'
   cites:
   - document: 10-Q Q3 FY2027
     page: 30
@@ -577,11 +819,15 @@ notes:
   - document: 10-Q Q3 FY2027
     page: 21
     find: Each guarantee generally becomes effective upon commencement
+  - document: 10-Q Q3 FY2027
+    page: 21
+    find: Our payment obligations under effective guarantees are triggered
   confidence: medium
 - section: 10
   label: interpretation
-  text: 'Export rules and China: guidance assumes no Data Center compute revenue from China, so a change
-    there would be upside, while the new access rules could slow overseas data centers.'
+  text: 'Export rules and China: the outlook assumes no Data Center compute revenue from China, so any
+    such sales would add to it. The new controls on overseas access could have the opposite effect by
+    slowing data center projects outside the United States.'
   cites:
   - document: CFO commentary Q3 FY2027
     page: 5

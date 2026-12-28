@@ -18,6 +18,8 @@ def format_value(value: Decimal, unit: str) -> str:
         return f"{_round(value)}x"
     if unit == "ratio":
         return f"{_round(value * 100)}%"
+    if unit == "USD/share":
+        return f"{'-' if value < 0 else ''}${abs(value):.2f}"
     sign = "-" if value < 0 else ""
     millions = abs(value) / 1_000_000
     size = (

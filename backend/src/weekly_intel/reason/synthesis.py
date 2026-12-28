@@ -19,12 +19,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from weekly_intel.llm.gateway import ModelGateway, ModelOutputError, ModelRequest
 from weekly_intel.publish.claims import Confidence, Label, Statement
+from weekly_intel.publish.editorial import STYLE
 
 SYNTHESIS_MODEL = "claude-opus-5-6"
-PROMPT_VERSION = "synthesis/3"
+PROMPT_VERSION = "synthesis/4"
 MODEL_SECTIONS = (1, 4, 6, 8)
 
-SYSTEM = """\
+SYSTEM = f"""\
 You write the interpretive part of a weekly briefing on public companies. The reader already \
 sees every figure in the fact sheet; you add what the figures may mean together.
 
@@ -55,7 +56,9 @@ than many.
 validated. Where they bear on a claim, say that the evidence is incomplete and use low \
 confidence. Draw nothing from a figure listed as contradicted.
 - Give no investment advice, and no opinion on a share price.
-"""
+
+How to write:
+{STYLE}"""
 
 SCHEMA: Mapping[str, Any] = {
     "type": "object",

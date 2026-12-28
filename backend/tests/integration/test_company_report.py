@@ -14,9 +14,11 @@ from typing import Any
 
 import pytest
 import yaml
+from fastapi.testclient import TestClient
 
 from tests.integration import two_people
 from tests.integration.helpers import scalar
+from weekly_intel.api.app import create_app
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.publish import company as report_module
 from weekly_intel.publish.company import (
@@ -24,8 +26,11 @@ from weekly_intel.publish.company import (
     CompanyNotes,
     CompanyReport,
     NotesError,
+    WrittenReport,
     company_report,
 )
+from weekly_intel.publish.editorial import style_problems
+from weekly_intel.settings import Settings
 from weekly_intel.synthetic.dataset import COMPANIES
 from weekly_intel.validate import printed
 from weekly_intel.validate.config import (
@@ -199,7 +204,13 @@ def test_the_report_has_its_sections_and_an_id_for_every_value(bench: Bench) -> 
     titles = [line for line in found.markdown.splitlines() if line.startswith("## ")]
     assert titles[:10] == [f"## {n}. {t}" for n, t in SECTIONS.items()]
     assert "| Revenue | " in found.markdown
-    assert "Revenue was $9.9 billion in Q3 FY2026: 16.5% above the quarter before" in found.markdown
+    assert (
+        "Revenue was $9.9 billion in Q3 FY2026, up 16.5% from the previous quarter"
+        in found.markdown
+    )
+    said = [s for section in found.written.sections for s in section.statements]
+    assert said
+    assert [p for s in said for p in style_problems(s.text, s.label)] == []
     now, year = ALDER.segment_revenue(10, 10), ALDER.segment_revenue(6, 10)
     growth = now["ComputeMember"] / year["ComputeMember"] - 1
     row = next(x for x in found.markdown.splitlines() if x.startswith("| Compute | "))
@@ -208,16 +219,42 @@ def test_the_report_has_its_sections_and_an_id_for_every_value(bench: Bench) -> 
     assert {c.name for c in found.checks} >= {"revenue", "gross_margin", "revenue of Compute"}
 
 
-def test_values_nobody_compared_are_marked(bench: Bench) -> None:
-    unread = bench.report()
-    assert "(unchecked)" in unread.markdown
-    read = bench.report(bench.evidence())
-    [revenue] = [
-        x for x in read.markdown.splitlines() if x.startswith("| Revenue | ") and "unchecked" in x
+def test_the_api_serves_the_report_as_written(bench: Bench) -> None:
+    found = bench.report(bench.evidence())
+    path = bench.root / "reports" / "zaldr" / "report.json"
+    path.parent.mkdir(parents=True)
+    url = bench.pipeline.engine.url.render_as_string(hide_password=False)
+    settings = Settings(database_url=url, data_dir=bench.root)
+
+    def served(report: WrittenReport) -> Any:
+        path.write_text(report.model_dump_json())
+        with TestClient(create_app(settings)) as client:
+            return client.get("/api/v1/companies/zaldr/report").json()
+
+    answer = served(found.written)
+    assert answer["is_current"]
+    assert WrittenReport.model_validate(answer["report"]) == found.written
+    for section in answer["report"]["sections"]:
+        assert all(s["text"] in found.markdown for s in section["statements"])
+    fewer = found.written.model_copy(update={"filings": found.written.filings[:-1]})
+    assert not served(fewer)["is_current"]
+
+
+def test_the_lead_of_a_section_comes_before_what_code_writes(bench: Bench) -> None:
+    cites = [{"document": "10-Q", "page": 4, "find": "named 3 customers"}]
+    given = [
+        {"section": 2, "label": "fact", "text": "Alder named 3 customers.", "cites": cites},
+        {"section": 2, "label": "fact", "text": "It expects demand.", "cites": cites, "lead": True},
     ]
-    cells = [c.strip() for c in revenue.strip("|").split("|")]
-    assert cells[-1] == "$9.9 billion"  # the one quarter whose page was read
-    assert cells[-2].endswith("(unchecked)")
+    section = bench.report(bench.evidence(), given).written.sections[1]
+    assert [s.author for s in section.statements] == ["model", "code", "model"]
+    assert section.statements[0].text == "It expects demand."
+
+
+def test_a_value_that_was_not_compared_is_on_record_beside_its_sources(bench: Bench) -> None:
+    read = bench.report(bench.evidence())
+    assert "unchecked" not in read.markdown
+    assert "On no printed statement that was compared: " in read.evidence
 
 
 def test_a_segment_no_printed_table_confirms_is_not_shown(bench: Bench) -> None:
@@ -255,6 +292,7 @@ def test_a_note_is_printed_with_its_page_or_the_report_is_refused(bench: Bench) 
     note = {
         "section": 6,
         "label": "fact",
+        "lead": True,
         "text": "Alder named 3 customers.",
         "cites": [{"document": "10-Q", "page": 4, "find": "named 3 customers"}],
     }

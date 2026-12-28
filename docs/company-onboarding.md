@@ -107,10 +107,10 @@ It writes three files and exits with 1 if a printed table differs:
 
 Without notes the tables are complete, and what management says is missing. The notes are in
 `config/notes/TICKER.yaml`: what the filings say in words, readings of it, and hypotheses. Each names a
-page and a few words on it. The command refuses all of them if those words are not there, or if a
+page and a few words on it. Write them to the [editorial standard](editorial-standard.md). The command refuses all of them if those words are not there, or if a
 number is on no cited page and in no stored figure that the note names. It cannot tell whether a page
 was read rightly. **A person has to read the notes against the pages**; `written_by` must say who wrote
-them and whether anybody has.
+them.
 
 ## 6. When a new filing arrives
 
