@@ -144,6 +144,76 @@
         "title": "BriefingSummary",
         "type": "object"
       },
+      "CalculationEvidence": {
+        "description": "A quarter that no filing states: one reported period less another.",
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "is_current": {
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "quarter": {
+            "title": "Quarter",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FigureValidation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "name",
+          "quarter",
+          "period_start",
+          "period_end",
+          "value",
+          "shown",
+          "is_current",
+          "validation",
+          "facts"
+        ],
+        "title": "CalculationEvidence",
+        "type": "object"
+      },
       "Citation": {
         "description": "A claim of a briefing's latest revision that cites something.",
         "properties": {
@@ -394,6 +464,24 @@
         "title": "CompanyDetail",
         "type": "object"
       },
+      "CompanyReport": {
+        "description": "What `wi company-report` last wrote.",
+        "properties": {
+          "is_current": {
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "report": {
+            "$ref": "#/components/schemas/WrittenReport"
+          }
+        },
+        "required": [
+          "is_current",
+          "report"
+        ],
+        "title": "CompanyReport",
+        "type": "object"
+      },
       "CoverageRow": {
         "properties": {
           "cells": {
@@ -412,6 +500,10 @@
             },
             "title": "Cells",
             "type": "object"
+          },
+          "figures_agreeing": {
+            "title": "Figures Agreeing",
+            "type": "integer"
           },
           "filings": {
             "title": "Filings",
@@ -443,14 +535,25 @@
           "filings",
           "unreadable_filings",
           "cells",
-          "validation"
+          "validation",
+          "figures_agreeing"
         ],
         "title": "CoverageRow",
         "type": "object"
       },
       "Evidence": {
-        "description": "What one evidence id stands for: exactly one of the four is set.",
+        "description": "What one evidence id stands for: exactly one of the five is set.",
         "properties": {
+          "calculation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalculationEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "fact": {
             "anyOf": [
               {
@@ -552,9 +655,88 @@
         "title": "FactEvidence",
         "type": "object"
       },
+      "FigurePoint": {
+        "properties": {
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "quarter": {
+            "title": "Quarter",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quarter",
+          "period_end",
+          "value",
+          "shown",
+          "evidence_id"
+        ],
+        "title": "FigurePoint",
+        "type": "object"
+      },
+      "FigureSeries": {
+        "description": "One figure per quarter, as filed or as one reported period less another. A quarter that\nno stored filing gives is left out.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/FigurePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "unit": {
+            "enum": [
+              "USD",
+              "USD/share",
+              "shares"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "unit",
+          "points"
+        ],
+        "title": "FigureSeries",
+        "type": "object"
+      },
       "FigureValidation": {
         "description": "What `wi validate` last concluded about one figure of the company.",
         "properties": {
+          "agrees": {
+            "title": "Agrees",
+            "type": "boolean"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
           "figure": {
             "title": "Figure",
             "type": "string"
@@ -564,6 +746,7 @@
               {
                 "enum": [
                   "manual",
+                  "automated",
                   "synthetic"
                 ],
                 "type": "string"
@@ -587,7 +770,9 @@
           "figure",
           "status",
           "reason",
-          "origin"
+          "origin",
+          "compared",
+          "agrees"
         ],
         "title": "FigureValidation",
         "type": "object"
@@ -1551,6 +1736,251 @@
         "title": "Readiness",
         "type": "object"
       },
+      "ReportCell": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shown"
+        ],
+        "title": "ReportCell",
+        "type": "object"
+      },
+      "ReportDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "accession_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accession No"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "accession_no",
+          "url"
+        ],
+        "title": "ReportDocument",
+        "type": "object"
+      },
+      "ReportRow": {
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "cells"
+        ],
+        "title": "ReportRow",
+        "type": "object"
+      },
+      "ReportSection": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/ReportStatement"
+            },
+            "title": "Statements",
+            "type": "array"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/ReportTable"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "tables",
+          "statements"
+        ],
+        "title": "ReportSection",
+        "type": "object"
+      },
+      "ReportStatement": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "enum": [
+              "code",
+              "model"
+            ],
+            "title": "Author",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "label": {
+            "enum": [
+              "fact",
+              "calculated",
+              "interpretation",
+              "hypothesis"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text",
+          "evidence",
+          "confidence",
+          "author"
+        ],
+        "title": "ReportStatement",
+        "type": "object"
+      },
+      "ReportTable": {
+        "additionalProperties": false,
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "cited": {
+            "title": "Cited",
+            "type": "boolean"
+          },
+          "header": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "caption",
+          "header",
+          "rows",
+          "cited"
+        ],
+        "title": "ReportTable",
+        "type": "object"
+      },
+      "ReportWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "title": "ReportWarning",
+        "type": "object"
+      },
       "Section": {
         "properties": {
           "claims": {
@@ -1882,6 +2312,63 @@
         ],
         "title": "ValidationReport",
         "type": "object"
+      },
+      "WrittenReport": {
+        "additionalProperties": false,
+        "description": "The report as data, for the pages that show it. ``report.md`` says the same.",
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/ReportDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "filings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Filings",
+            "type": "array"
+          },
+          "latest": {
+            "title": "Latest",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ReportWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ticker",
+          "title",
+          "latest",
+          "warnings",
+          "sections",
+          "documents",
+          "filings"
+        ],
+        "title": "WrittenReport",
+        "type": "object"
       }
     }
   },
@@ -2100,6 +2587,63 @@
         ]
       }
     },
+    "/api/v1/companies/{ticker}/figures": {
+      "get": {
+        "operationId": "get_company_figures_api_v1_companies__ticker__figures_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9.-]{0,9}$",
+              "title": "Ticker",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FigureSeries"
+                  },
+                  "title": "Response Get Company Figures Api V1 Companies  Ticker  Figures Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The filed figures quarter by quarter",
+        "tags": [
+          "companies"
+        ]
+      }
+    },
     "/api/v1/companies/{ticker}/metrics": {
       "get": {
         "operationId": "get_company_metrics_api_v1_companies__ticker__metrics_get",
@@ -2152,6 +2696,59 @@
           }
         },
         "summary": "Get Company Metrics",
+        "tags": [
+          "companies"
+        ]
+      }
+    },
+    "/api/v1/companies/{ticker}/report": {
+      "get": {
+        "operationId": "get_company_report_api_v1_companies__ticker__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9.-]{0,9}$",
+              "title": "Ticker",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The company report last written by `wi company-report`",
         "tags": [
           "companies"
         ]
@@ -2301,7 +2898,7 @@
             "name": "evidence_id",
             "required": true,
             "schema": {
-              "pattern": "^[MFHX][1-9]\\d{0,17}$",
+              "pattern": "^[MFHXC][1-9]\\d{0,17}$",
               "title": "Evidence Id",
               "type": "string"
             }

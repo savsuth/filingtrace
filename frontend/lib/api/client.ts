@@ -59,6 +59,19 @@ export async function apiGet<P extends GetPath>(
   return (await response.json()) as GetResponse<P>;
 }
 
+/** As `apiGet`, but null for something that does not exist. */
+export async function apiGetOrNull<P extends GetPath>(
+  path: P,
+  options: Options<P> = {},
+): Promise<GetResponse<P> | null> {
+  try {
+    return await apiGet(path, options);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 /** As `apiGet`, but shows the not-found page for something that does not exist (or cannot). */
 export async function apiGetOr404<P extends GetPath>(
   path: P,

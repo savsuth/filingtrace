@@ -11,6 +11,9 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from weekly_intel.publish.company import WrittenReport
+from weekly_intel.validate.config import Origin
+
 CoverageState = Literal[
     "present", "needs_review", "pending", "failed", "not_reported", "not_applicable"
 ]
@@ -133,6 +136,7 @@ class CoverageRow(BaseModel):
     cells: dict[CoverageState, int]
     validation: dict[str, int]
     """Checked figures by their latest `wi validate` status; empty if it never ran."""
+    figures_agreeing: int
 
 
 class BriefingSummary(BaseModel):
@@ -215,7 +219,11 @@ class FigureValidation(BaseModel):
     figure: str
     status: str
     reason: str
-    origin: Literal["manual", "synthetic"] | None
+    origin: Origin | None
+    compared: int
+    """How many printed values it was compared with."""
+    agrees: bool
+    """Every one of them agrees, and they come from a real filing."""
 
 
 class MetricInput(BaseModel):
@@ -308,6 +316,47 @@ class SegmentReport(BaseModel):
     segments: list[SegmentGrowth]
 
 
+class FigurePoint(BaseModel):
+    quarter: str
+    period_end: date
+    value: str
+    shown: str
+    evidence_id: str
+
+
+class FigureSeries(BaseModel):
+    """One figure per quarter, as filed or as one reported period less another. A quarter that
+    no stored filing gives is left out."""
+
+    key: str
+    name: str
+    unit: Literal["USD", "USD/share", "shares"]
+    points: list[FigurePoint]
+
+
+class CompanyReport(BaseModel):
+    """What `wi company-report` last wrote."""
+
+    is_current: bool
+    """Whether it was written from exactly the filings that are read now."""
+    report: WrittenReport
+
+
+class CalculationEvidence(BaseModel):
+    """A quarter that no filing states: one reported period less another."""
+
+    ticker: str
+    name: str
+    quarter: str
+    period_start: date
+    period_end: date
+    value: str
+    shown: str
+    is_current: bool
+    validation: FigureValidation | None
+    facts: list[SourceFact]
+
+
 class FactEvidence(BaseModel):
     ticker: str
     fact: SourceFact
@@ -317,7 +366,7 @@ class FactEvidence(BaseModel):
 
 
 class Evidence(BaseModel):
-    """What one evidence id stands for: exactly one of the four is set."""
+    """What one evidence id stands for: exactly one of the five is set."""
 
     id: str
     is_synthetic: bool
@@ -325,3 +374,4 @@ class Evidence(BaseModel):
     filing: Filing | None = None
     hypothesis: Hypothesis | None = None
     fact: FactEvidence | None = None
+    calculation: CalculationEvidence | None = None

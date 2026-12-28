@@ -76,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
     )
     app.state.engine = engine
+    app.state.reports_dir = settings.data_dir / "reports"
     app.add_exception_handler(HTTPException, problem)
     app.include_router(router)
     app.include_router(product_router)

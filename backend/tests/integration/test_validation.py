@@ -21,7 +21,9 @@ from tests.integration import two_people
 from tests.integration.conftest import TODAY
 from tests.integration.helpers import scalar
 from weekly_intel import product_cli
+from weekly_intel.api import queries
 from weekly_intel.cli import main
+from weekly_intel.db.knowledge import open_change_set
 from weekly_intel.pipeline import MixedDataError, Pipeline
 from weekly_intel.validate.config import EvidenceFileError, load_expected, load_rules
 from weekly_intel.validate.report import CompanyReport, ValidationReport, render
@@ -285,6 +287,50 @@ def test_synthetic_evidence_cannot_be_recorded_as_validated(computed: Pipeline) 
                 "LIMIT 1"
             )
         )
+
+
+@pytest.mark.parametrize(
+    ("status", "origin", "compared", "matched", "agrees"),
+    [
+        ("provisional", "automated", 2, 2, True),
+        ("validated", "manual", 2, 2, True),
+        ("provisional", "automated", 2, 1, False),
+        ("contradicted", "manual", 2, 1, False),
+        ("reconciled_synthetic", "synthetic", 2, 2, False),
+        ("awaiting_evidence", None, 0, 0, False),
+    ],
+)
+def test_a_figure_agrees_with_print_only_if_every_real_value_does(
+    computed: Pipeline, status: str, origin: str | None, compared: int, matched: int, agrees: bool
+) -> None:
+    computed.validate(filings(computed))
+    with computed.engine.connect() as connection:  # rolled back at the end
+        before = {r.ticker: r.figures_agreeing for r in queries.coverage(connection)}
+        run = scalar(computed.engine, "SELECT max(run_id) FROM metric_validation")
+        change_set = open_change_set(connection, run, "validation")
+        ticker = connection.execute(
+            text(
+                "WITH added AS (INSERT INTO metric_validation (company_id, figure, status, reason, "
+                "evidence_origin, expected_count, matched_count, report_sha256, run_id, "
+                "rules_version, created_change_set_id) SELECT company_id, 'x', :status, reason, "
+                ":origin, :compared, :matched, report_sha256, run_id, rules_version, "
+                ":change_set FROM metric_validation WHERE run_id = :run LIMIT 1 "
+                "RETURNING company_id) "
+                "SELECT c.ticker FROM added JOIN company c ON c.id = added.company_id"
+            ),
+            {
+                "status": status,
+                "origin": origin,
+                "compared": compared,
+                "matched": matched,
+                "change_set": change_set,
+                "run": run,
+            },
+        ).scalar_one()
+        found = queries.validations(connection, ticker)["x"]
+        after = {r.ticker: r.figures_agreeing for r in queries.coverage(connection)}
+    assert (found.compared, found.agrees) == (compared, agrees)
+    assert after[ticker] - before[ticker] == int(agrees)
 
 
 def command(pipeline: Pipeline, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/companies/{ticker}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The filed figures quarter by quarter */
+        get: operations["get_company_figures_api_v1_companies__ticker__figures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/companies/{ticker}/metrics": {
         parameters: {
             query?: never;
@@ -98,6 +115,23 @@ export interface paths {
         };
         /** Get Company Metrics */
         get: operations["get_company_metrics_api_v1_companies__ticker__metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{ticker}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The company report last written by `wi company-report` */
+        get: operations["get_company_report_api_v1_companies__ticker__report_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -361,6 +395,37 @@ export interface components {
             week_start: string;
         };
         /**
+         * CalculationEvidence
+         * @description A quarter that no filing states: one reported period less another.
+         */
+        CalculationEvidence: {
+            /** Facts */
+            facts: components["schemas"]["SourceFact"][];
+            /** Is Current */
+            is_current: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /** Quarter */
+            quarter: string;
+            /** Shown */
+            shown: string;
+            /** Ticker */
+            ticker: string;
+            validation: components["schemas"]["FigureValidation"] | null;
+            /** Value */
+            value: string;
+        };
+        /**
          * Citation
          * @description A claim of a briefing's latest revision that cites something.
          */
@@ -442,12 +507,23 @@ export interface components {
             /** Ticker */
             ticker: string;
         };
+        /**
+         * CompanyReport
+         * @description What `wi company-report` last wrote.
+         */
+        CompanyReport: {
+            /** Is Current */
+            is_current: boolean;
+            report: components["schemas"]["WrittenReport"];
+        };
         /** CoverageRow */
         CoverageRow: {
             /** Cells */
             cells: {
                 [key: string]: number;
             };
+            /** Figures Agreeing */
+            figures_agreeing: number;
             /** Filings */
             filings: number;
             /** Name */
@@ -463,9 +539,10 @@ export interface components {
         };
         /**
          * Evidence
-         * @description What one evidence id stands for: exactly one of the four is set.
+         * @description What one evidence id stands for: exactly one of the five is set.
          */
         Evidence: {
+            calculation?: components["schemas"]["CalculationEvidence"] | null;
             fact?: components["schemas"]["FactEvidence"] | null;
             filing?: components["schemas"]["Filing"] | null;
             hypothesis?: components["schemas"]["Hypothesis"] | null;
@@ -487,15 +564,53 @@ export interface components {
             /** Ticker */
             ticker: string;
         };
+        /** FigurePoint */
+        FigurePoint: {
+            /** Evidence Id */
+            evidence_id: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Quarter */
+            quarter: string;
+            /** Shown */
+            shown: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * FigureSeries
+         * @description One figure per quarter, as filed or as one reported period less another. A quarter that
+         *     no stored filing gives is left out.
+         */
+        FigureSeries: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Points */
+            points: components["schemas"]["FigurePoint"][];
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "USD" | "USD/share" | "shares";
+        };
         /**
          * FigureValidation
          * @description What `wi validate` last concluded about one figure of the company.
          */
         FigureValidation: {
+            /** Agrees */
+            agrees: boolean;
+            /** Compared */
+            compared: number;
             /** Figure */
             figure: string;
             /** Origin */
-            origin: ("manual" | "synthetic") | null;
+            origin: ("manual" | "automated" | "synthetic") | null;
             /** Reason */
             reason: string;
             /** Status */
@@ -786,6 +901,79 @@ export interface components {
              */
             status: "ready";
         };
+        /** ReportCell */
+        ReportCell: {
+            /** Evidence */
+            evidence?: string | null;
+            /** Shown */
+            shown: string;
+        };
+        /** ReportDocument */
+        ReportDocument: {
+            /** Accession No */
+            accession_no: string | null;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+        };
+        /** ReportRow */
+        ReportRow: {
+            /** Cells */
+            cells: components["schemas"]["ReportCell"][];
+            /** Name */
+            name: string;
+        };
+        /** ReportSection */
+        ReportSection: {
+            /** Number */
+            number: number;
+            /** Statements */
+            statements: components["schemas"]["ReportStatement"][];
+            /** Tables */
+            tables: components["schemas"]["ReportTable"][];
+            /** Title */
+            title: string;
+        };
+        /** ReportStatement */
+        ReportStatement: {
+            /**
+             * Author
+             * @enum {string}
+             */
+            author: "code" | "model";
+            /** Confidence */
+            confidence: ("low" | "medium" | "high") | null;
+            /** Evidence */
+            evidence: string[];
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "fact" | "calculated" | "interpretation" | "hypothesis";
+            /** Text */
+            text: string;
+        };
+        /** ReportTable */
+        ReportTable: {
+            /** Caption */
+            caption: string | null;
+            /** Cited */
+            cited: boolean;
+            /** Header */
+            header: string[];
+            /** Rows */
+            rows: components["schemas"]["ReportRow"][];
+        };
+        /** ReportWarning */
+        ReportWarning: {
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
         /** Section */
         Section: {
             /** Claims */
@@ -903,6 +1091,26 @@ export interface components {
         ValidationReport: {
             /** Figures */
             figures: components["schemas"]["FigureValidation"][];
+        };
+        /**
+         * WrittenReport
+         * @description The report as data, for the pages that show it. ``report.md`` says the same.
+         */
+        WrittenReport: {
+            /** Documents */
+            documents: components["schemas"]["ReportDocument"][];
+            /** Filings */
+            filings: string[];
+            /** Latest */
+            latest: string;
+            /** Sections */
+            sections: components["schemas"]["ReportSection"][];
+            /** Ticker */
+            ticker: string;
+            /** Title */
+            title: string;
+            /** Warnings */
+            warnings: components["schemas"]["ReportWarning"][];
         };
     };
     responses: never;
@@ -1073,6 +1281,46 @@ export interface operations {
             };
         };
     };
+    get_company_figures_api_v1_companies__ticker__figures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FigureSeries"][];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_company_metrics_api_v1_companies__ticker__metrics_get: {
         parameters: {
             query?: never;
@@ -1091,6 +1339,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricSeries"][];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_company_report_api_v1_companies__ticker__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyReport"];
                 };
             };
             /** @description Not found */

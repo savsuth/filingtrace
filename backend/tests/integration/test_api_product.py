@@ -122,6 +122,37 @@ def test_segments_come_from_one_report_each(client: TestClient) -> None:
         assert now["fact"]["value"] == segment["revenue"]
 
 
+@pytest.mark.parametrize("ticker", ["ZALDR", "ZDOGW"])
+def test_every_quarterly_figure_leads_to_what_was_filed(client: TestClient, ticker: str) -> None:
+    figures = {s["key"]: s for s in get(client, f"companies/{ticker}/figures")}
+    assert {"revenue", "net_income", "eps_diluted", "total_assets"} <= figures.keys()
+    kinds: set[str] = set()
+    for series in figures.values():
+        ends = [p["period_end"] for p in series["points"]]
+        assert ends == sorted(set(ends))
+        for point in series["points"]:
+            found = get(client, f"evidence/{point['evidence_id']}")
+            kinds.add(point["evidence_id"][0])
+            if (calculated := found["calculation"]) is None:
+                assert found["fact"]["fact"]["value"] == point["value"]
+                assert found["fact"]["fact"]["shown"] == point["shown"]
+                continue
+            assert (calculated["name"], calculated["quarter"]) == (series["name"], point["quarter"])
+            assert (calculated["value"], calculated["shown"]) == (point["value"], point["shown"])
+            longer, shorter = calculated["facts"]
+            assert (longer["role"], shorter["role"]) == ("minuend", "subtrahend")
+            assert int(longer["value"]) - int(shorter["value"]) == int(point["value"])
+    assert kinds == {"X", "C"}
+
+
+def test_a_per_share_amount_is_in_dollars_and_cents(client: TestClient) -> None:
+    figures = {s["key"]: s for s in get(client, "companies/ZALDR/figures")}
+    [last] = figures["eps_diluted"]["points"][-1:]
+    fact = get(client, f"evidence/{last['evidence_id']}")["fact"]["fact"]
+
+    assert fact["shown"] == f"${float(last['value']):.2f}"
+
+
 def test_figures_never_checked_say_so(client: TestClient) -> None:
     assert get(client, "companies/ZALDR/validation") == {"figures": []}
     assert {str(row["validation"]) for row in get(client, "coverage")} == {"{}"}
@@ -185,6 +216,10 @@ def test_the_markdown_is_the_stored_briefing(client: TestClient) -> None:
         "evidence/X999999",
         "companies/NOPE/segments",
         "companies/NOPE/validation",
+        "companies/NOPE/figures",
+        "companies/NOPE/report",
+        "companies/ZALDR/report",  # none was written
+        "evidence/C999999",
     ],
 )
 def test_unknown_things_are_problem_details(client: TestClient, path: str) -> None:

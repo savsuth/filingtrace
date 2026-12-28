@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from datetime import date
+from pathlib import Path as PathOnDisk
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
@@ -66,6 +67,29 @@ def get_company_metrics(db: Db, ticker: Ticker) -> list[schemas.MetricSeries]:
 def get_company_segments(db: Db, ticker: Ticker) -> list[schemas.SegmentReport]:
     _found(queries.company(db, ticker), f"company {ticker}")
     return queries.segments(db, ticker)
+
+
+@router.get(
+    "/companies/{ticker}/figures",
+    tags=["companies"],
+    responses=NOT_FOUND,
+    summary="The filed figures quarter by quarter",
+)
+def get_company_figures(db: Db, ticker: Ticker) -> list[schemas.FigureSeries]:
+    found = _found(queries.company(db, ticker), f"company {ticker}")
+    return queries.figures(db, found.ticker)
+
+
+@router.get(
+    "/companies/{ticker}/report",
+    tags=["companies"],
+    responses=NOT_FOUND,
+    summary="The company report last written by `wi company-report`",
+)
+def get_company_report(request: Request, db: Db, ticker: Ticker) -> schemas.CompanyReport:
+    found = _found(queries.company(db, ticker), f"company {ticker}")
+    directory: PathOnDisk = request.app.state.reports_dir
+    return _found(queries.report(db, directory, found.ticker), f"report on {ticker}")
 
 
 @router.get(
@@ -144,7 +168,7 @@ def list_hypotheses(db: Db) -> list[schemas.Hypothesis]:
     summary="What a claim rests on, back to the filed facts",
 )
 def get_evidence(
-    db: Db, evidence_id: Annotated[str, Path(pattern=r"^[MFHX][1-9]\d{0,17}$")]
+    db: Db, evidence_id: Annotated[str, Path(pattern=r"^[MFHXC][1-9]\d{0,17}$")]
 ) -> schemas.Evidence:
     found = queries.evidence(db, evidence_id[0], int(evidence_id[1:]))
     return _found(found, f"evidence {evidence_id}")

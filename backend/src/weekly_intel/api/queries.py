@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 from sqlalchemy import Connection, text
 
@@ -14,9 +15,11 @@ from weekly_intel.api import schemas
 from weekly_intel.db.vintage import histories, vintage
 from weekly_intel.publish.basis import describe, warnings
 from weekly_intel.publish.claims import EMPTY, EMPTY_BEFORE_TRENDS, SECTIONS
+from weekly_intel.publish.company import WrittenReport
 from weekly_intel.publish.factsheet import median
 from weekly_intel.publish.format import format_value
 from weekly_intel.publish.segments import segment_growth
+from weekly_intel.validate.crosscheck import QUARTERS
 
 Row = Mapping[str, Any]
 
@@ -256,7 +259,11 @@ def coverage(connection: Connection) -> list[schemas.CoverageRow]:
         "(SELECT coalesce(jsonb_object_agg(status, n), '{}') FROM (SELECT status, count(*) AS n "
         "  FROM (SELECT DISTINCT ON (v.figure) v.status FROM metric_validation v "
         "        WHERE v.company_id = c.id ORDER BY v.figure, v.id DESC) latest "
-        "  GROUP BY status) s) AS validation "
+        "  GROUP BY status) s) AS validation, "
+        "(SELECT count(*) FROM (SELECT DISTINCT ON (v.figure) v.* FROM metric_validation v "
+        "  WHERE v.company_id = c.id ORDER BY v.figure, v.id DESC) latest "
+        "  WHERE evidence_origin <> 'synthetic' AND expected_count > 0 "
+        "  AND matched_count = expected_count) AS figures_agreeing "
         "FROM company c WHERE c.enabled ORDER BY c.ticker",
     )
     return [schemas.CoverageRow.model_validate(row) for row in rows]
@@ -463,6 +470,11 @@ def evidence(connection: Connection, kind: str, identity: int) -> schemas.Eviden
     if kind == "X":
         fact = _fact_evidence(connection, identity)
         return fact and schemas.Evidence(id=label, is_synthetic=synthetic, fact=fact)
+    if kind == "C":
+        calculation = _calculation_evidence(connection, identity)
+        return calculation and schemas.Evidence(
+            id=label, is_synthetic=synthetic, calculation=calculation
+        )
     metric = _metric_evidence(connection, identity)
     return metric and schemas.Evidence(id=label, is_synthetic=synthetic, metric=metric)
 
@@ -491,14 +503,14 @@ def _source_facts(connection: Connection, facts: list[Row]) -> list[schemas.Sour
     )
     found: list[schemas.SourceFact] = []
     for f in facts:
-        history, unit = first.get(f["id"]), _display_unit(f["unit"])
+        history = first.get(f["id"])
         restated = history is not None and history.restated is not None
         found.append(
             schemas.SourceFact(
                 role=f.get("role", "reported"),
                 concept=f"{f['taxonomy']}:{f['local_name']}",
                 value=format(f["value"], "f"),
-                shown=format_value(f["value"], unit),
+                shown=_filed(f["value"], f["unit"]),
                 decimals=f["decimals_lexical"],
                 unit=f["unit"],
                 period_start=f["start_date"],
@@ -506,7 +518,7 @@ def _source_facts(connection: Connection, facts: list[Row]) -> list[schemas.Sour
                 filing=filings[f["filing_id"]],
                 original=schemas.FiledValue(
                     value=format(history.first.value, "f"),
-                    shown=format_value(history.first.value, unit),
+                    shown=_filed(history.first.value, f["unit"]),
                     filing=filings[history.first.filing_id],
                 )
                 if history is not None and restated and history.first.value != f["value"]
@@ -516,8 +528,19 @@ def _source_facts(connection: Connection, facts: list[Row]) -> list[schemas.Sour
     return found
 
 
-def _display_unit(unit: str) -> str:
-    return "shares" if unit == "xbrli:shares" else "USD"
+_FILED_UNITS = {
+    "iso4217:USD": "USD",
+    "iso4217:USD/xbrli:shares": "USD/share",
+    "xbrli:shares": "shares",
+}
+
+
+def _filed(value: Decimal, unit: str) -> str:
+    """An amount in the unit it was filed in. One without a format of its own stays as it is."""
+    if unit in _FILED_UNITS:
+        return format_value(value, _FILED_UNITS[unit])
+    name = unit.rpartition(":")[2]
+    return f"{value:f}" if name == "pure" else f"{value:f} {name}"
 
 
 def _fact_evidence(connection: Connection, identity: int) -> schemas.FactEvidence | None:
@@ -539,7 +562,7 @@ def _fact_evidence(connection: Connection, identity: int) -> schemas.FactEvidenc
     if row["ended"]:
         limits.append("The filing was read again since. This is the earlier reading.")
     if row["members"]:
-        limits.append("A part of the consolidated amount. It is not checked by `wi validate`.")
+        limits.append("A part of the consolidated amount.")
     return schemas.FactEvidence(
         ticker=row["ticker"],
         fact=_source_facts(connection, rows)[0],
@@ -549,16 +572,108 @@ def _fact_evidence(connection: Connection, identity: int) -> schemas.FactEvidenc
     )
 
 
+def _calculation_evidence(
+    connection: Connection, identity: int
+) -> schemas.CalculationEvidence | None:
+    rows = _rows(
+        connection,
+        "SELECT c.ticker, k.key, a.value, s.unit, p.fiscal_year, p.fiscal_quarter, "
+        "p.start_date, p.end_date, a.ended_change_set_id IS NULL AS is_current "
+        "FROM calculation a JOIN calculation_subject s ON s.id = a.subject_id "
+        "JOIN company c ON c.id = a.company_id JOIN fiscal_period p ON p.id = a.period_id "
+        "JOIN concept_map x ON x.concept_id = s.concept_id "
+        "JOIN canonical_concept k ON k.id = x.canonical_concept_id WHERE a.id = :i",
+        i=identity,
+    )
+    if not rows:
+        return None
+    row = rows[0]
+    facts = _rows(
+        connection,
+        f"SELECT i.role, {_FACT} FROM calculation_input i "  # noqa: S608 (fixed text)
+        "JOIN fact f ON f.id = i.fact_id JOIN xbrl_concept x ON x.id = f.concept_id "
+        "JOIN fiscal_period fp ON fp.id = f.period_id "
+        "WHERE i.calculation_id = :i ORDER BY i.role",
+        i=identity,
+    )
+    config, key = metrics_config(connection), str(row["key"])
+    concepts = config.canonical_concepts if config else ()
+    return schemas.CalculationEvidence(
+        ticker=row["ticker"],
+        name=next((c.name for c in concepts if c.key == key), key),
+        quarter=_quarter(row),
+        period_start=row["start_date"],
+        period_end=row["end_date"],
+        value=format(row["value"], "f"),
+        shown=_filed(row["value"], row["unit"]),
+        is_current=row["is_current"],
+        validation=validations(connection, row["ticker"]).get(key),
+        facts=_source_facts(connection, facts),
+    )
+
+
 def validations(connection: Connection, ticker: str) -> dict[str, schemas.FigureValidation]:
     rows = _rows(
         connection,
-        "SELECT DISTINCT ON (v.figure) v.figure, v.status, v.reason, "
-        "v.evidence_origin AS origin FROM metric_validation v "
-        "JOIN company c ON c.id = v.company_id AND c.ticker = :t "
+        "SELECT DISTINCT ON (v.figure) v.figure, v.status, v.reason, v.evidence_origin AS origin, "
+        "v.expected_count AS compared, coalesce(v.evidence_origin <> 'synthetic' "
+        "  AND v.expected_count > 0 AND v.matched_count = v.expected_count, false) AS agrees "
+        "FROM metric_validation v JOIN company c ON c.id = v.company_id AND c.ticker = :t "
         "ORDER BY v.figure, v.id DESC",
         t=ticker,
     )
     return {row["figure"]: schemas.FigureValidation.model_validate(row) for row in rows}
+
+
+_UNITS: Mapping[str, Literal["USD", "USD/share", "shares"]] = {
+    "monetary": "USD",
+    "per_share": "USD/share",
+    "shares": "shares",
+}
+
+
+def figures(connection: Connection, ticker: str) -> list[schemas.FigureSeries]:
+    """In the order of the configuration, oldest quarter first."""
+    config = metrics_config(connection)
+    company_id = connection.execute(
+        text("SELECT id FROM company WHERE ticker = :t"), {"t": ticker}
+    ).scalar_one()
+    rows = sorted(_rows(connection, QUARTERS, c=company_id), key=lambda r: r["end_date"])
+    found: list[schemas.FigureSeries] = []
+    for concept in config.canonical_concepts if config else ():
+        unit = _UNITS.get(concept.unit_kind)
+        points = [
+            schemas.FigurePoint(
+                quarter=_quarter(r),
+                period_end=r["end_date"],
+                value=format(r["value"], "f"),
+                shown=format_value(r["value"], unit),
+                evidence_id=r["evidence"],
+            )
+            for r in rows
+            if r["name"] == concept.key and unit is not None
+        ]
+        if points and unit is not None:
+            found.append(
+                schemas.FigureSeries(key=concept.key, name=concept.name, unit=unit, points=points)
+            )
+    return found
+
+
+def report(connection: Connection, directory: Path, ticker: str) -> schemas.CompanyReport | None:
+    path = directory / ticker.lower() / "report.json"
+    if not path.is_file():
+        return None
+    written = WrittenReport.model_validate_json(path.read_bytes())
+    read = _rows(
+        connection,
+        "SELECT f.accession_no FROM filing f JOIN company c ON c.id = f.company_id "
+        "AND c.ticker = :t JOIN fact_extraction e ON e.filing_id = f.id "
+        "AND e.status = 'succeeded' AND e.ended_change_set_id IS NULL",
+        t=ticker,
+    )
+    current = {r["accession_no"] for r in read} == set(written.filings)
+    return schemas.CompanyReport(is_current=current, report=written)
 
 
 def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvidence | None:
@@ -652,12 +767,12 @@ def _limitations(
         {
             i["concept"].replace("_", " ")
             for i in inputs
-            if i["concept"] not in checked or checked[i["concept"]].status != "validated"
+            if i["concept"] not in checked or not checked[i["concept"]].agrees
         }
     )
     if unchecked:
         found.append(
-            f"Not validated against a printed statement of a real filing: {', '.join(unchecked)}."
+            f"Not matched to a printed statement of a real filing: {', '.join(unchecked)}."
         )
     derived = [i["alias"] for i in inputs if i["calculation_id"]]
     if derived:
