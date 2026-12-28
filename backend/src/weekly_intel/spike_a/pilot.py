@@ -23,4 +23,13 @@ NVDA_PILOT = Scope(
     max_file_bytes=50_000_000,
 )
 
-SCOPES = {SIX_COMPANIES: SPIKE_A, "nvda-pilot": NVDA_PILOT}
+# The five companies beside NVIDIA. Thirteen quarters give twelve whole ones: the first report is
+# there for its nine months, so that the fourth quarter after it is not withheld.
+FIVE_COMPANIES = Scope(
+    companies=tuple(SPIKE_A.company(t) for t in ("MSFT", "AMZN", "ORCL", "CAT", "JPM")),
+    quarters=13,
+    max_requests=480,
+    max_file_bytes=100_000_000,
+)
+
+SCOPES = {SIX_COMPANIES: SPIKE_A, "nvda-pilot": NVDA_PILOT, "five-companies": FIVE_COMPANIES}

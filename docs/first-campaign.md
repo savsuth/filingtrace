@@ -73,6 +73,44 @@ authorization and the same limits:
 The reports are expectations; SEC's list decides. An old date can need one or two more requests, for
 older pages of that list. Whether NVIDIA restated anything in these windows is not known beforehand.
 
+## The five companies beside NVIDIA
+
+Microsoft, Amazon, Oracle, Caterpillar and JPMorgan Chase in one campaign. It has its own plan, name,
+authorization and limit. NVIDIA's campaign is closed and is not asked for again.
+
+| | Five companies |
+|---|---|
+| CIKs | MSFT 0000789019, AMZN 0001018724, ORCL 0001341439, CAT 0000018230, JPM 0000019617 |
+| Reports | The latest 13 quarters of each: 65 reports (10-K and 10-Q), and their amendments |
+| Period | Quarters that ended from about September 2023 to the latest report before `DATE` |
+| Requests | 310 expected, 475 if no schema says what its linkbases hold, 480 at most |
+| Documents | About 310: one for each request |
+| One file | At most 100 MB |
+| Storage | Estimated 0.3 to 1 GB for the documents, and as much again for the database. JPMorgan's reports are the largest |
+| Free disk that must remain | 20 GiB |
+
+Thirteen quarters give twelve whole ones. A fourth quarter is the year less nine months, so the
+report before the oldest 10-K is needed too. Each report also repeats the quarter of a year before,
+which reaches the growth rates back one year more.
+
+Follow the steps below with these differences:
+
+- Step 4:
+
+```bash
+wi spike-a describe-plan --scope five-companies --campaign five-companies-1 --as-of DATE
+```
+
+- Step 5: `max_requests` is at most 480. Name the file `authorization-five.json` and use that name.
+- Step 6:
+
+```bash
+wi spike-a run --real --scope five-companies --authorization "$WI_DATA/authorization-five.json" --campaign five-companies-1 --as-of DATE
+```
+
+- Step 7: reports from 2023 and 2024 use the standard definitions of those years. `wi bridge inspect` lists
+  the documents to add; the ones of 2025 and 2026 are there.
+
 ## 1. Contact and machine
 
 Runs on this Mac itself, not in a container: containers are not supported for real requests.

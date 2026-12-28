@@ -42,6 +42,7 @@ Works on invented documents, which were written by the same hand as the program.
 | S7 | The campaign fits the budget: 451 attempts for 97 invented filings | `unit/test_spike_a_budget.py::test_a_campaign_that_fits_is_not_closed_by_its_dearest_filings` |
 | S8 | Model answers are checked against the fact sheet. No model was called | `unit/test_reasoning.py`, `integration/test_briefing.py::test_supported_claims_are_stored_and_the_rest_dropped` |
 | S9 | The NVIDIA pilot: 30 requests, limits of 40 and 50 MB, and its figures over a split, a 14-week quarter and a restated comparative | `unit/test_spike_a_pilot.py`, `integration/test_nvda_pilot.py` |
+| S10 | The plan for five companies beside NVIDIA: 13 quarters each, at most 480 requests and 100 MB a file | `unit/test_spike_a_pilot.py::test_the_five_companies_are_the_approved_ones_beside_nvidia` |
 
 ## Proved on real filings
 
@@ -80,7 +81,7 @@ numbers are in [company-onboarding.md](company-onboarding.md).
 
 | Id | What | Who |
 |---|---|---|
-| C1 | An authorization for each exact plan. The NVIDIA pilot's was given and used; the six companies' was not | Only the user |
+| C1 | An authorization for each exact plan. The NVIDIA pilot's was given and used; those of the five companies and of the six were not | Only the user |
 | C4 | 20 GiB of free disk during the run | The user |
 | C5 | An image from a trusted build. Local ones are never production-eligible, and there is no remote or CI run | The user |
 | C6 | An API key for interpretations. The briefing works without | The user |

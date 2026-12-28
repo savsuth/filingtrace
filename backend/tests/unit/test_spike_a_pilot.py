@@ -1,4 +1,4 @@
-"""The NVIDIA pilot: a small campaign beside the six-company one, which it must not change."""
+"""The smaller campaigns beside the six-company one, which they must not change."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from weekly_intel.spike_a.authorization import (
     template,
 )
 from weekly_intel.spike_a.mock_sec import CORPUS_AS_OF, MockSec, synthetic_corpus
-from weekly_intel.spike_a.pilot import NVDA_PILOT, SCOPES
+from weekly_intel.spike_a.pilot import FIVE_COMPANIES, NVDA_PILOT, SCOPES
 from weekly_intel.spike_a.runner import (
     RunRefusedError,
     describe_primary,
@@ -193,3 +193,51 @@ def test_the_pilot_keeps_the_floor_of_free_disk_space(root: Path) -> None:
     short = NVDA_PILOT.min_free_bytes - 1
     with pytest.raises(RunRefusedError, match="bytes free"):
         start_run(root, sec(), scope=NVDA_PILOT, host=host(lambda: short))
+
+
+def test_the_five_companies_are_the_approved_ones_beside_nvidia() -> None:
+    assert check_scope(FIVE_COMPANIES) == FIVE_COMPANIES
+    assert [c.ticker for c in FIVE_COMPANIES.companies] == ["MSFT", "AMZN", "ORCL", "CAT", "JPM"]
+    assert FIVE_COMPANIES.quarters == 13
+    assert (FIVE_COMPANIES.max_requests, FIVE_COMPANIES.max_file_bytes) == (480, 100_000_000)
+    assert FIVE_COMPANIES.min_free_bytes == SPIKE_A.min_free_bytes
+
+
+def test_the_five_company_plan_is_its_own(ledger: Path) -> None:
+    real, held = OfflineReal(sec(), ledger), SecLedger(ledger)
+    plans = [
+        describe_primary(real, held, CAMPAIGN, CORPUS_AS_OF, scope)
+        for scope in (SPIKE_A, NVDA_PILOT, FIVE_COMPANIES)
+    ]
+    assert len({plan_hash(plan) for plan in plans}) == 3
+    five = plans[2]
+    assert "NVDA" not in {c["ticker"] for c in five["companies"]}
+    assert five["limits"]["campaign_requests"] == five["limits"]["run_requests"] == 480
+    assert template(five)["max_requests"] == "REPLACE: at most 480"
+
+
+def test_the_five_companies_get_whole_years_for_every_fourth_quarter() -> None:
+    """A fourth quarter is the year less nine months, so the 10-Q before each 10-K is needed."""
+    cutoff = date(2026, 12, 28)
+    companies = FIVE_COMPANIES.companies
+    plan = DryRun(FIVE_COMPANIES, cutoff, synthetic_corpus(companies, as_of=cutoff))
+    for company in companies:
+        filings = plan.windows[company.ticker].filings
+        forms = [f.form for f in filings if not f.form.endswith("/A")]
+        assert len(forms) == 13
+        assert forms.count("10-K") == 3
+        assert forms[0] == "10-Q", company.ticker
+    assert list(plan.gaps) == []
+    assert len(plan.requests) < FIVE_COMPANIES.max_requests
+
+
+def test_a_mock_run_of_the_five_companies(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert spike("plan", "--scope", "five-companies") == 0
+    assert "310 requests" in capsys.readouterr().out
+    root = ["--root", str(tmp_path / "x")]
+    assert spike("run", "--mock", "--scope", "five-companies", "--run-id", "one", *root) == 0
+    out = capsys.readouterr().out
+    assert "companies:  MSFT, AMZN, ORCL, CAT, JPM\n" in out
+    assert "of 480 allowed" in out

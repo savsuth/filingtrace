@@ -13,8 +13,9 @@ Load the settings first, in every new terminal, from the repository root:
 
 1. The company is in `config/universe.yaml` and `config/validation.yaml`. All twenty are. `wi universe`
    shows what applies to each.
-2. A collection plan covers it. Two exist: the NVIDIA pilot and the campaign of six companies. **For any
-   of the other fourteen, a plan has to be added in `backend/src/weekly_intel/spike_a/` first.**
+2. A collection plan covers it. Three exist: the NVIDIA pilot, the five companies beside it (MSFT, AMZN,
+   ORCL, CAT, JPM) and the campaign of six companies. **For any of the other fourteen, a plan has to be
+   added in `backend/src/weekly_intel/spike_a/` first.**
 3. The user writes the authorization and starts the run: [first-campaign.md](first-campaign.md), steps 4
    to 6. It needs 20 GiB of free disk. Everything below sends nothing to SEC.
 
