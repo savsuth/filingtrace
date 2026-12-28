@@ -157,6 +157,7 @@ class Book:
             duplicate_count=0,
             non_numeric_count=0,
             pending_checks=(),
+            unread_count=0,
             taxonomy=RESOLVED,
         )
         versions = ExtractionVersions(self.run, EXTRACTOR_VERSION, TAXONOMY_REGISTRY_VERSION)

@@ -117,7 +117,7 @@ RULES: dict[str, Rule] = {
     "period_unsupported:end_before_start": Rule("D32", "fail_extraction", "XBRL 2.1 4.7.2"),
     "scenario_unsupported": Rule("D34", "fail_extraction", "ADR 0001 4.4 C2; EFM v68 6.5.4"),
     "segment_content_unsupported": Rule("D34", "fail_extraction", "ADR 0001 4.4 C3"),
-    "typed_member_unsupported": Rule("D19", "fail_extraction", "ADR 0001 4.3, C3"),
+    "typed_member_unsupported": Rule("D19", "reject_fact", "ADR 0001 4.3, C3"),
     "repeated_dimension": Rule("D34", "fail_extraction", "Dimensions 1.0 3.1.4.2; C4"),
     "unbound_prefix": Rule("D36", "fail_extraction", "ADR 0001 4.4 C5"),
     "invalid_qname": Rule("D36", "fail_extraction", "xs:QName; ADR 0001 4.4 C5"),

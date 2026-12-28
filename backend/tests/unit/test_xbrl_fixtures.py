@@ -162,7 +162,7 @@ def test_edgartools_parses_the_fixtures_offline_but_does_not_enforce_the_adr_rul
     out = result["out"]
 
     assert (result["sockets"], result["sent"], result["refusals"]) == (0, 0, 0)
-    assert set(out) == {f.id for f in MANIFEST}
+    assert set(out) == {f.id for f in MANIFEST if f.provenance == "synthetic"}
     # Lexical values survive as strings, so the extractor could read them...
     assert "0.45" in out["basic"]["values"]
     # ...but none of the ADR rules is enforced:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import UTC, date, datetime
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,9 @@ from tests.integration.conftest import TODAY
 from tests.integration.test_bridge import Collector, Posing, published
 from tests.integration.test_financial_challenge import BY_HAND, Awkward, Reader, filing_facts
 from weekly_intel.ingest.bridge import read_collection, write_packages
+from weekly_intel.ingest.extract_facts import ExtractSummary
 from weekly_intel.pipeline import Pipeline
+from weekly_intel.publish.basis import describe, evidence_basis
 from weekly_intel.publish.segments import segment_growth
 from weekly_intel.spike_a.pilot import NVDA_PILOT
 from weekly_intel.spike_a.scope import Scope
@@ -67,6 +69,7 @@ class Bench:
     pipeline: Pipeline
     directory: Path
     company: Company = field(default_factory=company)
+    read: ExtractSummary = field(default_factory=ExtractSummary)
 
     def collect(self, *cutoffs: date, scope: Scope = NVDA_PILOT) -> None:
         documents = published(self.company, self.directory / "pages")
@@ -78,8 +81,8 @@ class Bench:
             write_packages(read_collection(view.run_dir), self.directory / "packages")
         filings = scope.quarters * len(cutoffs)
         assert self.pipeline.ingest(self.directory / "packages", today=TODAY) == filings
-        read = self.pipeline.extract()
-        assert (read.extracted, read.failed) == (filings, 0)
+        self.read = self.pipeline.extract()
+        assert (self.read.extracted, self.read.failed) == (filings, 0)
         self.pipeline.compute()
 
     def outcomes(self) -> dict[tuple[str, int], Any]:
@@ -160,6 +163,42 @@ def test_segments_are_set_beside_the_consolidated_figure(bench: Bench) -> None:
     bench.collect(LATEST)
     found = bench.segments(LAST[LATEST])
     assert (len(found["segments"]), found["withheld"]) == (2, None), found
+
+
+def test_amounts_on_typed_axes_do_not_cost_the_rest_of_the_report(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every report of the real collection has some. They break an amount down by the line it
+    is part of, so read without that they would pass for the company's own total."""
+    generate: Callable[..., bytes] = dataset._instance  # pyright: ignore[reportPrivateUsage]
+
+    def instance(company: Company, index: int, facts: Sequence[Any]) -> bytes:
+        start, end = company.bounds(index)
+        added = (
+            '<xbrli:context id="typed"><xbrli:entity><xbrli:identifier '
+            f'scheme="http://www.sec.gov/CIK">{company.cik}</xbrli:identifier><xbrli:segment>'
+            '<xbrldi:typedMember dimension="us-gaap:StatementOfIncomeLocationBalanceAxis">'
+            "<us-gaap:QName.domain>us-gaap:CostOfRevenue</us-gaap:QName.domain>"
+            "</xbrldi:typedMember></xbrli:segment></xbrli:entity><xbrli:period>"
+            f"<xbrli:startDate>{start}</xbrli:startDate><xbrli:endDate>{end}</xbrli:endDate>"
+            '</xbrli:period></xbrli:context><us-gaap:Revenues contextRef="typed" unitRef="usd" '
+            'decimals="-6">71000000</us-gaap:Revenues></xbrli:xbrl>'
+        )
+        return generate(company, index, facts).replace(b"</xbrli:xbrl>", added.encode())
+
+    monkeypatch.setattr(dataset, "_instance", instance)
+    bench.collect(LATEST)
+    assert bench.read.incomplete == 5
+    assert {(key, LAST[LATEST]) for key in CORE} <= bench.check_by_hand()
+    with bench.pipeline.engine.connect() as connection:
+        stored = connection.execute(
+            text("SELECT count(*) FROM fact WHERE value = 71000000")
+        ).scalar_one()
+        checks = connection.execute(text("SELECT pending_checks FROM fact_extraction")).scalars()
+        said = " ".join(describe(evidence_basis(connection, datetime.now(UTC))))
+        assert stored == 0
+        assert [sum("1 fact was not read" in c for c in row) for row in checks] == [1] * 5
+    assert "not read: typed dimension us-gaap:StatementOfIncomeLocationBalanceAxis" in said
 
 
 def test_a_split_between_two_reports_is_not_an_increase_in_shares(bench: Bench) -> None:

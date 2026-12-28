@@ -17,7 +17,12 @@ import pytest
 from weekly_intel.extract.filing_taxonomy import FilingTaxonomy, resolve_filing_taxonomy
 from weekly_intel.extract.instance import read_instance_bytes
 from weekly_intel.extract.linkbase_needs import needed_linkbases
-from weekly_intel.extract.normalize import NormalizationConfig, normalize
+from weekly_intel.extract.normalize import (
+    APPROVED_DECISIONS,
+    GOVERNING_DECISIONS,
+    NormalizationConfig,
+    normalize,
+)
 from weekly_intel.extract.taxonomy_library import (
     TaxonomyLibrary,
     TaxonomyLibraryError,
@@ -112,6 +117,7 @@ class Filing:
     without: frozenset[str] = frozenset()
     files: Mapping[str, bytes] = field(default_factory=lambda: {})
     standard: Mapping[str, bytes] = field(default_factory=lambda: STANDARD)
+    approved: frozenset[str] = APPROVED_DECISIONS
 
     def documents(self) -> dict[str, bytes]:
         role = "http://filing.example/role/Segments"
@@ -157,7 +163,7 @@ class Filing:
 
     def resolve(self) -> FilingTaxonomy:
         raw = read_instance_bytes(self.instance())
-        normalized = normalize(raw, NormalizationConfig(company_cik=CIK))
+        normalized = normalize(raw, NormalizationConfig(CIK, self.approved))
         return resolve_filing_taxonomy(raw, normalized, self.documents(), self.standard)
 
 
@@ -197,6 +203,8 @@ TYPED_AXIS = (
     'type="xbrli:stringItemType" abstract="true" xbrli:periodType="duration" '
     'xbrldt:typedDomainRef="#f_Id"/><xs:element id="f_Id" name="Id" type="xs:string"/>'
 )
+
+TYPED_MEMBER = '<xbrldi:typedMember dimension="f:IdAxis"><f:Id>7</f:Id></xbrldi:typedMember>'
 
 
 def include(name: str) -> str:
@@ -259,10 +267,14 @@ def include(name: str) -> str:
         (
             Filing(
                 schema_extra=TYPED_AXIS,
-                segment='<xbrldi:typedMember dimension="f:IdAxis"><f:Id>7</f:Id>'
-                "</xbrldi:typedMember>",
+                segment=TYPED_MEMBER,
             ),
             "unsupported",
+            "typed_member_not_assessed",
+        ),
+        (  # The same filing, once the normaliser may set such a fact aside (D19).
+            Filing(segment=TYPED_MEMBER, approved=GOVERNING_DECISIONS),
+            "partial",
             "typed_member_not_assessed",
         ),
         # Relationships that facts depend on.

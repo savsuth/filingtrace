@@ -119,7 +119,7 @@ the group, what speaks against it, what is expected next, and which hypotheses m
 
 Every statement is labelled as a fact, a calculated value, an interpretation or a hypothesis. The
 last part, "What this briefing rests on", lists the reports that could not be read, were read
-with incomplete definitions or are missing, the companies without data, and how far each
+only in part or are missing, the companies without data, and how far each
 company's figures were validated. What could change a conclusion is also said at the top. Run
 `wi validate` before `wi briefing` to have its conclusions included.
 

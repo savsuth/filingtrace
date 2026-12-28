@@ -140,7 +140,8 @@ def _dimension_observations(
     if context is None:
         return
     if context.typed_members:
-        yield FactObservation("typed_member_not_assessed", str(len(context.typed_members)))
+        axes = ", ".join(sorted(m.dimension.lexical for m in context.typed_members))
+        yield FactObservation("typed_member_not_assessed", axes)
     for member in context.explicit_members:
         axis = member.dimension.qname
         if axis is not None:

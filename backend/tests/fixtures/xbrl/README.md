@@ -7,8 +7,8 @@ Test inputs for XBRL extraction. No test that uses them needs network access.
 ```
 tests/fixtures/xbrl/
   manifest.yaml       every fixture: file, provenance, sha256, expected outcome, inventory
-  synthetic/          hand-written instances (all current fixtures)
-  sec/<accession>/    excerpts of real public SEC filings (none yet)
+  synthetic/          hand-written instances
+  sec/<accession>/    excerpts of real public SEC filings
 ```
 
 `tests/xbrl_fixtures.py` loads and checks the manifest. `tests/unit/test_xbrl_fixtures.py`
@@ -26,10 +26,10 @@ checks the files, the manifest rules, and what edgartools does with each file of
 - They are inputs, never evidence. A statement about what SEC filings contain must not
   cite a synthetic fixture.
 
-## Real SEC fixtures (later)
+## Real SEC fixtures
 
-These are added only after the real SEC contact is configured, through the collector and
-its request ledger, never by hand download:
+These come from documents the collector stored under an authorized run and its request
+ledger, never from a hand download:
 
 1. Store the excerpt as `sec/<accession>/<name>.xml`, and keep the original document in the
    document store.
@@ -63,7 +63,8 @@ fact: those are judged later by the normaliser.
 ## `normalization`
 
 Hand-authored outcome of the normaliser (`weekly_intel.extract.normalize`) under its
-default configuration: only D38 is approved, with company CIK `0000000001`. The fields are
+default configuration: only D38 is approved, with company CIK `0000000001`, or the filer's
+own for a `sec` fixture. The fields are
 `outcome` (`complete`, `incomplete`, `unresolved` or `failed`), the counts of accepted,
 rejected, unresolved and nil facts, and the finding labels. A finding whose ADR decision
 is not approved leaves its fact `unresolved`. `null` when the reader refuses the bytes.

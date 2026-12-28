@@ -169,9 +169,7 @@ def _partial(filings: Sequence[Mapping[str, Any]]) -> list[str]:
             else f"{len(found)} reports for periods ended {ends[0]} to {ends[-1]} were"
         )
         example = "" if len(found) == 1 else "for example: "
-        lines.append(
-            f"{name}: {which} read with incomplete definitions ({example}{found[0]['problem']})."
-        )
+        lines.append(f"{name}: {which} read only in part ({example}{found[0]['problem']}).")
     return lines
 
 

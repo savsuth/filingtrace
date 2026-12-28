@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Excerpt of nvda-20261025_htm.xml, 0001045810-26-000101: elements as filed, the rest left out. -->
+<xbrl
+  xml:lang="en-US"
+  xmlns="http://www.xbrl.org/2003/instance"
+  xmlns:country="http://xbrl.sec.gov/country/2026"
+  xmlns:dei="http://xbrl.sec.gov/dei/2026"
+  xmlns:ecd="http://xbrl.sec.gov/ecd/2026"
+  xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:link="http://www.xbrl.org/2003/linkbase"
+  xmlns:nvda="http://www.nvidia.com/20261025"
+  xmlns:srt="http://fasb.org/srt/2026"
+  xmlns:us-gaap="http://fasb.org/us-gaap/2026"
+  xmlns:utr="http://www.xbrl.org/2009/utr"
+  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+  xmlns:xlink="http://www.w3.org/1999/xlink"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <link:schemaRef xlink:href="nvda-20261025.xsd" xlink:type="simple"/>
+    <context id="c-3">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001045810</identifier>
+        </entity>
+        <period>
+            <startDate>2026-07-27</startDate>
+            <endDate>2026-10-25</endDate>
+        </period>
+    </context>
+    <context id="c-10">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001045810</identifier>
+        </entity>
+        <period>
+            <instant>2026-10-25</instant>
+        </period>
+    </context>
+    <context id="c-56">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001045810</identifier>
+            <segment>
+                <xbrldi:typedMember dimension="us-gaap:StatementOfIncomeLocationBalanceAxis">
+                    <us-gaap:QName.domain>us-gaap:CostOfRevenue</us-gaap:QName.domain>
+                </xbrldi:typedMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2026-07-27</startDate>
+            <endDate>2026-10-25</endDate>
+        </period>
+    </context>
+    <context id="c-77">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001045810</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:FairValueByFairValueHierarchyLevelAxis">us-gaap:FairValueInputsLevel2Member</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="us-gaap:FinancialInstrumentAxis">us-gaap:USTreasurySecuritiesMember</xbrldi:explicitMember>
+                <xbrldi:typedMember dimension="us-gaap:StatementOfFinancialPositionLocationBalanceAxis">
+                    <us-gaap:QName.domain>us-gaap:CashAndCashEquivalentsAtCarryingValue</us-gaap:QName.domain>
+                </xbrldi:typedMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-10-25</instant>
+        </period>
+    </context>
+    <context id="c-173">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001045810</identifier>
+            <segment>
+                <xbrldi:typedMember dimension="us-gaap:RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionStartDateAxis">
+                    <us-gaap:date.domain>2026-10-26</us-gaap:date.domain>
+                </xbrldi:typedMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-10-25</instant>
+        </period>
+    </context>
+    <unit id="usd">
+        <measure>iso4217:USD</measure>
+    </unit>
+    <unit id="number">
+        <measure>pure</measure>
+    </unit>
+    <us-gaap:CostOfRevenue contextRef="c-3" decimals="-6" id="f-34" unitRef="usd">29168000000</us-gaap:CostOfRevenue>
+    <us-gaap:CashAndCashEquivalentsAtCarryingValue contextRef="c-10" decimals="-6" id="f-114" unitRef="usd">29089000000</us-gaap:CashAndCashEquivalentsAtCarryingValue>
+    <us-gaap:AllocatedShareBasedCompensationExpense contextRef="c-56" decimals="-6" id="f-385" unitRef="usd">71000000</us-gaap:AllocatedShareBasedCompensationExpense>
+    <us-gaap:CashEquivalentsAtCarryingValue contextRef="c-77" decimals="-6" id="f-484" unitRef="usd">14283000000</us-gaap:CashEquivalentsAtCarryingValue>
+    <us-gaap:RevenueRemainingPerformanceObligationPercentage contextRef="c-173" decimals="2" id="f-714" unitRef="number">0.40</us-gaap:RevenueRemainingPerformanceObligationPercentage>
+    <us-gaap:RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionPeriod1 contextRef="c-173" id="f-715">P12M</us-gaap:RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionPeriod1>
+</xbrl>

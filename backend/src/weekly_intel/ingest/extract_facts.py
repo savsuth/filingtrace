@@ -161,7 +161,7 @@ def extract_facts(
             summary.failed += 1
         else:
             summary.extracted += 1
-            summary.incomplete += bool(instance.rejections)
+            summary.incomplete += bool(instance.rejections or instance.unread_count)
     return summary
 
 

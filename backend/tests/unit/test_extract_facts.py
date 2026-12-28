@@ -96,6 +96,52 @@ def test_no_fact_comes_out_unless_its_taxonomy_resolved(filing: dict[str, bytes]
     assert refused.value.taxonomy.status == "unresolved"
 
 
+def typed(name: str, axis: str, value: str, start: str, end: str) -> str:
+    """Two amounts on a typed axis, in the form of the NVIDIA excerpt."""
+    return (
+        f'<xbrli:context id="{name}"><xbrli:entity><xbrli:identifier '
+        f'scheme="http://www.sec.gov/CIK">{ALDER.cik}</xbrli:identifier><xbrli:segment>'
+        f'<xbrldi:typedMember dimension="us-gaap:{axis}">{value}</xbrldi:typedMember>'
+        f"</xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>{start}</xbrli:startDate>"
+        f"<xbrli:endDate>{end}</xbrli:endDate></xbrli:period></xbrli:context>"
+        f'<us-gaap:Revenues contextRef="{name}" unitRef="usd" decimals="0">123</us-gaap:Revenues>'
+        f'<us-gaap:CostOfRevenue contextRef="{name}" unitRef="usd" decimals="0">456'
+        "</us-gaap:CostOfRevenue>"
+    )
+
+
+def test_amounts_on_a_typed_axis_are_left_out_and_counted(filing: dict[str, bytes]) -> None:
+    """They must never be taken for the company's totals of the same months."""
+    place = "<us-gaap:QName.domain>us-gaap:CostOfRevenue</us-gaap:QName.domain>"
+    quarter = ("2025-04-01", "2025-06-30")
+    added = typed("t1", "StatementOfIncomeLocationBalanceAxis", place, *quarter) + typed(
+        "t2", "SomeStartDateAxis", "<us-gaap:date.domain>2025-07-01</us-gaap:date.domain>", *quarter
+    )
+    result = read(filing, "</xbrli:xbrl>", f"{added}</xbrli:xbrl>")
+
+    assert result.facts == read(filing).facts
+    assert (result.rejections, result.unread_count) == ((), 4)
+    assert [c for c in result.pending_checks if c.startswith("D19")] == [
+        "D19 typed dimensions are not supported: 4 facts were not read"
+    ]
+    assert result.taxonomy.status == "partial"
+    assert {(f.subject.split("}")[1], f.count) for f in result.taxonomy.findings} == {
+        ("Revenues", 1),
+        ("CostOfRevenue", 1),
+    }
+    assert {f.detail for f in result.taxonomy.findings} == {
+        "not read: typed dimension us-gaap:StatementOfIncomeLocationBalanceAxis",
+        "not read: typed dimension us-gaap:SomeStartDateAxis",
+    }
+
+
+def test_a_filing_without_typed_dimensions_says_nothing_of_them(filing: dict[str, bytes]) -> None:
+    result = read(filing)
+
+    assert result.unread_count == 0
+    assert not [c for c in result.pending_checks if "D19" in c]
+
+
 def test_a_missing_label_linkbase_is_disclosed_and_changes_no_value(
     filing: dict[str, bytes],
 ) -> None:

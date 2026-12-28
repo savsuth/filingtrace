@@ -650,7 +650,27 @@ company's fact referencing that set fails its ownership CHECK.
   a new extraction version without fetching anything again. The columns, CHECKs and
   contract above are kept in this ADR as the design for that later migration.
 
+**Revised 2026-12-28 (D19, approved by the project owner): set the fact aside, not the filing.**
+- **What spike A measured.** All five NVIDIA reports of the pilot have typed members: 2 facts in
+  each of the first three, 72 and 76 in the last two, of 803 to 1,305 facts. The axes are
+  standard: `StatementOfFinancialPositionLocationBalanceAxis` and
+  `StatementOfIncomeLocationBalanceAxis` (the value names a concept) and
+  `RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionStartDateAxis` (a date).
+  Failing the whole extraction would have refused every one of them.
+- **The rule.** A fact whose context has a typed member is rejected, and the rest of the filing
+  is read. Any other fault of that fact or context still fails the extraction as before.
+- **Why it gets no `fact_rejection` row.** A row needs a dimension set, and typed members cannot
+  be stored (D41). Without them the row would name another amount, often the company's
+  total, and coverage would report that total as unreadable. So it has no key at all.
+- **How it stays visible.** `pending_checks` states the number of facts not read. The
+  taxonomy resolution is `partial` and lists every concept with its typed axis and count, and a
+  briefing says which reports were read only in part. `rejected_count` and `is_complete` count
+  `fact_rejection` rows only, so neither shows these facts.
+- **What did not change.** No typed value is stored, compared or claimed equal to another. D8 and
+  the storage design still wait for a decision to support them.
+
 **Real fixtures.**
+- *2026-12-28: the first one is `backend/tests/fixtures/xbrl/sec/0001045810-26-000101/`.*
 - No real SEC typed-dimension example is identified yet. That needs SEC data, and SEC
   requests are blocked.
 - If spike A finds typed members, the smallest enclosing `xbrli:context` excerpts, plus
@@ -730,7 +750,7 @@ Each rule below fails the extraction with the named code. None of them guesses. 
 |---|---|---|---|
 | C1 | Every context's identifier has scheme exactly `http://www.sec.gov/CIK`, and its content, read as an integer, equals the filing company's CIK | SEC: every identifier is the CIK (guide 3.1.2, EFM v68 6.5.3 and 6.5.23). The scheme string comes from the guide's examples, not a stated rule; spike A confirms it | `entity_mismatch` |
 | C2 | No `xbrli:scenario` | SEC: EFM v68 6.5.4 forbids it. XBRL 2.1 and Dimensions 1.0 allow it, so this is an EDGAR convention we rely on | `scenario_unsupported` |
-| C3 | `xbrli:segment` children are only `xbrldi:explicitMember`. A `xbrldi:typedMember` fails as in 4.3 | XBRL 2.1 §4.7.3.2 allows any non-xbrli content, which we cannot model; our choice | `segment_content_unsupported`, `typed_member_unsupported` |
+| C3 | `xbrli:segment` children are only `xbrldi:explicitMember`. A fact with a `xbrldi:typedMember` is set aside as in 4.3 | XBRL 2.1 §4.7.3.2 allows any non-xbrli content, which we cannot model; our choice | `segment_content_unsupported`, `typed_member_unsupported` |
 | C4 | At most one value per dimension in a context | Dimensions §3.1.4.2 | `repeated_dimension` |
 | C5 | The `dimension` attribute and the member content are xs:QName. Whitespace is collapsed. Each is resolved with the namespace bindings in scope at its own element; unprefixed content takes the in-scope default namespace. Identity is the expanded name, mapped through 4.1. Prefixes are never compared | XML Schema QName; XBRL 2.1 §4.10; OIM §4 | `unbound_prefix`, unknown namespace (D7) |
 | C6 | The dimension set key is the **set** of (axis, member) expanded-name pairs, sorted, so member order does not matter. No dimensions gives set 0 | Dimensions §3.2 Example 23, OIM §3.4, and SEC "set-equal segment children" (6.5.7). XBRL 2.1 S-Equal is order-sensitive; see 17.5 | none |
@@ -2324,7 +2344,7 @@ Status values:
 | D16 | Dependents closed in the same change set for corrections **and** restatements | 7.5 | Provisional | T-STALE |
 | D17 | Numeric facts and value grammar | `unitRef` means numeric; xs:decimal grammar | Provisional | T-VALUE; spike A for any float or double facts |
 | D18 | Interval rule and duplicate handling | Calculations 1.1 §5.2.3 intervals; Duplicates Note §3.3 including the same-decimals rule; keep the most precise fact with its own interval | Provisional, checked against E18 to E20 (OIM §6 and XBRL 2.1 §4.10 were not read verbatim) | T-INTERVAL; a verbatim read of OIM §6.2 before implementation |
-| D19 | Typed members in M1 | Fail closed (`typed_member_unsupported`) | Provisional; spike A measures occurrences | T-TYPED fail-closed tests; spike A count |
+| D19 | Typed members in M1 | Reject the fact, read the rest (`typed_member_unsupported`). *Until 2026-12-28: fail the extraction* | **Approved 2026-12-28**, on the NVIDIA pilot's evidence (4.3) | T-TYPED fail-closed tests; spike A count |
 | D20 | Triggers for cross-row rules | Use them | Provisional | All trigger tests, as table owner |
 | D21 | Extension ownership | `owner_key` | Provisional | T-REF |
 | D22 | Build provenance | Build-time `BUILD_INFO.json` from CI, runtime verification, environment variables ignored | Provisional | T-BUILD; images CI job checks |
@@ -2429,7 +2449,7 @@ rule or convention from SEC's documentation. **Ours** means our engineering choi
 | QName and namespace handling (D36, D7, D9) | D36 resolved; D7 and D9 provisional pending spike A | Spec: XML Schema QName, OIM §4. SEC: namespace patterns, 6.22.3. Assumption: which namespaces appear | C5; widened registry (4.1) | T-CTX C5, T-NS | `filing_namespace` unchanged; registry is code, versioned as `taxonomy_registry` |
 | Explicit dimensions (D34, C3 to C6) | Resolved | Spec: Dimensions §3.1.4. SEC: no scenario, set-equal segments | C2 to C6 | T-CTX | None |
 | Dimension defaults (D35) | Blocked on spike B | Spec: Dimensions §2.7.1.2, §3.1.4.1 | C7 once linkbases are parsed | T-CTX C7 | None (no column) |
-| Typed dimensions (D19, D8) | D19 provisional pending spike A; D8 blocked on spike A | SEC: standard typed axes only. Spec: Dimensions s-equal2 against OIM value equality (17.5) | Fail closed; OIM value equality when enabled | T-TYPED fail-closed | D41 |
+| Typed dimensions (D19, D8) | D19 approved 2026-12-28: the fact is set aside (4.3); D8 undecided | SEC: standard typed axes only. Spec: Dimensions s-equal2 against OIM value equality (17.5) | Fail closed; OIM value equality when enabled | T-TYPED fail-closed | D41 |
 | Typed columns in 0003 (D41) | Approved 2026-12-18 | Ours | Omit them; fail closed; keep the raw filing | T-TYPED, T-MIG | `dimension_set_member` loses 2 columns and 3 CHECKs; member columns NOT NULL |
 | Unsupported context content (C1 to C4, C8, C11, C12) | Resolved, except C1 and C12 which are pending spike A | SEC rules plus Ours (fail closed) | 4.4 | T-CTX | None |
 | Context and unit normalisation (D32, D37) | Resolved | Spec: §4.7.2, §4.8, §4.10, OIM §3.4. Ours: dates as filed | C8, C9 | T-CTX C8, C9 | `fiscal_period` instant convention unchanged; `fact.unit` regex CHECK must accept `*` and `/` |

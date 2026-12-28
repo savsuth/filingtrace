@@ -5,6 +5,10 @@ fail-closed rule the normaliser knows, including the provisional ones: that only
 more, and approves nothing. An instance is stored only if every fact in it was read
 (``complete``) or the unread ones are recorded rejections (``incomplete``). Checks that wait
 for the spikes are returned in ``pending_checks`` and stored with the extraction.
+
+A fact with a typed member (D19) has no key: without that member the key would be another
+amount's, often the company's total. So it is no ``RejectedFact``. It is counted in
+``unread_count``, stated in ``pending_checks``, and listed in the taxonomy's findings.
 """
 
 from __future__ import annotations
@@ -30,7 +34,7 @@ from weekly_intel.extract.schema import read_schema_bytes
 from weekly_intel.extract.taxonomies import Taxonomy, UnknownNamespaceError, resolve_namespace
 from weekly_intel.extract.xmlsafe import XmlReadError
 
-EXTRACTOR_VERSION = "xbrl-instance/2"
+EXTRACTOR_VERSION = "xbrl-instance/3"
 
 # "D7 and D9 namespace registry not applied" is the normaliser's own statement; here the
 # provisional registry is applied, so the pending part is its confirmation.
@@ -97,6 +101,7 @@ class ExtractedInstance:
     cover: Cover
     facts: tuple[ReadFact, ...]
     rejections: tuple[RejectedFact, ...]
+    unread_count: int  # facts with a typed member
     namespaces: Mapping[str, Taxonomy]
     nil_count: int
     duplicate_count: int
@@ -163,7 +168,11 @@ def _extracted(
     ]
     rejected: dict[ClaimKey, RejectedFact] = {}
     by_order = {c.fact.order: c for c in result.facts}
+    unread = 0
     for rejection in result.rejections:
+        if rejection.reason == "typed_member_unsupported":
+            unread += 1
+            continue
         if rejection.key is None:
             raise ExtractionError(rejection.reason, "a rejected fact without a usable key")
         claim = names.claim(rejection.key)
@@ -174,19 +183,28 @@ def _extracted(
         cover=_cover(result.facts, names, annual=annual),
         facts=facts,
         rejections=tuple(rejected.values()),
+        unread_count=unread,
         namespaces=names.used,
         nil_count=result.count("nil"),
         duplicate_count=len(dropped),
         non_numeric_count=sum(
             1 for c in result.facts if c.disposition == "accepted" and not c.numeric
         ),
-        pending_checks=tuple(_pending(check) for check in result.pending_checks),
+        pending_checks=(
+            *(_pending(check) for check in result.pending_checks),
+            *([_unread(unread)] if unread else []),
+        ),
         taxonomy=taxonomy,
     )
 
 
 def _pending(check: str) -> str:
     return next((now for prefix, now in _PENDING.items() if check.startswith(prefix)), check)
+
+
+def _unread(count: int) -> str:
+    facts = "1 fact was" if count == 1 else f"{count} facts were"
+    return f"D19 typed dimensions are not supported: {facts} not read"
 
 
 def _extension_namespace(href: str | None, files: Mapping[str, bytes]) -> str:

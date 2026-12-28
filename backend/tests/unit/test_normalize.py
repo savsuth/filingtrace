@@ -16,6 +16,7 @@ from weekly_intel.extract.instance import read_instance_bytes, read_instance_fil
 from weekly_intel.extract.intervals import Reported
 from weekly_intel.extract.normalize import (
     APPROVED_DECISIONS,
+    GOVERNING_DECISIONS,
     DuplicateMember,
     FactKey,
     NormalizationConfig,
@@ -182,6 +183,40 @@ def test_a_key_that_cannot_be_built_safely_is_unresolved(context: str, label: st
     assert fact.key is None
     assert label in {f.label for f in fact.findings}
     assert fact.disposition == "unresolved"
+
+
+TYPED = '<xbrldi:typedMember dimension="ax:T"><t:V>1</t:V></xbrldi:typedMember>'
+DECIDED = NormalizationConfig(CIK, approved=GOVERNING_DECISIONS)
+
+
+def test_only_the_facts_with_a_typed_member_are_set_aside() -> None:
+    body = ctx("q") + ctx("t", TYPED) + ctx("both", em("ax:Seg", "ax:A") + TYPED) + USD
+    result = run(body + rev("q", "9") + rev("t", "5") + rev("both", "4"), DECIDED)
+
+    assert (result.outcome, result.failure) == ("incomplete", None)
+    assert [f.disposition for f in result.facts] == ["accepted", "rejected", "rejected"]
+    # Without its typed part a key would name another amount: here, the company's total.
+    assert [(r.key, r.reason) for r in result.rejections] == [
+        (None, "typed_member_unsupported")
+    ] * 2
+    assert result.groups == ()
+
+
+@pytest.mark.parametrize(
+    ("context", "fact", "code"),
+    [
+        (ctx("t", TYPED + em("ax:Seg", "zz:A")), rev("t", "5"), "unbound_prefix"),
+        (ctx("t", TYPED + "<t:Region>West</t:Region>"), rev("t", "5"), "segment_content"),
+        (ctx("t", TYPED).replace(CIK, "0000000002"), rev("t", "5"), "entity_mismatch"),
+        (ctx("t", TYPED), rev("t", "5", "x"), "invalid_fact"),
+    ],
+)
+def test_a_typed_member_excuses_no_other_fault(context: str, fact: str, code: str) -> None:
+    result = run(ctx("q") + context + USD + rev("q", "9") + fact, DECIDED)
+
+    assert result.outcome == "failed"
+    assert result.failure is not None
+    assert result.failure.code.startswith(code)
 
 
 # ---- Duplicate classification (OIM 1.0 section 6; ADR 0001 5.5) ----
@@ -420,7 +455,6 @@ def test_normalisation_is_deterministic() -> None:
 # ---- Every manifest fixture through reader and normaliser ----
 
 MANIFEST = load_manifest()
-FIXTURE_CONFIG = NormalizationConfig(CIK)
 
 
 @pytest.mark.parametrize("fixture", MANIFEST, ids=lambda f: f.id)
@@ -430,7 +464,7 @@ def test_every_fixture_normalises_to_its_hand_authored_expectation(fixture: Fixt
         return
     raw = read_instance_file(fixture.path)
 
-    result = normalize(raw, FIXTURE_CONFIG)
+    result = normalize(raw, NormalizationConfig(fixture.cik))
 
     expected = fixture.normalization
     assert {
@@ -448,7 +482,7 @@ def test_every_fixture_normalises_to_its_hand_authored_expectation(fixture: Fixt
 )
 def test_findings_carry_the_adr_failure_code_recorded_earlier(fixture: Fixture) -> None:
     # `expected.code` was written in an earlier session from the ADR alone.
-    result = normalize(read_instance_file(fixture.path), FIXTURE_CONFIG)
+    result = normalize(read_instance_file(fixture.path), NormalizationConfig(fixture.cik))
 
     assert fixture.expected.code in {label.split(":", 1)[0] for label in labels(result)}
 
@@ -459,7 +493,7 @@ def test_findings_carry_the_adr_failure_code_recorded_earlier(fixture: Fixture) 
 def test_every_raw_fact_is_kept_with_its_provenance(fixture: Fixture) -> None:
     raw = read_instance_file(fixture.path)
 
-    result = normalize(raw, FIXTURE_CONFIG)
+    result = normalize(raw, NormalizationConfig(fixture.cik))
 
     assert [c.fact for c in result.facts] == list(raw.facts)
     assert result.sha256 == raw.sha256 == fixture.sha256

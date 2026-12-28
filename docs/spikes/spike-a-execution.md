@@ -9,10 +9,10 @@ Status, 2026-12-21 (collection scope amended 2026-12-23, section 4):
 | SEC gateway verification | Passed (section 9) |
 | Two-stage schedule | Approved 2026-12-21 (section 11). Both stages are implemented offline |
 | Real-execution infrastructure | Implemented and tested offline (`real-execution.md`) |
-| Real SEC execution | **Not authorized.** Needs an authorization a person writes for one plan |
-| Observations O1 to O18 | **Not collected.** Only synthetic documents have been read |
+| Real SEC execution | NVIDIA pilot only: one authorized run on 2026-12-24, 30 requests, 30 documents. The six companies: **not authorized** |
+| Observations O1 to O18 | Collected for NVIDIA alone (O12 and O13 unresolved, O18 pending), **not reviewed**. Not collected for the six companies |
 
-No SEC request has been made for this spike. This document refines
+No SEC request has been made for the six-company plan below. This document refines
 the spike A plan in `m1-spikes.md` and the questions in ADR 0001 section 17.4. The main
 change is a sixth company, JPMorgan Chase, for bank reporting.
 
@@ -231,7 +231,7 @@ there.
 |---|---|---|
 | D3 authoritative instance | O1 | A new rule if O1 finds several candidates |
 | D7, D9 namespaces | O2 | User sign-off |
-| D8, D19 typed members | O3 | Fixtures and D8 work only if O3 is above 0 |
+| D8, D19 typed members | O3 | Above 0 in all five NVIDIA reports (2026-12-24). D19 now sets the fact aside instead of failing the filing, and the first real fixture exists. D8 still waits |
 | D11, D43 Company Facts | O11 | User sign-off |
 | D17 float occurrence | O5 | None |
 | D24, D25 | O4 (confirmation) | User sign-off (already specification-resolved) |
@@ -362,7 +362,7 @@ Peak memory for all of them in one process: 686 MB.
 **Depends on unresolved decisions:**
 - persistence (0003 approvals);
 - C7 (spike B);
-- typed members (D19 stays fail-closed);
+- typed members (since 2026-12-28 D19 sets the fact aside and reads the rest);
 - the registry's final allowlist (spike A, O2);
 - the instance choice (D3, O1);
 - where period kind `other` goes, for instants off the quarter boundaries (0003 design,

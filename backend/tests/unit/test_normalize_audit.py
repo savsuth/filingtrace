@@ -332,12 +332,11 @@ def test_repeated_normalisation_is_identical_and_keeps_every_raw_value() -> None
 
 def fixture_mismatches() -> list[str]:
     """Fixtures whose result differs from the hand-authored manifest expectation."""
-    config = NormalizationConfig(CIK)
     bad: list[str] = []
     for fixture in MANIFEST:
         if fixture.normalization is None:
             continue
-        result = normalize(read_instance_file(fixture.path), config)
+        result = normalize(read_instance_file(fixture.path), NormalizationConfig(fixture.cik))
         observed = {
             "outcome": result.outcome,
             "accepted": result.count("accepted"),

@@ -59,6 +59,11 @@ class Fixture:
     reader_error: str | None  # set only when the raw reader must refuse the bytes
     normalization: dict[str, Any] | None  # hand-authored; None when the reader refuses
 
+    @property
+    def cik(self) -> str:
+        url = self.source.get("source_url")  # https://www.sec.gov/Archives/edgar/data/CIK/...
+        return url.split("/")[6].zfill(10) if url else "0000000001"
+
 
 def _fixture(root: Path, row: dict[str, Any]) -> Fixture:
     fid = str(row["id"])

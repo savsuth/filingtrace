@@ -62,11 +62,24 @@ fixtures:
     provenance: synthetic
     sha256: fa3dd9f4dba0008ba106c488114fb0553934f56a0cc436702e2563e4ff0d8156
     expected:
-      outcome: failed_extraction
+      outcome: rejected_fact
       code: typed_member_unsupported
-      rule: "ADR 0001 4.3 and 4.4 C3 (D19)"
+      rule: "ADR 0001 4.3 and 4.4 C3 (D19, revised 2026-12-28)"
     inventory: {contexts: 1, units: 3, facts: 1, explicit_members: 0, typed_members: 1, nil_facts: 0, schema_refs: 1}
     normalization: {outcome: unresolved, accepted: 0, rejected: 0, unresolved: 1, nil: 0, findings: [typed_member_unsupported]}
+  - id: typed_members_nvda
+    file: sec/0001045810-26-000101/typed_members.xml
+    provenance: sec
+    accession: 0001045810-26-000101
+    source_url: https://www.sec.gov/Archives/edgar/data/1045810/000104581026000101/nvda-20261025_htm.xml
+    retrieved_at: "2026-12-24T17:30:00Z"
+    sha256: f88490a9faf1ac0307d68cc7e657d7f7c99db7cb811c44ca1a625d5e98f1dde2
+    expected:
+      outcome: rejected_fact
+      code: typed_member_unsupported
+      rule: "ADR 0001 4.3 and 4.4 C3 (D19, revised 2026-12-28): the two consolidated amounts are read, the four typed facts are not"
+    inventory: {contexts: 5, units: 2, facts: 6, explicit_members: 2, typed_members: 3, nil_facts: 0, schema_refs: 1}
+    normalization: {outcome: unresolved, accepted: 2, rejected: 0, unresolved: 4, nil: 0, findings: [typed_member_unsupported]}
   - id: scenario
     file: synthetic/scenario.xml
     provenance: synthetic

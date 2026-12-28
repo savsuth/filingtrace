@@ -219,6 +219,8 @@ def assess(collection: Collection, filing: BridgedFiling, library: TaxonomyLibra
     except ExtractionError as exc:
         return Assessment(f"refused: {exc}", _not_supplied(exc.taxonomy))
     text = f"readable: taxonomy {read.taxonomy.status}, {len(read.facts)} facts"
+    if read.unread_count:
+        text += f", {read.unread_count} not read (typed dimensions)"
     return Assessment(text, _not_supplied(read.taxonomy))
 
 

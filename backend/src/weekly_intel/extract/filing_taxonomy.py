@@ -8,10 +8,11 @@ of standard taxonomies. **It never fetches anything.** The answer is one of:
 - ``resolved``: every document was found and nothing below was observed;
 - ``partial``: everything a fact's meaning depends on resolved. What is missing or damaged
   serves only display or arithmetic checks: label, presentation, calculation and reference
-  linkbases. No value is ever taken from those (D39);
+  linkbases. No value is ever taken from those (D39). Or some facts have a typed member and
+  the normaliser set them aside, so nothing is read from them (D19);
 - ``unresolved``: a schema or definition linkbase the facts depend on is not at hand;
 - ``unsupported``: it uses something these rules do not interpret, such as a redefine, a
-  typed member or a prohibited dimension default;
+  typed member on a fact that was not set aside, or a prohibited dimension default;
 - ``invalid``: documents contradict each other, themselves or the facts.
 
 Only the first two may be read into facts (``USABLE``). The worst finding decides.
@@ -53,7 +54,7 @@ from weekly_intel.extract.taxonomy_check import assess_facts
 from weekly_intel.extract.taxonomy_set import TaxonomySet, build_taxonomy_set
 from weekly_intel.extract.xmlsafe import XLINK
 
-RESOLVER_VERSION = "filing-taxonomy/1"
+RESOLVER_VERSION = "filing-taxonomy/2"
 
 Status = Literal["resolved", "partial", "unresolved", "unsupported", "invalid"]
 Severity = Literal["note", "partial", "unresolved", "unsupported", "invalid"]
@@ -429,6 +430,11 @@ def _facts(
             detail = "" if item.detail == subject else item.detail
             if item.code.startswith(("axis", "member")):
                 subject, detail = item.detail, ""
+            if (
+                item.code == "typed_member_not_assessed"
+                and facts[evidence.fact_order].disposition == "rejected"
+            ):
+                severity, detail = "partial", f"not read: typed dimension {item.detail}"
             found.add(severity, item.code, subject, detail)
         numeric = facts[evidence.fact_order].fact.unit_ref is not None
         # A union or list type is never numeric; anything else must reach a built-in type.

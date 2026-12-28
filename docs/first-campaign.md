@@ -184,21 +184,21 @@ wi spike-a run --real --authorization "$WI_DATA/authorization.json" --campaign C
 About two minutes, at five requests per second at most. It prints the run's id. Look at it in any terminal, during or after:
 
 ```bash
-wi spike-a inspect RUN
+wi spike-a inspect RUN --root "$WI_SPIKE_A_ROOT"
 ```
 
 | `result` | Meaning | What to do |
 |---|---|---|
 | `COMPLETE` | Every planned request was answered. Exit code 0 | Go on. Read `gaps` first: they are documents SEC does not have |
 | `UNFINISHED` | Interrupted, or stopped for a reason that can pass | Remove the reason, then resume, below |
-| `CLOSED INCOMPLETE` | The limit, a 403, or another stop that needs a person | Stop. This campaign is over and cannot be packaged. `wi spike-a dependencies RUN` says what is missing. A new plan needs a new campaign and a new authorization |
+| `CLOSED INCOMPLETE` | The limit, a 403, or another stop that needs a person | Stop. This campaign is over and cannot be packaged. `wi spike-a dependencies RUN --root "$WI_SPIKE_A_ROOT"` says what is missing. A new plan needs a new campaign and a new authorization |
 
 ```bash
 wi spike-a resume RUN --real --authorization "$WI_DATA/authorization.json"
 ```
 
 ```bash
-wi spike-a dependencies RUN
+wi spike-a dependencies RUN --root "$WI_SPIKE_A_ROOT"
 ```
 
 Expect `complete` for every filing. `not listed` or `missing` means that SEC does not have a document:
@@ -225,7 +225,9 @@ wi taxonomy add --from DIRECTORY --base-url URL
 ```
 
 Expect `ok: N new documents, M in ...`. Run `wi bridge inspect` again, and repeat until nothing
-is listed: added documents can name further ones. A filing that still reads `unsupported` or `invalid` needs a
+is listed: added documents can name further ones. `readable: taxonomy partial, N facts, M not read
+(typed dimensions)` is a good result: those M detailed amounts use a feature the program does not
+support, and it leaves them out rather than guess. A filing that still reads `unsupported` or `invalid` needs a
 code change, not more files. Write it down; the others go on without it.
 
 ## 8. From documents to numbers
