@@ -42,6 +42,8 @@ Works on invented documents, which were written by the same hand as the program.
 | S7 | The campaign fits the budget: 451 attempts for 97 invented filings | `unit/test_spike_a_budget.py::test_a_campaign_that_fits_is_not_closed_by_its_dearest_filings` |
 | S8 | Model answers are checked against the fact sheet. No model was called | `unit/test_reasoning.py`, `integration/test_briefing.py::test_supported_claims_are_stored_and_the_rest_dropped` |
 | S9 | The NVIDIA pilot: 30 requests, limits of 40 and 50 MB, and its figures over a split, a 14-week quarter and a restated comparative | `unit/test_spike_a_pilot.py`, `integration/test_nvda_pilot.py` |
+| S11 | Six companies side by side: one calendar quarter, limits, a bank never put through industrial formulas, opposite moves, developments | `integration/test_cross_company.py::test_a_bank_is_not_put_through_the_formulas_of_a_manufacturer` |
+| S12 | The Anthropic SDK against a server in memory: the request, refusals, errors, no credentials. No live call has been made | `unit/test_llm_gateway.py::test_without_credentials_nothing_is_sent` |
 | S10 | The plan for five companies beside NVIDIA: 13 quarters each, at most 480 requests and 100 MB a file | `unit/test_spike_a_pilot.py::test_the_five_companies_are_the_approved_ones_beside_nvidia` |
 
 ## Proved on real filings
@@ -74,7 +76,7 @@ numbers are in [company-onboarding.md](company-onboarding.md).
 | R2 | Approval of each mapping. All are `proposed` | The user, after real values agree |
 | R3 | The review of that transcription | A second person |
 | R6 | The notes on NVIDIA in `config/notes/NVDA.yaml`, written by an AI model | A person, against the pages they name |
-| R4 | Hypotheses to track. None is set, and none is invented | The user |
+| R7 | The hypotheses in `config/hypotheses.yaml`, written by an AI model from filed figures. They are tracked, and no person has judged whether they are worth it | The user |
 | R5 | The code. Its reviews so far were made by the assistant that wrote it | Somebody else |
 
 ## Blocked by external configuration

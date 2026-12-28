@@ -104,8 +104,11 @@ are given for both years and add up to the consolidated revenue.
 
 Code writes every fact and every number from a fact sheet that is stored with the briefing.
 
-It answers, in this order: what changed, which companies drive it, whether it is one company or
-the group, what speaks against it, what is expected next, and which hypotheses moved.
+It has nine parts: executive summary, most important developments, company-by-company changes,
+cross-company comparisons, industry trends, significant risks, emerging hypotheses, contradicting
+evidence, and what to monitor next week. A week without filings says so once, names the latest
+report and leaves the rest at "Nothing new this week". A briefing made by an earlier version keeps
+the titles it was written for.
 
 - **Events and quarters are kept apart.** A filing is an event of the week. Its figures describe
   a quarter that ended weeks earlier, and the summary says so. A company's figures are news only
@@ -133,8 +136,41 @@ are stored.
 
 A model's claim is published only if its evidence exists, belongs to the company it is about,
 and shows every figure in its text. A refused claim goes back once; if it fails again it is
-dropped, and the briefing says how many were. **No request has been made to a model yet**: the
-path is tested with a double that is labelled as simulated wherever it appears.
+dropped, and the briefing says how many were. If the
+model cannot be used (no credentials, an error of the API, an unusable answer), the briefing is
+published without it, the command says why and returns 1.
+
+`wi ai-check` says what `--ai` would send for a week, how large it is and whether credentials are
+found. It sends nothing. `wi company-report TICKER --ai` asks for interpretations of a company's
+report in the same way, under the same validator. **No request has been made to a model yet**: the
+SDK is tested against a server in memory, and the rest with a double that is labelled as simulated
+wherever it appears. To begin, sign in and run:
+
+```bash
+wi ai-check
+```
+
+```bash
+wi weekly --ai
+```
+
+## Six companies side by side
+
+`config/comparison.yaml` names the core companies, the measures compared, and the limits. The
+result is the page Intelligence, the page Peers and parts 4 to 6 of the briefing.
+
+- **One quarter.** The latest calendar quarter that two thirds of the companies with data have
+  reported. One early report does not move the comparison on.
+- **A measure is comparable, limited, excluded or not applicable, and says why.** A limited figure
+  carries a mark. An excluded one is shown and never ranked, for example a bank's net margin. Bank
+  measures are not asked of the others, nor margins on sales of a bank.
+- **A development of an industry** needs three companies with a value and two thirds of them moving
+  the same way. Otherwise the page says "one company only", "too few companies", "no common
+  direction" or "opposite moves". Changes in guidance are listed as not measured.
+- **Divergences** name a company on each side. **Risks in the figures** are pairs that pull against
+  each other at one company, such as rising capital expenditure with slowing revenue.
+- **Business lines** that one company defines, such as NVIDIA's Data Center, are shown for that
+  company and never compared.
 
 ## One company across its filings
 
@@ -145,9 +181,9 @@ get there with a new company: [company-onboarding.md](company-onboarding.md).
 
 ## Hypotheses
 
-Add one to `config/hypotheses.yaml`, which explains the format. The file is empty: a hypothesis is
-a research claim that the user makes. The six that exist are
-invented and only in the synthetic dataset.
+Add one to `config/hypotheses.yaml`, which explains the format. The ones there were written by an
+AI model from filed figures on 28 December 2026, and no person has reviewed them. One is tracked
+once its company has a value for its test, and appears in briefings from the week it was written.
 
 Its test is code, on one metric, each quarter. A quarter counts only with its whole interval, so
 rounding never decides.
@@ -174,8 +210,9 @@ new one.
 
 In the browser every statement of a briefing links its evidence. A metric leads to its inputs,
 their facts and the filings, to the same metric of its peers in the same quarter, and back to every
-briefing sentence that uses it. A hypothesis event leads to its metric and filings. Figures that no
-person has validated say so on every evidence page, on the company page and under Coverage.
+briefing sentence that uses it. A hypothesis event leads to its metric and filings. Every
+figure says how far it was checked: human reviewed, programmatically matched, partially matched,
+not checked or unresolved. A program that finds the same number never makes it human reviewed.
 
 ## Every Monday
 
