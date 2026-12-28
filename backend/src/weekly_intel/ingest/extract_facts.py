@@ -8,8 +8,8 @@ as failed, with its reason, and the other filings go on.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sqlalchemy import Engine, text
@@ -27,6 +27,7 @@ from weekly_intel.extract.filing_taxonomy import RESOLVER_VERSION
 from weekly_intel.extract.taxonomies import TAXONOMY_REGISTRY_VERSION
 from weekly_intel.extract.taxonomy_library import TaxonomyLibrary
 from weekly_intel.ingest.filings import SYNTHETIC_CIK_PREFIX
+from weekly_intel.ingest.fiscal_labels import LabelCorrection, corrected
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +137,7 @@ def extract_facts(
     library: TaxonomyLibrary,
     *,
     run_id: int,
+    labels: Mapping[str, LabelCorrection],
     retry_failed: bool = False,
 ) -> ExtractSummary:
     versions = ExtractionVersions(run_id, EXTRACTOR_VERSION, TAXONOMY_REGISTRY_VERSION)
@@ -152,6 +154,9 @@ def extract_facts(
                 files=_taxonomy_files(store, filing),
                 library=library,
                 annual=filing.form in ANNUAL,
+            )
+            instance = replace(
+                instance, cover=corrected(instance.cover, filing.accession_no, labels)
             )
             with knowledge_transaction(engine, run_id=run_id, stage=STAGE) as change_set:
                 store_extraction(change_set, source, versions, started, instance)

@@ -214,12 +214,14 @@ def label_periods(connection: Connection, company_id: int, calendar: FiscalCalen
 
 
 def _cover_json(cover: Cover) -> dict[str, Any]:
+    stated = cover.stated_fiscal_year
     return {
         "fiscal_year": cover.fiscal_year,
         "quarter": cover.quarter,
         "start": cover.start.isoformat(),
         "end": cover.end.isoformat(),
         "durations": [[s.isoformat(), e.isoformat()] for s, e in cover.durations],
+        **({} if stated is None else {"stated_fiscal_year": stated}),
     }
 
 

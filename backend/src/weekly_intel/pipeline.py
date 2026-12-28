@@ -37,6 +37,7 @@ from weekly_intel.ingest.extract_facts import COMPONENTS as EXTRACT_COMPONENTS
 from weekly_intel.ingest.extract_facts import STAGE as EXTRACT_STAGE
 from weekly_intel.ingest.extract_facts import ExtractSummary, extract_facts
 from weekly_intel.ingest.filings import SYNTHETIC_CIK_PREFIX, read_packages, register_filing
+from weekly_intel.ingest.fiscal_labels import load_label_corrections
 from weekly_intel.llm.gateway import ModelGateway, anthropic_transport
 from weekly_intel.provenance import RunProvenance, component_versions
 from weekly_intel.publish.briefing import BRIEFING_VERSION, Published, publish_briefing
@@ -116,7 +117,12 @@ class Pipeline:
         with self.run(EXTRACT_STAGE, EXTRACT_COMPONENTS) as run_id:
             library = TaxonomyLibrary.open(self.taxonomies)
             return extract_facts(
-                self.engine, self.store, library, run_id=run_id, retry_failed=retry_failed
+                self.engine,
+                self.store,
+                library,
+                run_id=run_id,
+                labels=load_label_corrections(self.config_dir),
+                retry_failed=retry_failed,
             )
 
     def compute(self) -> dict[str, int]:

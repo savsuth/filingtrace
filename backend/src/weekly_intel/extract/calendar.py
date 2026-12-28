@@ -40,6 +40,7 @@ class Cover:
     start: date
     end: date
     durations: tuple[tuple[date, date], ...]
+    stated_fiscal_year: int | None = None  # only if the filing's own label was corrected
 
 
 @dataclass

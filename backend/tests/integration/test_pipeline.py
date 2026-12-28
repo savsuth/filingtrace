@@ -3,7 +3,9 @@ from the generator's input, never read back from the pipeline."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -171,6 +173,65 @@ def test_a_filing_is_read_once_its_missing_taxonomy_arrives(fresh: Pipeline) -> 
     )
     assert fresh.extract().extracted == 0  # a failure is not retried unasked
     assert fresh.extract(retry_failed=True).extracted == refused.failed
+
+
+def mislabel(pipeline: Pipeline) -> tuple[str, int]:
+    """Alder's second-quarter report states the year before its own, as Oracle's of August 2026."""
+    package = next(
+        d
+        for d in sorted((filings(pipeline) / ALDER.cik).iterdir())
+        if ">Q2</dei:DocumentFiscalPeriodFocus>" in next(d.glob("*_htm.xml")).read_text("utf-8")
+    )
+    [instance] = package.glob("*_htm.xml")
+    data = instance.read_text("utf-8")
+    [year] = re.findall(r">(\d+)</dei:DocumentFiscalYearFocus>", data)
+    wrong = data.replace(f">{year}</dei:DocumentF", f">{int(year) - 1}</dei:DocumentF").encode()
+    before = hashlib.sha256(instance.read_bytes()).hexdigest()
+    instance.write_bytes(wrong)
+    listing = package / "filing.json"
+    listing.write_text(
+        listing.read_text("utf-8").replace(before, hashlib.sha256(wrong).hexdigest()), "utf-8"
+    )
+    return package.name, int(year)
+
+
+def correct(pipeline: Pipeline, accession: str, stated: int, fiscal_year: int) -> None:
+    (pipeline.config_dir / "fiscal_labels.yaml").write_text(
+        f"corrections:\n  - {{accession: {accession}, stated: {stated}, "
+        f"fiscal_year: {fiscal_year}, why: The reports around it say so.}}\n",
+        "utf-8",
+    )
+
+
+def test_a_wrong_fiscal_year_on_the_cover_is_refused_until_a_correction_is_written(
+    fresh: Pipeline,
+) -> None:
+    accession, year = mislabel(fresh)
+    fresh.ingest(filings(fresh), today=TODAY)
+    first = fresh.extract()
+    error = scalar(fresh.engine, "SELECT error FROM fact_extraction WHERE error LIKE '%calendar%'")
+
+    correct(fresh, accession, year - 1, year)
+    second = fresh.extract(retry_failed=True)
+    cover = scalar(
+        fresh.engine, "SELECT cover FROM fact_extraction WHERE cover ? 'stated_fiscal_year'"
+    )
+
+    assert "is labelled both" in error
+    assert first.failed == second.failed + 1
+    assert second.extracted == 1
+    assert (cover["fiscal_year"], cover["stated_fiscal_year"]) == (year, year - 1)
+
+
+def test_a_correction_for_a_label_the_filing_does_not_state_is_refused(fresh: Pipeline) -> None:
+    accession = sorted(p.name for p in (filings(fresh) / ALDER.cik).iterdir())[0]
+    correct(fresh, accession, ALDER.first_year + 5, ALDER.first_year)
+    fresh.ingest(filings(fresh), today=date(2025, 5, 31))
+
+    assert fresh.extract().failed == 1
+    assert "label_correction" in scalar(
+        fresh.engine, "SELECT error FROM fact_extraction WHERE status = 'failed'"
+    )
 
 
 def test_stand_in_taxonomies_never_read_a_real_filing(fresh: Pipeline) -> None:

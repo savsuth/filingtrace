@@ -1,0 +1,9 @@
+# Reports whose cover page states a wrong fiscal year. The calendar check refuses such a report until
+# the mistake is written down here. Only the label is corrected; dates and amounts stay as filed.
+corrections:
+  - accession: 0001193125-26-389274
+    stated: 2026
+    fiscal_year: 2027
+    why: >-
+      Oracle's 10-Q for the quarter ended 31 August 2026. Its 10-K ends fiscal year 2026 on
+      31 May 2026, and its next 10-Q labels the year that began on 1 June 2026 as 2027.
