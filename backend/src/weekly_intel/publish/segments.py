@@ -4,7 +4,8 @@ A report repeats last year's segment figures beside this year's, on this year's 
 sides of a growth rate are therefore read from the same filing, so a reorganisation of the
 segments between two years cannot pass for growth. The figures are used only if
 
-* they carry one dimension, the standard segment axis, and nothing else;
+* they carry one dimension, the standard segment axis, and nothing else but the standard mark
+  of an operating segment;
 * the segments are the same in both periods;
 * they add up to the consolidated amount of that filing in both periods, within rounding.
 
@@ -33,6 +34,12 @@ _FACTS = """
 SELECT f.id, x.taxonomy || ':' || x.local_name AS concept, f.unit, f.value, f.value_low,
   f.value_high, p.start_date, p.end_date,
   (SELECT count(*) FROM dimension_set_member d WHERE d.dimension_set_id = f.dimension_set_id) AS n,
+  EXISTS (SELECT FROM dimension_set_member d
+    JOIN xbrl_concept a ON a.id = d.axis_concept_id
+    JOIN xbrl_concept m ON m.id = d.member_concept_id
+    WHERE d.dimension_set_id = f.dimension_set_id
+    AND a.taxonomy || ':' || a.local_name = 'srt:ConsolidationItemsAxis'
+    AND m.taxonomy || ':' || m.local_name = 'us-gaap:OperatingSegmentsMember') AS marked,
   (SELECT min(m.local_name) FROM dimension_set_member d
     JOIN xbrl_concept a ON a.id = d.axis_concept_id
     JOIN xbrl_concept m ON m.id = d.member_concept_id
@@ -64,7 +71,7 @@ def segment_growth(connection: Connection, filing_id: int) -> dict[str, Any] | N
             text(_FACTS), {"filing": filing_id, "axis": SEGMENT_AXIS}
         ).mappings()
     ]
-    segments = [r for r in rows if r["n"] == 1 and r["member"] is not None]
+    segments = [r for r in rows if is_segment(r)]
     if not segments:
         return None
     end = max(r["end_date"] for r in segments)
@@ -101,6 +108,10 @@ def segment_growth(connection: Connection, filing_id: int) -> dict[str, Any] | N
     return result
 
 
+def is_segment(row: Mapping[str, Any]) -> bool:
+    return row["member"] is not None and row["n"] == (2 if row["marked"] else 1)
+
+
 def _earlier(segments: list[dict[str, Any]], start: date, end: date) -> tuple[date, date] | None:
     found = {
         (r["start_date"], r["end_date"])
@@ -122,7 +133,7 @@ def _side(
         amount = _Amount(int(r["id"]), r["value"], r["value_low"], r["value_high"])
         if r["n"] == 0:
             total = amount
-        elif r["n"] == 1 and r["member"] is not None:
+        elif is_segment(r):
             parts[r["member"]] = amount
     return parts, total
 
