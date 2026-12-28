@@ -196,17 +196,17 @@ _NUMBER = re.compile(
     r"million|billion|trillion|x\b|times))?",
     re.IGNORECASE,
 )
-_NUMBER_WORDS = re.compile(
+NUMBER_WORDS = re.compile(
     r"\b(half|halv\w+|doubl\w+|tripl\w+|quadrupl\w+|twice|thrice|third of|quarter of|"
     r"two|three|four|five|six|seven|eight|nine|ten|dozen|hundred|thousand|million|billion)\b",
     re.IGNORECASE,
 )
-_CERTAIN = re.compile(
+CERTAIN = re.compile(
     r"\b(will|shall|certain(ly)?|definitely|guarantee[sd]?|undoubtedly|inevitabl[ey]|"
     r"proves?|proven|must)\b",
     re.IGNORECASE,
 )
-_ADVICE = re.compile(
+ADVICE = re.compile(
     r"\b(buy|sell|overweight|underweight|undervalued|overvalued|price target)\b", re.IGNORECASE
 )
 
@@ -235,9 +235,9 @@ def check_claim(claim: ModelClaim, index: Mapping[str, Evidence]) -> str | None:
     if invented := sorted(numbers(claim.text) - allowed):
         return f"its cited evidence does not show: {', '.join(invented)}"
     for pattern, problem in (
-        (_NUMBER_WORDS, "it states a quantity in words"),
-        (_CERTAIN, "it states something as certain"),
-        (_ADVICE, "it reads as investment advice"),
+        (NUMBER_WORDS, "it states a quantity in words"),
+        (CERTAIN, "it states something as certain"),
+        (ADVICE, "it reads as investment advice"),
     ):
         if match := pattern.search(claim.text):
             return f"{problem} ({match.group()!r})"

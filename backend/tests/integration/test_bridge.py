@@ -203,7 +203,10 @@ def real(fresh: Pipeline, tmp_path: Path) -> Pipeline:
     write_library(tmp_path / "standard", standard_documents([2025, 2026]))
     manifest = tmp_path / "standard" / "manifest.json"
     manifest.write_text(manifest.read_text().replace('"synthetic"', '"official"'))
-    return replace(fresh, config_dir=REPO_DIR / "config", taxonomies=tmp_path / "standard")
+    # Without what real reports print: the documents here are invented.
+    config = tmp_path / "product"
+    shutil.copytree(REPO_DIR / "config", config, ignore=shutil.ignore_patterns("validation"))
+    return replace(fresh, config_dir=config, taxonomies=tmp_path / "standard")
 
 
 def filing_states(pipeline: Pipeline) -> dict[date, tuple[str, str | None]]:

@@ -66,6 +66,9 @@ class Figure(_Model):
     plus: tuple[Key, ...] = ()
     minus: tuple[Key, ...] = ()
     mapping: Literal["proposed", "approved"]
+    labels: tuple[str, ...] = ()
+    """Wordings of its row, as printed in filings that were read; ``heading: row`` where the
+    row's own words are not enough. ``wi read-printed`` looks for these and nothing else."""
     sign: str
     limits: str
 
@@ -99,6 +102,9 @@ class CompanyExpectation(_Model):
     fiscal_year_end: FiscalYearEnd
     first_period_end: date | None = None
     last_period_end: date | None = None
+    breakdowns: dict[str, dict[str, str]] = {}
+    """By axis, how the company's tables word each member. For the segments, in the order of
+    the columns of the segment note."""
     notes: tuple[str, ...] = ()
 
     @model_validator(mode="after")
@@ -133,10 +139,14 @@ class ValidationRules(_Model):
 
 
 class Source(_Model):
-    """The page the values were read from, relative to the evidence directory."""
+    """The page the values were read from, relative to the evidence directory: a saved web page,
+    or the text of a PDF with its layout (``wi read-printed``)."""
 
-    file: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*\.html?$")
+    file: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*\.(html?|txt)$")
     sha256: Sha256
+    pdf_sha256: Sha256 | None = None
+    """The PDF that the text was taken from."""
+    url: str | None = None
 
     @model_validator(mode="after")
     def _inside(self) -> Self:
@@ -155,6 +165,9 @@ class Tolerance(_Model):
 
 
 Vintage = Literal["first_reported", "comparative", "restated"]
+# manual: read by a person. automated: read from the page by a program (validate/printed.py), so
+# it never validates a figure. synthetic: invented, like the filing it is for.
+Origin = Literal["manual", "automated", "synthetic"]
 
 
 class ExpectedValue(_Model):
@@ -162,7 +175,8 @@ class ExpectedValue(_Model):
     label: str = Field(min_length=1)
     where: Said | None = None
     """The title of the statement and its page, as printed."""
-    printed: str = Field(pattern=r"^\(?\$?-?[0-9][0-9,]*(\.[0-9]+)?\)?$")
+    printed: str = Field(pattern=r"^(\(?\$?-?[0-9][0-9,]*(\.[0-9]+)?\)?|\u2014)$")
+    """As it stands there. A long dash is how statements print nothing: zero."""
     scale: Literal[1, 1_000, 1_000_000, 1_000_000_000]
     unit: Literal["USD", "USD/share", "shares"]
     outflow: bool = False
@@ -191,7 +205,7 @@ class ExpectedValue(_Model):
     def reported(self) -> Reported:
         """The value in units, with the precision it was printed with."""
         negative = self.printed.startswith("(") or "-" in self.printed
-        digits = self.printed.strip("()").replace("$", "").replace(",", "").lstrip("-")
+        digits = re.sub(r"[()$,-]", "", self.printed.replace("\u2014", "0"))
         number = Decimal(digits) * self.scale
         places = len(digits.partition(".")[2]) - (len(str(self.scale)) - 1)
         return Reported(-number if negative != self.outflow else number, places)
@@ -253,7 +267,7 @@ class ExpectedValues(_Model):
     """A transcription file."""
 
     ticker: str
-    origin: Literal["manual", "synthetic"]
+    origin: Origin
     prepared_by: Person
     prepared_on: date | None = None
     corrects: Correction | None = None
@@ -423,7 +437,7 @@ class Evidence(_Model):
     """Everything two people wrote about one company."""
 
     ticker: str
-    origin: Literal["manual", "synthetic"]
+    origin: Origin
     filings: tuple[Transcription, ...]
     replaced: tuple[Replaced, ...] = ()
 
@@ -552,6 +566,9 @@ def load_expected(config_dir: Path, rules: ValidationRules) -> dict[str, Evidenc
     found: dict[str, Evidence] = {}
     for ticker in dict.fromkeys(document.ticker for document, _ in files.values()):
         mine = {n: f for n, f in files.items() if f[0].ticker == ticker}
+        if any(document.origin == "manual" for document, _ in mine.values()):
+            # What a person read takes the place of everything a program read.
+            mine = {n: f for n, f in mine.items() if f[0].origin != "automated"}
         if len({document.origin for document, _ in mine.values()}) > 1:
             raise EvidenceFileError(f"{ticker} has values of two origins: {', '.join(mine)}")
         current: dict[str, Transcription] = {}

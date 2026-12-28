@@ -85,10 +85,13 @@ def test_the_rules_cover_the_whole_universe_and_every_named_figure() -> None:
     }
 
 
-def test_no_mapping_is_approved_and_no_value_is_given_before_a_real_filing_was_read() -> None:
+def test_no_mapping_is_approved_and_no_value_is_claimed_to_be_read_by_a_person() -> None:
     rules = load_rules(CONFIG)
     assert {f.mapping for f in rules.figures} == {"proposed"}
-    assert load_expected(CONFIG, rules) == {}
+    found = load_expected(CONFIG, rules)
+    assert {ticker: e.origin for ticker, e in found.items()} == {"NVDA": "automated"}
+    assert len(found["NVDA"].filings) == 5
+    assert all(f.review is None for f in found["NVDA"].filings)
 
 
 def test_the_fiscal_year_ends_agree_with_the_independent_table() -> None:
@@ -347,6 +350,8 @@ def check(outcome: Outcome) -> Check:
         ("proposed", "manual", None, True, ["matched"], "provisional", "reconciled"),
         ("approved", "manual", None, False, ["matched"], "provisional", "reconciled"),
         ("approved", "synthetic", None, True, ["matched"], *["reconciled_synthetic"] * 2),
+        ("approved", "automated", None, True, ["matched"], "provisional", "reconciled"),
+        ("approved", "automated", None, True, ["value_mismatch"], *["contradicted"] * 2),
         ("approved", "manual", None, True, ["matched", "withheld"], "provisional", "unresolved"),
         (
             "approved",

@@ -6,16 +6,20 @@
 # approved each of them in a file of their own under config/validation/reviews/, and every one
 # of them agrees with what the program extracted. Until then
 # `wi validate` says why not. The rules are in docs/validation.md. No mapping has been
-# approved: no real filing has been read yet.
+# approved. NVIDIA's five first filings were read on 2026-12-28 and agree with their printed
+# statements as a program read them; no person has checked one.
 #
 # concept: a canonical concept of metrics.yaml (its tags are there). metric: a metric of
 # metrics.yaml, checked against expected inputs added and subtracted here, independently of
 # the formula engine.
+# labels: how filings that were read word the figure's row, for `wi read-printed`. Add a company's
+# wording when its first PDF names a figure as not found.
 figures:
   - key: revenue
     name: Revenue
     concept: revenue
     mapping: proposed
+    labels: [Revenue]
     sign: positive as reported
     limits: >-
       Us-gaap:Revenues comes first; a company that moved to the contract-revenue tag, or that
@@ -25,12 +29,14 @@ figures:
     name: Cost of revenue
     concept: cost_of_revenue
     mapping: proposed
+    labels: [Cost of revenue]
     sign: a cost is reported as a positive number
     limits: Some companies print cost of goods and of services separately and tag no total.
   - key: gross_profit
     name: Gross profit, as reported
     concept: gross_profit
     mapping: proposed
+    labels: [Gross profit]
     sign: positive is a profit
     limits: Many companies print no gross profit. Then only the calculated figure exists.
   - key: gross_profit_calculated
@@ -45,6 +51,7 @@ figures:
     name: Operating expenses
     concept: operating_expenses
     mapping: proposed
+    labels: [Total operating expenses]
     sign: an expense is reported as a positive number
     limits: >-
       Some companies include cost of revenue and tag total costs and expenses instead. The two
@@ -53,12 +60,14 @@ figures:
     name: Operating income
     concept: operating_income
     mapping: proposed
+    labels: [Operating income]
     sign: positive is income
     limits: Not used for banks, which print no operating income.
   - key: net_income
     name: Net income
     concept: net_income
     mapping: proposed
+    labels: [Net income]
     sign: positive is income
     limits: >-
       Us-gaap:NetIncomeLoss is attributable to the parent; a statement can also print profit
@@ -67,6 +76,7 @@ figures:
     name: Diluted earnings per share
     concept: eps_diluted
     mapping: proposed
+    labels: ["Net income per share: Diluted", Net income per diluted share]
     sign: positive is income
     limits: >-
       Periods of a per-share amount do not add up, so a fourth quarter that no filing prints
@@ -75,12 +85,14 @@ figures:
     name: Operating cash flow
     concept: operating_cash_flow
     mapping: proposed
+    labels: [Net cash provided by operating activities]
     sign: positive is an inflow
     limits: A 10-Q prints year to date only; quarters two to four are differences.
   - key: capital_expenditure
     name: Capital expenditures
     concept: capital_expenditure
     mapping: proposed
+    labels: [Purchases related to property and equipment and intangible assets]
     sign: a payment, usually printed in parentheses. Then outflow is true
     limits: >-
       Additions financed by leases or unpaid at period end are not in it. Some companies tag
@@ -97,6 +109,7 @@ figures:
     name: Cash and cash equivalents
     concept: cash_and_equivalents
     mapping: proposed
+    labels: [Cash and cash equivalents]
     sign: positive
     limits: Excludes restricted cash and marketable securities. Not mapped for banks.
   - key: total_debt
@@ -113,38 +126,58 @@ figures:
     name: Long-term debt, noncurrent
     concept: long_term_debt
     mapping: proposed
+    labels: [Long-term debt]
     sign: a liability is reported as a positive number
     limits: Some companies include finance leases in the printed line.
   - key: debt_current
     name: Current debt
     concept: debt_current
     mapping: proposed
+    labels: [Short-term debt]
     sign: a liability is reported as a positive number
     limits: Companies often tag commercial paper and current maturities apart, with no total.
   - key: research_and_development
     name: Research and development
     concept: research_and_development
     mapping: proposed
+    labels: [Research and development]
     sign: an expense is reported as a positive number
     limits: >-
       Retailers and cloud companies may print technology expense that includes more than
       research and development, under another tag. Not used for banks.
+  - key: total_assets
+    name: Total assets
+    concept: total_assets
+    mapping: proposed
+    labels: [Total assets]
+    sign: positive
+    limits: None known.
+  - key: stockholders_equity
+    name: "Stockholders' equity"
+    concept: stockholders_equity
+    mapping: proposed
+    labels: ["Total shareholders' equity", "Total shareholders’ equity"]
+    sign: positive, negative after losses or buybacks beyond what was earned
+    limits: None known.
   - key: current_assets
     name: Current assets
     concept: current_assets
     mapping: proposed
+    labels: [Total current assets]
     sign: positive
     limits: Only a classified balance sheet has this total. Banks print none.
   - key: current_liabilities
     name: Current liabilities
     concept: current_liabilities
     mapping: proposed
+    labels: [Total current liabilities]
     sign: a liability is reported as a positive number
     limits: Only a classified balance sheet has this total. Banks print none.
   - key: receivables
     name: Accounts receivable, net, current
     concept: receivables
     mapping: proposed
+    labels: ["Accounts receivable, net"]
     sign: positive
     limits: >-
       Some companies print trade and other receivables together, or keep financing receivables
@@ -153,12 +186,14 @@ figures:
     name: Inventory
     concept: inventory
     mapping: proposed
+    labels: [Inventories]
     sign: positive
     limits: Software and payment companies print none. Then its growth is unknown, not zero.
   - key: diluted_shares
     name: Diluted shares, weighted average
     concept: diluted_shares
     mapping: proposed
+    labels: ["Weighted average shares used in per share computation: Diluted"]
     sign: positive
     limits: >-
       An average over the period, so a fourth quarter that no filing prints stays unknown. A
@@ -174,6 +209,26 @@ figures:
 companies:
   NVDA:
     fiscal_year_end: {from: "0122", to: "0131", week_based: true}
+    breakdowns:
+      "us-gaap:StatementBusinessSegmentsAxis":
+        "ext.0001045810:ComputeAndNetworkingSegmentMember": Compute & Networking
+        "ext.0001045810:GraphicsSegmentMember": Graphics
+      "srt:ProductOrServiceAxis":
+        "ext.0001045810:DataCenterMember": Data Center
+        "ext.0001045810:HyperscaleMember": Hyperscale
+        "ext.0001045810:AICloudsIndustrialEnterpriseMember": "AI Clouds, Industrial, & Enterprise"
+        "ext.0001045810:EdgeComputingMember": Edge Computing
+        "ext.0001045810:ComputeMember": Compute
+        "ext.0001045810:NetworkingMember": Networking
+        "ext.0001045810:GamingMember": Gaming
+        "ext.0001045810:ProfessionalVisualizationMember": Professional Visualization
+        "ext.0001045810:AutomotiveMember": Automotive
+        "ext.0001045810:OEMAndOtherMember": OEM and Other
+      "srt:StatementGeographicalAxis":
+        "country:US": United States
+        "country:TW": Taiwan
+        "ext.0001045810:ChinaIncludingHongKongMember": China (including Hong Kong)
+        "ext.0001045810:OtherCountriesMember": Other
     notes:
       - "A 53-week year has one 14-week quarter."
       - "Stock splits restate earnings per share."

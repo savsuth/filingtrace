@@ -357,7 +357,14 @@ def test_an_unfinished_form_is_never_taken_for_a_transcription(
         )
     # A bank is not asked for what does not apply to it.
     asked = {v["figure"] for v in yaml.safe_load(form)["filings"][0]["values"]}
-    assert asked == {"revenue", "net_income", "eps_diluted", "diluted_shares"}
+    assert asked == {
+        "revenue",
+        "net_income",
+        "eps_diluted",
+        "diluted_shares",
+        "total_assets",
+        "stockholders_equity",
+    }
     (tmp_path / "validation").mkdir()
     (tmp_path / "validation" / f"{ticker}.yaml").write_text(form)
     with pytest.raises(EvidenceFileError, match="prepared_by: empty"):

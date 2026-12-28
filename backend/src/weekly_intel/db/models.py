@@ -1515,7 +1515,9 @@ class MetricValidation(Base):
             "'awaiting_evidence', 'unsupported')",
             name="status",
         ),
-        CheckConstraint("evidence_origin IN ('manual', 'synthetic')", name="evidence_origin"),
+        CheckConstraint(
+            "evidence_origin IN ('manual', 'automated', 'synthetic')", name="evidence_origin"
+        ),
         CheckConstraint(
             "expected_count >= 0 AND matched_count BETWEEN 0 AND expected_count", name="counts"
         ),

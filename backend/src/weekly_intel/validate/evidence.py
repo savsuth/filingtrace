@@ -16,10 +16,21 @@ from weekly_intel.validate.config import Evidence, Source, Transcription
 
 _VOID_OF_MEANING = {"", "$", "%", "US$"}
 _CLOSES = {")", ")%"}
+_TEXT_ROW = re.compile(r"\s*(\S.*?)(?:\s{2,}|\s+(?=\$))(?=[$(\u2014\d])(.*)")
+_TEXT_AMOUNT = re.compile(r"\(?\$?\s*\(?\d[\d,]*(?:\.\d+)?\)?|\u2014")
 
 
 class EvidenceError(ValueError):
     """The page is missing, altered or not a statement."""
+
+
+def text_row(line: str) -> list[str] | None:
+    """Label and amounts of one line of a PDF's text. None if it holds no amount."""
+    found = _TEXT_ROW.fullmatch(line.rstrip())
+    if found is None:
+        return None
+    amounts = [re.sub(r"[$\s]", "", a) for a in _TEXT_AMOUNT.findall(found[2])]
+    return [" ".join(found[1].split()), *amounts]
 
 
 class _Rows(HTMLParser):
@@ -85,8 +96,12 @@ class Page:
             raise EvidenceError(f"{source.file} is not at hand") from exc
         if hashlib.sha256(data).hexdigest() != source.sha256:
             raise EvidenceError(f"{source.file} does not match its sha256")
+        content = data.decode("utf-8", "replace")
+        if path.suffix == ".txt":
+            self._rows = [row for line in content.splitlines() if (row := text_row(line))]
+            return
         parser = _Rows()
-        parser.feed(data.decode("utf-8", "replace"))
+        parser.feed(content)
         parser.close()
         self._rows = parser.rows
 

@@ -447,7 +447,7 @@ def _record(change_set: ChangeSet, report: CompanyReport, run_id: int) -> None:
 # From the strongest to the weakest, each with what it means to the reader.
 _STATES: tuple[tuple[State, str], ...] = (
     ("validated", "reviewed, approved, and every check agrees"),
-    ("reconciled", "reviewed and agrees; an approval or a kind of report is still missing"),
+    ("reconciled", "agrees; a person's reading, an approval or a kind of report is missing"),
     ("reconciled_synthetic", "agrees, on invented data"),
     ("unresolved", "reviewed or invented, and something could not be matched"),
     ("review_pending", "a second person has begun and has not decided on every value"),

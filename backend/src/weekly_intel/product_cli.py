@@ -34,15 +34,18 @@ from weekly_intel.llm.gateway import ModelGateway, anthropic_transport
 from weekly_intel.logging_setup import configure_logging
 from weekly_intel.pipeline import MixedDataError, Pipeline, last_full_week
 from weekly_intel.publish.briefing import Published
+from weekly_intel.publish.company import NotesError, company_report, load_notes
 from weekly_intel.reports import coverage_report
 from weekly_intel.settings import Settings, load_settings
 from weekly_intel.spike_a.scope import SPIKE_A
 from weekly_intel.synthetic.dataset import write_dataset
 from weekly_intel.universe import load_universe
 from weekly_intel.universe_report import render_universe
-from weekly_intel.validate.config import EvidenceFileError, load_rules
+from weekly_intel.validate.config import EvidenceFileError, load_expected, load_rules
+from weekly_intel.validate.crosscheck import render_cross_checks
 from weekly_intel.validate.evidence import EvidenceError
 from weekly_intel.validate.people import begin_reviews, check_file, submit
+from weekly_intel.validate.printed import PrintedError, transcribe, write_transcription
 from weekly_intel.validate.report import render, render_reconciliation
 from weekly_intel.validate.template import TemplateError, render_template, write_template
 
@@ -290,6 +293,58 @@ def cmd_transcription_template(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_company_report(args: argparse.Namespace) -> int:
+    out, evidence = Path(args.out), Path(args.evidence)
+    try:
+        with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+            rules = load_rules(pipeline.config_dir)
+            expected = load_expected(pipeline.config_dir, rules).get(args.ticker)
+            report = company_report(
+                connection,
+                args.ticker,
+                config=pipeline.metrics,
+                rules=rules,
+                expected=expected,
+                notes=load_notes(pipeline.config_dir, args.ticker),
+                root=evidence,
+            )
+    except (NotesError, EvidenceFileError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "report.md").write_text(report.markdown, encoding="utf-8")
+    (out / "evidence.md").write_text(report.evidence, encoding="utf-8")
+    (out / "cross-checks.md").write_text(render_cross_checks(report.checks), encoding="utf-8")
+    print(f"ok: report.md, evidence.md and cross-checks.md written to {out}")
+    wrong = [c for c in report.checks if c.status == "DIFFERS"]
+    for c in wrong:
+        print(f"differs: {c.accession_no} {c.name} {c.span[1]}, page {c.page}", file=sys.stderr)
+    return 1 if wrong else 0
+
+
+def cmd_read_printed(args: argparse.Namespace) -> int:
+    try:
+        with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+            expected, absent = transcribe(
+                connection,
+                args.accession,
+                load_rules(pipeline.config_dir),
+                pipeline.metrics,
+                evidence=Path(args.evidence),
+                pdf=args.pdf,
+                url=args.url,
+            )
+            path, new = write_transcription(expected, pipeline.config_dir)
+    except (PrintedError, TemplateError, OSError) as exc:
+        print(f"not read: {exc}", file=sys.stderr)
+        return 1
+    count = len(expected.filings[0].values)
+    print(f"ok: {count} printed values, {'written to' if new else 'already in'} {path}")
+    if absent:
+        print(f"no printed row found for: {', '.join(absent)}")
+    return 0
+
+
 def cmd_validation_check(args: argparse.Namespace) -> int:
     """It opens no database, so nothing it says can come from what the program extracted."""
     config_dir, path = Path(os.environ.get("WI_CONFIG_DIR", "config")), Path(args.file)
@@ -443,6 +498,27 @@ def add_product_commands(add_parser: AddParser) -> None:
     )
     template.add_argument("--out", help="the form (default: beside the pages); never replaced")
     template.set_defaults(func=cmd_transcription_template)
+
+    company = add_parser(
+        "company-report", help="write what a company's stored filings show, with its evidence"
+    )
+    company.add_argument("ticker")
+    company.add_argument("--out", required=True, help="directory for the report's files")
+    company.add_argument(
+        "--evidence", default="data/evidence", help="where the pages are (default: %(default)s)"
+    )
+    company.set_defaults(func=cmd_company_report)
+
+    printed = add_parser(
+        "read-printed", help="read a filing's printed statements from its PDF, as evidence"
+    )
+    printed.add_argument("--accession", required=True, help="a stored filing")
+    printed.add_argument("--pdf", required=True, help="the filing's PDF in the evidence directory")
+    printed.add_argument("--url", help="where the PDF was published, to record it")
+    printed.add_argument(
+        "--evidence", default="data/evidence", help="where the PDF is (default: %(default)s)"
+    )
+    printed.set_defaults(func=cmd_read_printed)
 
     check = add_parser(
         "validation-check", help="what is still wrong with a transcription form or a review"

@@ -74,12 +74,14 @@ def write(company: Stand, indices: Sequence[int], out: Path) -> dict[int, dict[s
 
 @pytest.fixture
 def product(fresh: Pipeline, tmp_path: Path) -> Pipeline:
-    """A copy of the product's own configuration, and stand-in taxonomies labelled as real."""
+    """A copy of the product's own configuration without what real reports print, as the
+    documents here are invented, and stand-in taxonomies labelled as real."""
     write_library(tmp_path / "standard", standard_documents([2024, 2025, 2026]))
     manifest = tmp_path / "standard" / "manifest.json"
     manifest.write_text(manifest.read_text().replace('"synthetic"', '"official"'))
-    shutil.copytree(REPO_DIR / "config", tmp_path / "product")
-    return replace(fresh, config_dir=tmp_path / "product", taxonomies=tmp_path / "standard")
+    config = tmp_path / "product"
+    shutil.copytree(REPO_DIR / "config", config, ignore=shutil.ignore_patterns("validation"))
+    return replace(fresh, config_dir=config, taxonomies=tmp_path / "standard")
 
 
 def run(pipeline: Pipeline, packages: Path) -> None:

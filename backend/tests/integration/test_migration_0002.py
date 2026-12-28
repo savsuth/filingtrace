@@ -25,7 +25,7 @@ from weekly_intel.db.knowledge import knowledge_transaction
 
 pytestmark = pytest.mark.db
 
-HEAD = "0007"  # these tests go down from the newest revision, through every later one
+HEAD = "0008"  # these tests go down from the newest revision, through every later one
 
 NEW_TABLES = (
     "knowledge_clock",

@@ -838,6 +838,8 @@ def conclude(
         reason = f"all {total} agree, on invented data"
         return conclusion("reconciled_synthetic", "reconciled_synthetic", reason)
     missing = [no_review] if alone else []
+    if origin == "automated":  # so it can never go further than this
+        missing.append("a program read the pages, and no person has checked it")
     if figure.mapping != "approved":
         missing.append("the mapping is not approved")
     if not both_kinds:

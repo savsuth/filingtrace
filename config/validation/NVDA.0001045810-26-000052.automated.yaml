@@ -1,0 +1,337 @@
+ticker: NVDA
+origin: automated
+prepared_by: Weekly Intel page reader
+filings:
+- accession_no: 0001045810-26-000052
+  form: 10-Q
+  fiscal_period: Q1 FY2027
+  period_of_report: '2026-04-26'
+  accepted_at: '2026-05-20T20:35:52Z'
+  source:
+    file: nvda/0001045810-26-000052.txt
+    sha256: 7b91ac8dbdc72d381ea0ec20873464a73bbd3b01715e0f4fd5f8943578fdc612
+    pdf_sha256: 9b48d36e503ba4dd3c2fb1414924ee5c7db9cd45f342cf7b280112d0ca6055f2
+    url: https://s201.q4cdn.com/141608511/files/doc_financials/2027/q1/927dc2d6-a76c-4006-9f34-8769b2c665fb.pdf
+  values:
+  - figure: revenue
+    label: Revenue
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 81,615
+    scale: 1000000
+    unit: USD
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: revenue
+    label: Revenue
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 44,062
+    scale: 1000000
+    unit: USD
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: cost_of_revenue
+    label: Cost of revenue
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 20,458
+    scale: 1000000
+    unit: USD
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: cost_of_revenue
+    label: Cost of revenue
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 17,394
+    scale: 1000000
+    unit: USD
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: gross_profit
+    label: Gross profit
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 61,157
+    scale: 1000000
+    unit: USD
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: gross_profit
+    label: Gross profit
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 26,668
+    scale: 1000000
+    unit: USD
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: operating_expenses
+    label: Total operating expenses
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 7,621
+    scale: 1000000
+    unit: USD
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: operating_expenses
+    label: Total operating expenses
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 5,030
+    scale: 1000000
+    unit: USD
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: operating_income
+    label: Operating income
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 53,536
+    scale: 1000000
+    unit: USD
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: operating_income
+    label: Operating income
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 21,638
+    scale: 1000000
+    unit: USD
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: net_income
+    label: Net income
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 58,321
+    scale: 1000000
+    unit: USD
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: net_income
+    label: Net income
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 18,775
+    scale: 1000000
+    unit: USD
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: eps_diluted
+    label: Diluted
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: '2.39'
+    scale: 1
+    unit: USD/share
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: eps_diluted
+    label: Diluted
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: '0.76'
+    scale: 1
+    unit: USD/share
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: operating_cash_flow
+    label: Net cash provided by operating activities
+    where: Condensed Consolidated Statements of Cash Flows, page 7 of the PDF
+    printed: 50,344
+    scale: 1000000
+    unit: USD
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: operating_cash_flow
+    label: Net cash provided by operating activities
+    where: Condensed Consolidated Statements of Cash Flows, page 7 of the PDF
+    printed: 27,414
+    scale: 1000000
+    unit: USD
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: capital_expenditure
+    label: Purchases related to property and equipment and intangible assets
+    where: Condensed Consolidated Statements of Cash Flows, page 7 of the PDF
+    printed: (1,757)
+    scale: 1000000
+    unit: USD
+    outflow: true
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: capital_expenditure
+    label: Purchases related to property and equipment and intangible assets
+    where: Condensed Consolidated Statements of Cash Flows, page 7 of the PDF
+    printed: (1,227)
+    scale: 1000000
+    unit: USD
+    outflow: true
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: cash_and_equivalents
+    label: Cash and cash equivalents
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 13,237
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: cash_and_equivalents
+    label: Cash and cash equivalents
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 10,605
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: long_term_debt
+    label: Long-term debt
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 7,470
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: long_term_debt
+    label: Long-term debt
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 7,469
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: debt_current
+    label: Short-term debt
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 1,000
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: debt_current
+    label: Short-term debt
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: '999'
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: research_and_development
+    label: Research and development
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 6,321
+    scale: 1000000
+    unit: USD
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: research_and_development
+    label: Research and development
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 3,989
+    scale: 1000000
+    unit: USD
+    start: '2025-01-27'
+    end: '2025-04-27'
+  - figure: total_assets
+    label: Total assets
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 259,474
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: total_assets
+    label: Total assets
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 206,803
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: stockholders_equity
+    label: "Total shareholders\u2019 equity"
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 195,474
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: stockholders_equity
+    label: "Total shareholders\u2019 equity"
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 157,293
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: current_assets
+    label: Total current assets
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 150,995
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: current_assets
+    label: Total current assets
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 125,605
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: current_liabilities
+    label: Total current liabilities
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 43,884
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: current_liabilities
+    label: Total current liabilities
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 32,163
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: receivables
+    label: Accounts receivable, net
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 40,710
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: receivables
+    label: Accounts receivable, net
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 38,466
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: inventory
+    label: Inventories
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 25,797
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-04-26'
+  - figure: inventory
+    label: Inventories
+    where: Condensed Consolidated Balance Sheets, page 5 of the PDF
+    printed: 21,403
+    scale: 1000000
+    unit: USD
+    start: null
+    end: '2026-01-25'
+  - figure: diluted_shares
+    label: Diluted
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 24,391
+    scale: 1000000
+    unit: shares
+    start: '2026-01-26'
+    end: '2026-04-26'
+  - figure: diluted_shares
+    label: Diluted
+    where: Condensed Consolidated Statements of Income, page 3 of the PDF
+    printed: 24,611
+    scale: 1000000
+    unit: shares
+    start: '2025-01-27'
+    end: '2025-04-27'
