@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import os
 import socket
+import time
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -35,6 +37,27 @@ def plain_fsync(monkeypatch: pytest.MonkeyPatch) -> None:
     from weekly_intel import durable
 
     monkeypatch.setattr(durable, "FULL_SYNC", None)
+
+
+@pytest.fixture(autouse=True)
+def ledger_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The SEC ledger's clock runs from the day the tests' authorizations are for.
+
+    It refuses an expired authorization by the real date, so without this every test that
+    joins a campaign would fail once the dates in ``spike_a_helpers`` have passed.
+    """
+    from tests.spike_a_helpers import AUTHORIZED_AT
+    from weekly_intel.collect.campaign import SecLedger
+
+    shift = (AUTHORIZED_AT + timedelta(days=1)).timestamp() - time.time()
+
+    def wall() -> float:
+        return time.time() + shift
+
+    opened = SecLedger.__init__
+    created = SecLedger.create.__func__
+    monkeypatch.setattr(opened, "__defaults__", (wall, *(opened.__defaults__ or ())[1:]))
+    monkeypatch.setattr(created, "__kwdefaults__", {**(created.__kwdefaults__ or {}), "wall": wall})
 
 
 @pytest.fixture
