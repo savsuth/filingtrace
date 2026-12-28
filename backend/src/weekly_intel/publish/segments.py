@@ -24,6 +24,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from weekly_intel.db.concepts import COMPANY_CONCEPTS
 from weekly_intel.extract.intervals import Derived
 from weekly_intel.publish.format import format_value
 from weekly_intel.validate.crosscheck import breakdown
@@ -32,7 +33,7 @@ SEGMENT_AXIS = "us-gaap:StatementBusinessSegmentsAxis"
 _YEAR = timedelta(days=364)
 _SLACK = timedelta(days=8)  # a 53-week year moves the comparative period by a week
 
-_FACTS = """
+_FACTS = f"""
 SELECT f.id, x.taxonomy || ':' || x.local_name AS concept, f.unit, f.value, f.value_low,
   f.value_high, p.start_date, p.end_date,
   (SELECT count(*) FROM dimension_set_member d WHERE d.dimension_set_id = f.dimension_set_id) AS n,
@@ -51,9 +52,9 @@ FROM fact f JOIN fact_extraction e ON e.id = f.extraction_id AND e.status = 'suc
   AND e.ended_change_set_id IS NULL
 JOIN fiscal_period p ON p.id = f.period_id JOIN xbrl_concept x ON x.id = f.concept_id
 WHERE f.filing_id = :filing AND p.start_date IS NOT NULL
-  AND f.concept_id IN (SELECT concept_id FROM concept_map m
-    JOIN canonical_concept k ON k.id = m.canonical_concept_id AND k.key = 'revenue')
-"""
+  AND f.concept_id IN (SELECT x.concept_id FROM {COMPANY_CONCEPTS} x
+    WHERE x.company_id = f.company_id AND x.key = 'revenue')
+"""  # noqa: S608 - fixed text
 
 
 @dataclass(frozen=True)

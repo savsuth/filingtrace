@@ -4,7 +4,7 @@ that calculates it, never from here."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -20,7 +20,7 @@ from weekly_intel.publish.basis import describe, missing_quarters, warnings
 from weekly_intel.publish.claims import outline
 from weekly_intel.publish.company import WrittenReport, set_aside
 from weekly_intel.publish.crosscompany import CrossCompany, cross_company
-from weekly_intel.publish.factsheet import median, metric_values
+from weekly_intel.publish.factsheet import median, metric_values, next_report
 from weekly_intel.publish.format import format_value
 from weekly_intel.publish.segments import segment_growth
 from weekly_intel.reason.hypotheses import bearing, outlook
@@ -512,12 +512,13 @@ def _hypothesis(
         if is_open and resolution
         else (None, None)
     )
+    report = next_report(connection, first["ticker"])
     return schemas.Hypothesis(
         supporting=[schemas.Bearing.model_validate(b) for b in supporting],
         contradicting=[schemas.Bearing.model_validate(b) for b in contradicting],
         strengthened_by=more,
         invalidated_by=fewer,
-        next_observation=_next_report(connection, first["ticker"]) if is_open else None,
+        next_observation=report[0] if is_open and report else None,
         slug=first["slug"],
         ticker=first["ticker"],
         statement=first["statement"],
@@ -554,26 +555,6 @@ def _hypothesis(
             for e in events
         ],
         cited_by=_citations(connection, "hypothesis_event_id", {e["event_id"] for e in events}),
-    )
-
-
-def _next_report(connection: Connection, ticker: str) -> str | None:
-    """The next report by last year's dates: 52 weeks after each, the first not yet due."""
-    rows = _rows(
-        connection,
-        "SELECT f.form, (f.accepted_at AT TIME ZONE 'UTC')::date + 364 AS due FROM filing f "
-        "JOIN company c ON c.id = f.company_id AND c.ticker = :t "
-        "WHERE f.form IN ('10-K', '10-Q') AND f.accepted_at + interval '364 days' > ("
-        "  SELECT max(accepted_at) + interval '30 days' FROM filing WHERE company_id = c.id) "
-        "ORDER BY f.accepted_at LIMIT 1",
-        t=ticker,
-    )
-    if not rows:
-        return None
-    due: date = rows[0]["due"]
-    return (
-        f"The next {rows[0]['form']} of {ticker}, estimated around {due.day} {due:%B %Y} from "
-        "last year's date. Not an announced date."
     )
 
 

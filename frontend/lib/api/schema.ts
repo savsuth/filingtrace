@@ -1208,6 +1208,8 @@ export interface components {
         };
         /** ReportSection */
         ReportSection: {
+            /** Missing */
+            missing?: string | null;
             /** Number */
             number: number;
             /** Statements */

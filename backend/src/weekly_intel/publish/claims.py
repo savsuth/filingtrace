@@ -103,7 +103,7 @@ def _day(iso: str) -> str:
     return f"{day.day} {day:%B %Y}"
 
 
-def _count(number: int, noun: str) -> str:
+def count_of(number: int, noun: str) -> str:
     if number == 1:
         return f"1 {noun}"
     return f"{number} {noun[:-2]}es" if noun.endswith("is") else f"{number} {noun}s"
@@ -186,7 +186,7 @@ def _quiet_week(sheet: Mapping[str, Any]) -> list[Statement]:
             Statement(
                 7,
                 "calculated",
-                f"{_count(len(rest), 'tracked hypothesis')} open without new evidence: "
+                f"{count_of(len(rest), 'tracked hypothesis')} open without new evidence: "
                 f"{' '.join(h['statement'] for h in rest)}",
                 tuple(h["evidence"] for h in rest),
             )
@@ -470,7 +470,7 @@ def _to_monitor(sheet: Mapping[str, Any]) -> list[Statement]:
             9,
             "calculated",
             f"{h['ticker']}, {h['test']}: "
-            f"{_count(h['confirm_after'] - h['supporting'], 'more quarter')} meeting it would "
+            f"{count_of(h['confirm_after'] - h['supporting'], 'more quarter')} meeting it would "
             f"confirm the hypothesis; {h['reject_after'] - h['contradicting']} missing it would "
             f"reject it. Only quarters that end by {_day(h['resolve_by'])} count.",
             (h["evidence"],),
@@ -514,13 +514,19 @@ def _sides(moves: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
     )
 
 
+def _nearest(found: Mapping[str, Any]) -> str:
+    """The comparison may be a quarter behind a company that has already reported the next."""
+    return f" Fiscal quarters nearest calendar {found['calendar_quarter']}."
+
+
 def _divergences(sheet: Mapping[str, Any]) -> list[Statement]:
     found, reported = _across(sheet)
     out: list[Statement] = []
     for item in found.get("divergences", ()):
         moves = [*item["up"], *item["down"]]
         if reported & {m["ticker"] for m in moves}:
-            out.append(Statement(4, "calculated", item["text"], _sides(moves)))
+            text = item["text"] + _nearest(found)
+            out.append(Statement(4, "calculated", text, _sides(moves)))
     return out
 
 
@@ -537,7 +543,7 @@ def _industry(sheet: Mapping[str, Any]) -> list[Statement]:
             if finding["verdict"] not in ("shared", "opposite"):
                 undecided.append(f"{theme['name']} ({finding['name']})")
             else:
-                text = f"{theme['name']}: {finding['text']}"
+                text = f"{theme['name']}: {finding['text']}{_nearest(found)}"
                 out.append(Statement(5, "calculated", text, _sides(finding["moves"])))
     if undecided:
         out.append(
@@ -680,4 +686,4 @@ def _filings_summary(filings: list[Mapping[str, Any]], companies: int, covered: 
     who = "1 company" if companies == 1 else f"{companies} companies"
     unread = sum(1 for f in filings if f["extraction"] != "succeeded")
     tail = f" {unread} could not be used." if unread else ""
-    return f"{_count(len(filings), 'filing')} from {who}, of {covered} covered.{tail}"
+    return f"{count_of(len(filings), 'filing')} from {who}, of {covered} covered.{tail}"

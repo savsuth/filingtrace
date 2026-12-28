@@ -16,10 +16,13 @@ from typing import Any
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from sqlalchemy import Connection, text
 
 from tests.integration import two_people
 from tests.integration.helpers import scalar
 from weekly_intel.api.app import create_app
+from weekly_intel.db.concepts import COMPANY_CONCEPTS
+from weekly_intel.db.knowledge import knowledge_transaction
 from weekly_intel.llm.gateway import ModelGateway, ModelReply, ModelRequest
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.publish import company as report_module
@@ -29,6 +32,7 @@ from weekly_intel.publish.company import (
     CompanyReport,
     Interpret,
     NotesError,
+    ReportTable,
     WrittenReport,
     company_report,
 )
@@ -329,6 +333,89 @@ def test_every_kind_of_company_has_a_report(bench: Bench, ticker: str) -> None:
     if ticker == "ZFIRB":  # a bank has no gross margin and no free cash flow
         assert "| Gross margin | " not in found.markdown
         assert "| Free cash flow | " not in found.markdown
+
+
+def test_a_bank_s_report_has_banking_figures_and_says_what_is_missing(bench: Bench) -> None:
+    with bench.pipeline.engine.connect() as connection:
+        found = company_report(
+            connection,
+            "ZFIRB",
+            config=bench.pipeline.metrics,
+            rules=bench.rules,
+            expected=None,
+            notes=None,
+            root=bench.root,
+        )
+    for name in ("Net interest income", "Efficiency ratio", "Deposits"):
+        assert f"| {name} | " in found.markdown
+    cash, words, later = (found.written.sections[n - 1] for n in (4, 6, 10))
+    assert (cash.tables, cash.missing) == ((), "These measures do not apply to this company.")
+    assert words.missing
+    assert "has not been read" in words.missing
+    assert any("Not an announced date." in s.text for s in later.statements)
+    said = [s for section in found.written.sections for s in section.statements]
+    assert [p for s in said for p in style_problems(s.text, s.label)] == []
+
+
+def test_a_concept_chosen_for_one_company_is_not_read_for_another(bench: Bench) -> None:
+    """Costs named as the revenue of one company must stay costs at every other."""
+
+    def tables(connection: Connection) -> list[ReportTable]:
+        found = company_report(
+            connection,
+            "ZALDR",
+            config=bench.pipeline.metrics,
+            rules=bench.rules,
+            expected=None,
+            notes=None,
+            root=bench.root,
+        )
+        return [t for section in found.written.sections[:2] for t in section.tables]
+
+    def revenue(connection: Connection) -> dict[str, set[str]]:
+        rows = connection.execute(
+            text(
+                f"SELECT c.ticker, q.local_name FROM {COMPANY_CONCEPTS} x "
+                "JOIN company c ON c.id = x.company_id JOIN xbrl_concept q ON q.id = x.concept_id "
+                "WHERE x.key = 'revenue'"
+            )
+        )
+        found: dict[str, set[str]] = {}
+        for ticker, name in rows:
+            found.setdefault(ticker, set()).add(name)
+        return found
+
+    class UndoError(Exception):
+        """Ends the transaction, so that no other test sees the changed map."""
+
+    def with_costs_as_revenue_of_the_bank(pipeline: Pipeline) -> None:
+        with (
+            pipeline.run("coverage", {}) as run_id,
+            knowledge_transaction(pipeline.engine, run_id=run_id, stage="coverage") as change_set,
+        ):
+            connection = change_set.connection
+            before, chosen = tables(connection), revenue(connection)
+            added = connection.execute(
+                text(
+                    "INSERT INTO concept_map (snapshot_id, canonical_concept_id, scope_company_id, "
+                    "priority, concept_id, concept_owner_key, created_change_set_id) "
+                    "SELECT m.snapshot_id, k.id, c.id, 1, m.concept_id, 0, :change "
+                    "FROM concept_map m "
+                    "JOIN canonical_concept k ON k.key = 'revenue' "
+                    "JOIN company c ON c.ticker = 'ZFIRB' "
+                    "JOIN canonical_concept cost ON cost.id = m.canonical_concept_id "
+                    "WHERE cost.key = 'cost_of_revenue' AND m.scope_archetype = 'standard' "
+                    "AND m.priority = 1"
+                ),
+                {"change": change_set.id},
+            )
+            assert added.rowcount >= 1
+            assert revenue(connection) == {**chosen, "ZFIRB": {"CostOfRevenue"}}
+            assert tables(connection) == before
+            raise UndoError
+
+    with pytest.raises(UndoError):
+        with_costs_as_revenue_of_the_bank(bench.pipeline)
 
 
 def test_a_model_adds_only_what_the_report_shows(bench: Bench) -> None:

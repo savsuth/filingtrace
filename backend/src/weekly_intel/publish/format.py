@@ -23,7 +23,9 @@ def format_value(value: Decimal, unit: str) -> str:
     sign = "-" if value < 0 else ""
     millions = abs(value) / 1_000_000
     size = (
-        f"{_round(millions / 1000)} billion" if millions >= 1000 else f"{_round(millions)} million"
+        f"{_round(millions / 1000):,} billion"
+        if millions >= 1000
+        else f"{_round(millions)} million"
     )
     return f"{sign}{size} shares" if unit == "shares" else f"{sign}${size}"
 

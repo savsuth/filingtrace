@@ -350,6 +350,7 @@ def cmd_company_report(args: argparse.Namespace) -> int:
                 expected=expected,
                 notes=load_notes(pipeline.config_dir, args.ticker),
                 root=evidence,
+                comparison=pipeline.comparison,
             )
             try:
                 report = write(interpret=pipeline.interpret_report() if args.ai else None)

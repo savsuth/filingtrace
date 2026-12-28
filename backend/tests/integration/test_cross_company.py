@@ -13,6 +13,7 @@ from sqlalchemy import text
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.publish.crosscompany import CrossCompany, TableRow, cross_company
 from weekly_intel.publish.factsheet import metric_values
+from weekly_intel.publish.trends import quarter_label
 
 pytestmark = pytest.mark.db
 
@@ -100,3 +101,20 @@ def test_segments_carry_growth_but_no_profit_that_is_not_filed(computed: Pipelin
 
     assert {line.name for line in alder.lines} >= {"Compute", "Devices"}
     assert all(line.shown_margin is None for line in alder.lines)
+
+
+def test_what_concerns_one_company_uses_its_newest_quarter(computed: Pipeline) -> None:
+    """The comparison waits for the last company to report. A risk of one company does not."""
+    ahead = 0
+    for day in (4, 11, 18, 25):
+        end = datetime(2026, 11, day, tzinfo=UTC)
+        with computed.engine.connect() as connection:
+            values = metric_values(connection, end)
+        found = compared(computed, end)
+        compared_at = {m.ticker: m.quarter for m in found.members}
+        for tension in found.tensions:
+            newest = quarter_label(max(values[tension.ticker]))
+            assert {m.now.quarter for m in tension.moves} == {newest}
+            assert newest in tension.text
+            ahead += compared_at[tension.ticker] != newest
+    assert ahead

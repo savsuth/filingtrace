@@ -10,6 +10,7 @@ import {
   Panel,
   Statement,
   Tag,
+  TextLink,
   datesInWords,
   shortAmount,
 } from "@/components/page";
@@ -178,12 +179,18 @@ export default async function CompanyReport({ params }: Props) {
                   ))}
                 </ul>
               )}
-              {section.statements.length === 0 && section.tables.length === 0 && (
-                <p className="text-muted-foreground">Nothing to report.</p>
+              {section.missing && (
+                <p className="text-muted-foreground">{datesInWords(section.missing)}</p>
               )}
             </Panel>
           ))}
           <Panel title="Sources">
+            {report.documents.length === 0 && (
+              <p className="text-sm">
+                {report.filings.length} filings, listed on the{" "}
+                <TextLink href={`/companies/${report.ticker}#filings`}>company page</TextLink>.
+              </p>
+            )}
             <ul className="flex flex-col gap-2.5 text-sm">
               {report.documents.map((document) => (
                 <li key={document.key} className="grid gap-x-6 gap-y-1 @lg:grid-cols-[13rem_1fr]">

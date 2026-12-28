@@ -20,6 +20,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from weekly_intel.db.concepts import COMPANY_CONCEPTS
 from weekly_intel.validate.config import ValidationRules
 from weekly_intel.validate.evidence import text_row
 from weekly_intel.validate.printed import (
@@ -154,20 +155,19 @@ SELECT m.metric_key AS name, p.fiscal_year, p.fiscal_quarter, p.start_date, p.en
 FROM metric_value m JOIN fiscal_period p ON p.id = m.period_id
 WHERE m.company_id = :c AND m.ended_change_set_id IS NULL AND m.value IS NOT NULL
 """
-_FACTS = """
-SELECT k.key AS name, f.id, f.value, p.start_date, p.end_date,
+_FACTS = f"""
+SELECT x.key AS name, f.id, f.value, p.start_date, p.end_date,
   coalesce((SELECT array_agg(ARRAY[a.taxonomy || ':' || a.local_name,
       m.taxonomy || ':' || m.local_name] ORDER BY a.local_name)
     FROM dimension_set_member d JOIN xbrl_concept a ON a.id = d.axis_concept_id
     JOIN xbrl_concept m ON m.id = d.member_concept_id
-    WHERE d.dimension_set_id = f.dimension_set_id), '{}') AS members
+    WHERE d.dimension_set_id = f.dimension_set_id), '{{}}') AS members
 FROM fact f JOIN fact_extraction e ON e.id = f.extraction_id AND e.status = 'succeeded'
   AND e.ended_change_set_id IS NULL
 JOIN fiscal_period p ON p.id = f.period_id
-JOIN concept_map x ON x.concept_id = f.concept_id
-JOIN canonical_concept k ON k.id = x.canonical_concept_id
-WHERE f.filing_id = :filing AND p.start_date IS NOT NULL
-"""
+JOIN {COMPANY_CONCEPTS} x ON x.concept_id = f.concept_id AND x.company_id = f.company_id
+WHERE f.filing_id = :filing AND p.start_date IS NOT NULL ORDER BY x.priority DESC, f.id
+"""  # noqa: S608 - fixed text
 Stored = tuple[Decimal, str]  # a value and its evidence id
 
 

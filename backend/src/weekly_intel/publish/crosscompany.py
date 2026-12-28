@@ -17,7 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Connection, text
 
-from weekly_intel.analyze.comparison import ComparisonConfig, Theme
+from weekly_intel.analyze.comparison import ComparisonConfig, Tension, Theme
 from weekly_intel.analyze.config import Metric, MetricsConfig, SignalRule
 from weekly_intel.extract.taxonomies import extension_id
 from weekly_intel.publish.format import format_value
@@ -197,7 +197,9 @@ def _quarter_at(series: Series, nearest: str | None) -> Quarter | None:
 # --- Moves --------------------------------------------------------------------------------------
 
 
-def _moves(ticker: str, series: Series, quarter: Quarter, config: MetricsConfig) -> dict[str, Move]:
+def moves_at(
+    ticker: str, series: Series, quarter: Quarter, config: MetricsConfig
+) -> dict[str, Move]:
     found: dict[str, Move] = {}
     for rule in config.signals:
         moved = movement(ticker, series, quarter, rule, config.metric(rule.metric))
@@ -218,6 +220,16 @@ def moved(move: Move) -> str:
     if move.before is None:
         return f"{move.ticker} {move.now.shown}"
     return f"{move.ticker} {signed(move.direction, move.shown_change)}"
+
+
+def measured(move: Move) -> str:
+    """The metric of a move with its value, or with the two values it moved between."""
+    if move.before is None:
+        return f"{move.name}: {move.now.shown} in {move.now.quarter}"
+    return (
+        f"{move.name}: {move.now.shown} in {move.now.quarter}, "
+        f"{move.before.shown} in {move.before.quarter}"
+    )
 
 
 def signed(direction: str, size: str) -> str:
@@ -633,8 +645,14 @@ def cross_company(
     moves: dict[str, dict[str, Move]] = {}
     for ticker, quarter in quarters.items():
         if quarter is not None:
-            found = _moves(ticker, values[ticker], quarter, config)
-            moves[ticker] = {k: m for k, m in found.items() if not comparison.excluded(ticker, k)}
+            found = moves_at(ticker, values[ticker], quarter, config)
+            moves[ticker] = _comparable(comparison, ticker, found)
+    # What concerns one company needs no common quarter: its newest one counts.
+    latest = {
+        t: _comparable(comparison, t, moves_at(t, values[t], max(values[t]), config))
+        for t in comparison.companies
+        if t in rows and values.get(t)
+    }
     core = [moves[t] for t in comparison.companies if t in moves]
     divergences = [
         d
@@ -682,18 +700,39 @@ def cross_company(
         divergences=tuple(divergences),
         developments=tuple(_development(t, config, moves, named) for t in comparison.themes),
         tensions=tuple(
-            TensionFound(
-                key=tension.key,
-                ticker=ticker,
-                text=f"{ticker}: {tension.statement} ({_listed(parts)}).",
-                moves=parts,
-            )
+            found
             for tension in comparison.tensions
             for ticker in comparison.companies
-            if len(parts := _held(moves.get(ticker, {}), tension.when)) == len(tension.when)
+            if (found := _tension(tension, ticker, latest.get(ticker, {})))
         ),
         specific=tuple(specific),
         limitations=_limitations(comparison, members, quarters, values),
+    )
+
+
+def _comparable(
+    comparison: ComparisonConfig, ticker: str, moves: Mapping[str, Move]
+) -> dict[str, Move]:
+    return {k: m for k, m in moves.items() if not comparison.excluded(ticker, k)}
+
+
+def tensions_of(
+    comparison: ComparisonConfig, ticker: str, moves: Mapping[str, Move]
+) -> list[TensionFound]:
+    """The figures of one company that pull against each other."""
+    kept = _comparable(comparison, ticker, moves)
+    return [f for t in comparison.tensions if (f := _tension(t, ticker, kept))]
+
+
+def _tension(tension: Tension, ticker: str, moves: Mapping[str, Move]) -> TensionFound | None:
+    parts = _held(moves, tension.when)
+    if len(parts) != len(tension.when):
+        return None
+    return TensionFound(
+        key=tension.key,
+        ticker=ticker,
+        text=f"{ticker}: {tension.statement}. {'. '.join(map(measured, parts))}.",
+        moves=parts,
     )
 
 

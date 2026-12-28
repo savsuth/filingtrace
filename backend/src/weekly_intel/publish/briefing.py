@@ -22,7 +22,7 @@ from weekly_intel.publish.claims import Statement, outline, write_statements
 from weekly_intel.publish.factsheet import build_fact_sheet
 from weekly_intel.reason.synthesis import synthesize
 
-BRIEFING_VERSION = "briefing/5"
+BRIEFING_VERSION = "briefing/6"
 BASIS_TITLE = "What this briefing rests on"
 _EVIDENCE = {"M": "metric_value_id", "F": "filing_id", "H": "hypothesis_event_id", "X": "fact_id"}
 

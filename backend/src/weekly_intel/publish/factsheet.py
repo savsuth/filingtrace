@@ -24,6 +24,7 @@ from sqlalchemy import Connection, text
 
 from weekly_intel.analyze.comparison import ComparisonConfig
 from weekly_intel.analyze.config import MetricsConfig
+from weekly_intel.db.concepts import COMPANY_CONCEPTS
 from weekly_intel.db.vintage import restatements
 from weekly_intel.publish.basis import evidence_basis
 from weekly_intel.publish.crosscompany import cross_company
@@ -169,7 +170,7 @@ def build_fact_sheet(
         "upcoming": _upcoming(connection, week_start + WEEK),
         "comparison": _comparison(connection, comparison, config, values),
         "last_filing": _last_filing(connection, end),
-        "hypotheses": _hypotheses(connection, config, start, end),
+        "hypotheses": hypothesis_states(connection, config, start, end),
         "basis": evidence_basis(connection, end),
     }
 
@@ -263,12 +264,11 @@ def _restatements(
 ) -> list[dict[str, Any]]:
     """Amounts of earlier periods that this week's filings state differently."""
     names = {
-        int(concept): key.replace("_", " ")
-        for concept, key in connection.execute(
+        (int(company), int(concept)): key.replace("_", " ")
+        for company, concept, key in connection.execute(
             text(
-                "SELECT DISTINCT m.concept_id, k.key FROM concept_map m "
-                "JOIN canonical_concept k ON k.id = m.canonical_concept_id "
-                "WHERE k.unit_kind = 'monetary' ORDER BY k.key DESC"
+                f"SELECT company_id, concept_id, key FROM {COMPANY_CONCEPTS} x "  # noqa: S608 - fixed text
+                "WHERE unit_kind = 'monetary' ORDER BY key DESC"
             )
         )
     }
@@ -278,7 +278,7 @@ def _restatements(
         changed = [
             r
             for r in restatements(connection, company_id, start, end)
-            if r.concept_id in names and r.after.filing_id in by_id
+            if (company_id, r.concept_id) in names and r.after.filing_id in by_id
         ]
         periods = {
             row["id"]: row
@@ -298,7 +298,7 @@ def _restatements(
                     "ticker": filing["ticker"],
                     "name": filing["name"],
                     "form": filing["form"],
-                    "concept": names[change.concept_id],
+                    "concept": names[company_id, change.concept_id],
                     "period": f"{since} to {period['end_date']}"
                     if since
                     else f"at {period['end_date']}",
@@ -426,7 +426,29 @@ def _upcoming(connection: Connection, after: date) -> list[dict[str, Any]]:
     ]
 
 
-def _hypotheses(
+def next_report(connection: Connection, ticker: str) -> tuple[str, str] | None:
+    """The next report by last year's dates, and last year's filing: 52 weeks after each, the
+    first not yet due."""
+    rows = _rows(
+        connection,
+        "SELECT f.id, f.form, (f.accepted_at AT TIME ZONE 'UTC')::date + 364 AS due FROM filing f "
+        "JOIN company c ON c.id = f.company_id AND c.ticker = :t "
+        "WHERE f.form IN ('10-K', '10-Q') AND f.accepted_at + interval '364 days' > ("
+        "  SELECT max(accepted_at) + interval '30 days' FROM filing WHERE company_id = c.id) "
+        "ORDER BY f.accepted_at LIMIT 1",
+        t=ticker,
+    )
+    if not rows:
+        return None
+    due: date = rows[0]["due"]
+    return (
+        f"The next {rows[0]['form']} of {ticker}, estimated around {due.day} {due:%B %Y} from "
+        "last year's date. Not an announced date.",
+        f"F{rows[0]['id']}",
+    )
+
+
+def hypothesis_states(
     connection: Connection, config: MetricsConfig, start: datetime, end: datetime
 ) -> list[dict[str, Any]]:
     """Where each hypothesis stood at the end of the week, and what the week did to it. Only

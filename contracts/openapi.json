@@ -2716,6 +2716,17 @@
       "ReportSection": {
         "additionalProperties": false,
         "properties": {
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          },
           "number": {
             "title": "Number",
             "type": "integer"

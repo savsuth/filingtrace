@@ -103,6 +103,11 @@ export default async function Overview() {
         <div className="grid items-start gap-6 lg:grid-cols-[1.15fr_1fr]">
           <Panel
             title="Across the companies"
+            note={
+              comparison.calendar_quarter
+                ? `Fiscal quarters nearest calendar ${comparison.calendar_quarter}.`
+                : undefined
+            }
             actions={<TextLink href="/intelligence">Read the comparison</TextLink>}
           >
             {developments.length > 0 ? (
