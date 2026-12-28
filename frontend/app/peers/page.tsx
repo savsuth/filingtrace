@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { PeerBarChart } from "@/components/charts/peer-bar-chart";
-import { PageHeader, PointValue, TextLink } from "@/components/page";
+import { PageHeader, Panel, PointValue, TextLink, formulaInWords } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { apiGet, apiGetOr404 } from "@/lib/api/client";
@@ -24,9 +24,9 @@ function Choice({
   options: [string, string][];
 }) {
   return (
-    <label className="flex flex-col gap-1 text-sm">
+    <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
       {label}
-      <select name={name} defaultValue={value} className="h-8 rounded-md border bg-background px-2">
+      <select name={name} defaultValue={value} className="h-10 max-w-full rounded-lg border border-input bg-card px-3 font-normal transition-colors hover:border-ring">
         {options.map(([key, text]) => (
           <option key={key} value={key}>
             {text}
@@ -47,7 +47,9 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
     return (
       <>
         <PageHeader title="Peers" />
-        <p>Nothing can be compared yet: no metric has been calculated.</p>
+        <Panel>
+          <p>Nothing to compare yet. Metrics appear once a filing is processed.</p>
+        </Panel>
       </>
     );
   }
@@ -60,56 +62,76 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
     path: { slug },
     query: { metric, quarter },
   });
+  const known = comparison.rows.filter((row) => row.point?.value);
   return (
     <>
       <PageHeader title="Peers">{comparison.group.description}</PageHeader>
-      <form className="flex flex-wrap items-end gap-3" key={`${slug}/${metric}`}>
-        <Choice label="Group" name="group" value={slug} options={groups.map((g) => [g.slug, g.name])} />
-        <Choice
-          label="Metric"
-          name="metric"
-          value={metric}
-          options={metrics.map((m) => [m.key, m.name])}
-        />
-        <Button type="submit">Compare</Button>
-      </form>
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">
-          {comparison.metric.name}
-          {comparison.calendar_quarter && `, quarters nearest ${comparison.calendar_quarter}`}
-        </h2>
+      <Panel
+        title={
+          comparison.metric.name +
+          (comparison.calendar_quarter
+            ? `, quarters nearest ${comparison.calendar_quarter}`
+            : "")
+        }
+        note={`Formula: ${formulaInWords(comparison.metric.formula)}`}
+      >
+        <form className="flex flex-wrap items-end gap-3" key={`${slug}/${metric}`}>
+          <Choice
+            label="Group"
+            name="group"
+            value={slug}
+            options={groups.map((g) => [g.slug, g.name])}
+          />
+          <Choice
+            label="Metric"
+            name="metric"
+            value={metric}
+            options={metrics.map((m) => [m.key, m.name])}
+          />
+          <Button type="submit" className="h-10 px-5">
+            Compare
+          </Button>
+        </form>
         {quarter && (
           <p className="text-sm text-muted-foreground">
-            An earlier quarter was asked for.{" "}
+            Showing an earlier quarter.{" "}
             <TextLink href={`/peers?group=${slug}&metric=${metric}`}>Show the latest</TextLink>
           </p>
         )}
-        <PeerBarChart comparison={comparison} />
+        {known.length > 1 && <PeerBarChart comparison={comparison} />}
+        {known.length === 1 && (
+          <p className="rounded-lg bg-muted px-4 py-3 text-sm">
+            Only {known[0].name} has this metric so far. A comparison needs at least two companies.
+          </p>
+        )}
         <Table>
           <thead>
-            <TableRow>
-              <TableHead>Company</TableHead>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="pl-0">Company</TableHead>
               <TableHead>Fiscal quarter</TableHead>
-              <TableHead>{comparison.metric.name}</TableHead>
-              <TableHead>Note</TableHead>
+              <TableHead className="text-right">{comparison.metric.name}</TableHead>
             </TableRow>
           </thead>
           <tbody>
             {comparison.rows.map((row) => (
               <TableRow key={row.ticker}>
-                <TableCell>
+                <TableCell className="pl-0 font-medium">
                   <TextLink href={`/companies/${row.ticker}`}>{row.name}</TextLink>
                 </TableCell>
                 <TableCell>{row.point?.quarter}</TableCell>
-                <TableCell>
+                <TableCell className="text-right">
                   <PointValue point={row.point} />
+                  {row.point?.reason && (
+                    <p className="text-xs text-muted-foreground">
+                      {formulaInWords(row.point.reason)}
+                    </p>
+                  )}
                 </TableCell>
-                <TableCell className="text-xs text-muted-foreground">{row.point?.reason}</TableCell>
               </TableRow>
             ))}
           </tbody>
         </Table>
-      </section>
+      </Panel>
     </>
   );
 }

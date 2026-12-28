@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { PageHeader, TextLink } from "@/components/page";
+import { PageHeader, Panel, TextLink } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { apiGet } from "@/lib/api/client";
 
@@ -17,65 +17,76 @@ const STATES = [
 
 export default async function Coverage() {
   const rows = await apiGet("/api/v1/coverage");
+  const covered = rows.filter((row) => row.filings > 0);
+  const awaiting = rows.filter((row) => row.filings === 0);
   return (
     <>
       <PageHeader title="Coverage">
-        For every company, how many quarterly inputs are known and why the others are not. An
-        input that is missing is never treated as zero. A figure is validated only when a person
-        read it from the printed statements of real filings and every value agreed.
+        Which quarterly inputs are on record for each company, and why the rest are missing.
       </PageHeader>
-      {rows.length === 0 ? (
-        <p>No companies are loaded.</p>
-      ) : (
-        <Table>
-          <thead>
-            <TableRow>
-              <TableHead>Company</TableHead>
-              <TableHead className="text-right">Filings</TableHead>
-              <TableHead className="text-right">Unreadable</TableHead>
-              {STATES.map(([key, name]) => (
-                <TableHead key={key} className="text-right">
-                  {name}
-                </TableHead>
-              ))}
-              <TableHead className="text-right">Figures validated</TableHead>
-            </TableRow>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <TableRow key={row.ticker}>
-                <TableCell>
-                  <TextLink href={`/companies/${row.ticker}`}>{row.name}</TextLink>
-                </TableCell>
-                {row.filings === 0 ? (
-                  <TableCell colSpan={STATES.length + 2} className="text-muted-foreground">
-                    no filings collected
-                  </TableCell>
-                ) : (
-                  [row.filings, row.unreadable_filings, ...STATES.map(([key]) => row.cells[key] ?? 0)].map(
-                    (count, index) => (
-                      <TableCell
-                        key={index}
-                        className={`text-right tabular-nums ${count === 0 ? "text-muted-foreground" : ""}`}
-                      >
-                        {count}
-                      </TableCell>
-                    ),
-                  )
-                )}
-                <TableCell className="text-right tabular-nums">
-                  <TextLink href={`/companies/${row.ticker}#validation`}>
-                    {Object.keys(row.validation).length === 0
-                      ? "never checked"
-                      : `${row.validation.validated ?? 0} of ${Object.entries(row.validation)
-                          .filter(([status]) => status !== "unsupported")
-                          .reduce((sum, [, count]) => sum + count, 0)}`}
-                  </TextLink>
-                </TableCell>
+      <Panel
+        title="Inputs by company"
+        note="A missing input is never treated as zero. A figure matches when every value compared agrees with the printed filing."
+      >
+        {rows.length === 0 && <p>No companies are loaded.</p>}
+        {covered.length > 0 && (
+          <Table>
+            <thead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-0">Company</TableHead>
+                <TableHead className="text-right">Filings</TableHead>
+                <TableHead className="text-right">Unreadable</TableHead>
+                {STATES.map(([key, name]) => (
+                  <TableHead key={key} className="text-right">
+                    {name}
+                  </TableHead>
+                ))}
+                <TableHead className="text-right">Figures matching</TableHead>
               </TableRow>
+            </thead>
+            <tbody>
+              {covered.map((row) => (
+                <TableRow key={row.ticker}>
+                  <TableCell className="pl-0 font-medium">
+                    <TextLink href={`/companies/${row.ticker}`}>{row.name}</TextLink>
+                  </TableCell>
+                  {[
+                    row.filings,
+                    row.unreadable_filings,
+                    ...STATES.map(([key]) => row.cells[key] ?? 0),
+                  ].map((count, index) => (
+                    <TableCell
+                      key={index}
+                      className={`text-right tabular-nums ${count === 0 ? "text-muted-foreground" : ""}`}
+                    >
+                      {count}
+                    </TableCell>
+                  ))}
+                  <TableCell className="text-right tabular-nums">
+                    <TextLink href={`/companies/${row.ticker}#validation`}>
+                      {Object.keys(row.validation).length === 0
+                        ? "Not compared"
+                        : `${row.figures_agreeing} of ${Object.entries(row.validation)
+                            .filter(([status]) => status !== "unsupported")
+                            .reduce((sum, [, count]) => sum + count, 0)}`}
+                    </TextLink>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Panel>
+      {awaiting.length > 0 && (
+        <Panel title={`Awaiting filings (${awaiting.length})`}>
+          <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            {awaiting.map((row) => (
+              <li key={row.ticker}>
+                <TextLink href={`/companies/${row.ticker}`}>{row.name}</TextLink>
+              </li>
             ))}
-          </tbody>
-        </Table>
+          </ul>
+        </Panel>
       )}
     </>
   );

@@ -1,5 +1,4 @@
-import { CitedBy, EvidenceLink, Tag, TextLink, formatDate } from "@/components/page";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CitedBy, Details, EvidenceLink, Panel, Tag, TextLink, formatDate } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import type { Schemas } from "@/lib/api/client";
 
@@ -18,17 +17,17 @@ const KINDS: Record<NonNullable<Event["kind"]>, string> = {
 function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
   const last = hypothesis.events[hypothesis.events.length - 1];
   return (
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-      <dt className="text-muted-foreground">Status</dt>
+    <Details>
+      <dt>Status</dt>
       <dd>
         <strong data-testid="status">{hypothesis.status}</strong>
         {hypothesis.confidence && `, ${hypothesis.confidence} confidence`}
       </dd>
-      <dt className="text-muted-foreground">Test, each quarter</dt>
+      <dt>Quarterly test</dt>
       <dd>{hypothesis.test}</dd>
       {hypothesis.confirm_after !== null && last.supporting !== null && (
         <>
-          <dt className="text-muted-foreground">Evidence so far</dt>
+          <dt>Evidence so far</dt>
           <dd>
             {last.supporting} of {hypothesis.confirm_after} quarters that would confirm it,{" "}
             {last.contradicting} of {hypothesis.reject_after} that would reject it, {last.neutral}{" "}
@@ -38,20 +37,20 @@ function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
       )}
       {hypothesis.identified_on && hypothesis.resolve_by && (
         <>
-          <dt className="text-muted-foreground">Horizon</dt>
+          <dt>Horizon</dt>
           <dd>
-            Written down {formatDate(hypothesis.identified_on)}. Quarters ending by{" "}
+            Written {formatDate(hypothesis.identified_on)}. Quarters ending by{" "}
             {formatDate(hypothesis.resolve_by)} count.
           </dd>
         </>
       )}
       {hypothesis.indicators.map((indicator) => (
         <div key={indicator} className="contents">
-          <dt className="text-muted-foreground">Also watched</dt>
-          <dd>{indicator}. It moves confidence, never the status.</dd>
+          <dt>Also watched</dt>
+          <dd>{indicator}. It affects confidence, never the status.</dd>
         </div>
       ))}
-    </dl>
+    </Details>
   );
 }
 
@@ -117,24 +116,27 @@ export function HypothesisCard({
 }) {
   const metric = `/companies/${hypothesis.ticker}#${hypothesis.metric_key}`;
   return (
-    <Card data-testid="hypothesis" id={hypothesis.slug}>
-      <CardHeader>
-        <CardTitle>{hypothesis.statement}</CardTitle>
-        <CardDescription>
-          <TextLink href={`/companies/${hypothesis.ticker}`}>{hypothesis.ticker}</TextLink>.{" "}
-          {hypothesis.mechanism} <TextLink href={metric}>See the metric</TextLink>.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+    <>
+      <Panel
+        data-testid="hypothesis"
+        id={hypothesis.slug}
+        title={hypothesis.statement}
+        note={
+          <>
+            <TextLink href={`/companies/${hypothesis.ticker}`}>{hypothesis.ticker}</TextLink>.{" "}
+            {hypothesis.mechanism} <TextLink href={metric}>See the metric</TextLink>.
+          </>
+        }
+      >
         <Resolution hypothesis={hypothesis} />
         <details open={open}>
-          <summary className="cursor-pointer text-sm text-muted-foreground">
+          <summary className="cursor-pointer pb-3 text-sm text-muted-foreground transition-colors hover:text-foreground">
             History, newest first ({hypothesis.events.length})
           </summary>
           <History events={hypothesis.events} />
         </details>
-        {open && <CitedBy citations={hypothesis.cited_by} />}
-      </CardContent>
-    </Card>
+      </Panel>
+      {open && <CitedBy citations={hypothesis.cited_by} />}
+    </>
   );
 }

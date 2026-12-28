@@ -11,8 +11,8 @@ test("overview shows persisted data and says it is synthetic", async ({ page }) 
     "6 of 6 companies have data, from 40 filings.",
   );
   await expect(page.getByText("2 filings from 2 companies, of 6 covered.")).toBeVisible();
-  // Guards the Tailwind CSS pipeline: `max-w-5xl` must compile to a real style.
-  await expect(page.locator("main")).toHaveCSS("max-width", "1024px");
+  // Guards the Tailwind CSS pipeline: `page-grid` must compile to a real style.
+  await expect(page.locator("main")).toHaveCSS("display", "grid");
 });
 
 test("a claim leads through its evidence to the filed facts", async ({ page }) => {
@@ -25,7 +25,7 @@ test("a claim leads through its evidence to the filed facts", async ({ page }) =
   await claim.getByRole("link").first().click();
 
   await expect(page.getByTestId("value")).toHaveText("24.0%");
-  await expect(page.getByText("operating_income / revenue")).toBeVisible();
+  await expect(page.getByText("operating income \u00f7 revenue", { exact: true })).toBeVisible();
   await expect(page.getByTestId("source-fact")).toHaveCount(2);
   await expect(page.getByText("us-gaap:OperatingIncomeLoss")).toBeVisible();
   await expect(page.getByText("there is no SEC page").first()).toBeVisible();
@@ -39,16 +39,16 @@ test("a claim leads through its evidence to the filed facts", async ({ page }) =
   await expect(page).toHaveURL(/briefings\/2026-12-14#section-3/);
 });
 
-test("an unvalidated figure says so, and no figure looks validated", async ({ page }) => {
+test("a figure no filing confirms says so, and no figure looks confirmed", async ({ page }) => {
   await page.goto("/peers?metric=operating_margin");
   await page.getByRole("link", { name: "24.0%" }).click();
   await expect(page.getByRole("note").filter({ hasText: "Before relying" })).toContainText(
-    "Not validated against a printed statement of a real filing",
+    "Not matched to a printed statement of a real filing",
   );
 
   await page.goto("/companies/ZALDR");
-  await expect(page.getByTestId("validation")).toContainText(/0 of \d+ figures are validated/);
-  await expect(page.getByText("validated against a real filing", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("validation")).toContainText(/0 of \d+ figures match/);
+  await expect(page.getByText("matches the filing", { exact: true })).toHaveCount(0);
   await page.goto("/coverage");
   await expect(page.getByRole("link", { name: /^0 of \d+$/ })).toHaveCount(6);
 });
@@ -76,7 +76,7 @@ test("simulated interpretations are labelled as such", async ({ page }) => {
   await page.goto("/briefings/2026-11-02");
 
   await expect(page.getByText("Simulated model output.")).toBeVisible();
-  await expect(page.getByText("written by a model")).toHaveCount(1);
+  await expect(page.getByText("Written by AI", { exact: true })).toHaveCount(1);
 });
 
 test("a briefing says what it rests on and what could change it", async ({ page }) => {
@@ -101,8 +101,25 @@ test("a company page charts its metrics and names what is missing", async ({ pag
   const growth = page.locator("#revenue_growth_yoy");
   await expect(growth.locator("svg path.recharts-line-curve")).toBeVisible();
   await growth.getByText("Values and evidence").click();
-  await expect(growth.getByRole("link", { name: "12.1%" })).toBeVisible();
+  await expect(growth.getByRole("table").getByRole("link", { name: "12.1%" })).toBeVisible();
   await expect(growth.getByRole("link", { name: "input missing" }).first()).toBeVisible();
+});
+
+test("the axis of a multiple is not in dollars", async ({ page }) => {
+  await page.goto("/companies/ZALDR");
+  const labels = page.locator("#current_ratio .recharts-yAxis-tick-labels text");
+  await expect(labels.first()).toHaveText(/^[\d.]+x$/);
+});
+
+test("the quarterly history leads from a dollar figure to its filings", async ({ page }) => {
+  await page.goto("/companies/ZALDR");
+  await expect(page.getByTestId("snapshot").getByRole("link", { name: "$9.9B" })).toBeVisible();
+  await expect(page.getByTestId("performance").locator(".recharts-bar-rectangle").first()).toBeVisible();
+
+  const flow = page.getByTestId("history").getByRole("row", { name: /^Operating cash flow/ });
+  await flow.getByRole("link").last().click();
+  await expect(page).toHaveURL(/evidence\/C\d+/); // a quarter that no filing states alone
+  await expect(page.getByTestId("source-fact")).toHaveCount(2);
 });
 
 test("peers are compared on the chosen metric", async ({ page }) => {
@@ -130,7 +147,7 @@ test("hypotheses and coverage come from the database", async ({ page }) => {
 });
 
 test("an unknown address is a 404 page", async ({ page }) => {
-  for (const path of ["/companies/NOPE", "/evidence/zz", "/briefings/2020-01-06"]) {
+  for (const path of ["/companies/NOPE", "/companies/ZALDR/report", "/evidence/zz", "/briefings/2020-01-06"]) {
     const response = await page.goto(path);
     expect(response?.status()).toBe(404);
     await expect(page.getByText("Nothing is stored under this address.")).toBeVisible();

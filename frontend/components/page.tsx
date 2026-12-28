@@ -1,37 +1,113 @@
 // Pieces every page uses.
 import Link from "next/link";
 
+import { Engraving } from "@/components/engraving";
 import type { Schemas } from "@/lib/api/client";
+import { cn } from "@/lib/utils";
 
+/** The ink band that opens every page. `below` sits in it, under the title. */
 export function PageHeader({
   title,
   children,
+  actions,
+  below,
+  engraving,
+  belowIsWide = false,
 }: {
-  title: string;
+  title: React.ReactNode;
   children?: React.ReactNode;
+  actions?: React.ReactNode;
+  below?: React.ReactNode;
+  engraving?: number[];
+  /** `below` spans the band: the engraving then stays beside the title. */
+  belowIsWide?: boolean;
 }) {
   return (
-    <header className="flex flex-col gap-1">
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      {children && <div className="text-muted-foreground">{children}</div>}
+    <header className="bleed page-grid relative isolate overflow-hidden bg-ink text-ink-foreground [&_a]:outline-ink-foreground">
+      <Engraving values={engraving} short={belowIsWide} />
+      <div className="relative flex flex-col gap-8 pt-8 pb-9 md:pt-12 md:pb-11">
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+          <div className="flex max-w-3xl flex-col gap-2">
+            <h1 className="type-wide text-3xl leading-tight font-bold break-words md:text-4xl">{title}</h1>
+            {children && <div className="max-w-[65ch] text-ink-muted">{children}</div>}
+          </div>
+          {actions}
+        </div>
+        {below}
+      </div>
     </header>
+  );
+}
+
+/** A white sheet: one part of a page. */
+export function Panel({
+  title,
+  note,
+  actions,
+  className,
+  children,
+  ...props
+}: Omit<React.ComponentProps<"section">, "title"> & {
+  title?: React.ReactNode;
+  note?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <section
+      className={cn(
+        "@container flex min-w-0 flex-col gap-5 rounded-xl border bg-card p-4 sm:p-6",
+        className,
+      )}
+      {...props}
+    >
+      {title && (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <h2 className="type-wide text-lg leading-snug font-semibold">{title}</h2>
+          {actions}
+          {note && (
+            <div className="basis-full text-sm text-muted-foreground">
+              <p className="max-w-[75ch]">{note}</p>
+            </div>
+          )}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Something to know before reading on. */
+export function Notice({ warn = false, children }: { warn?: boolean; children: React.ReactNode }) {
+  return (
+    <div
+      role="note"
+      className={cn(
+        "flex flex-col gap-1.5 rounded-xl border px-4 py-3 text-sm sm:px-6 [&>*]:max-w-[90ch]",
+        warn ? "border-amber-400 bg-amber-50 text-amber-950" : "bg-secondary",
+      )}
+    >
+      {children}
+    </div>
   );
 }
 
 export function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link href={href} className="underline decoration-border underline-offset-4 hover:decoration-foreground">
+    <Link href={href} className="underline decoration-ring/50 underline-offset-4 transition-colors hover:decoration-current">
       {children}
     </Link>
   );
 }
+
+export const CHIP =
+  "rounded-md border border-input bg-card px-1.5 py-0.5 text-xs whitespace-nowrap tabular-nums text-muted-foreground transition-colors hover:border-ring hover:text-foreground";
 
 export function EvidenceLink({ id }: { id: string }) {
   return (
     <Link
       href={`/evidence/${id}`}
       aria-label={`Evidence ${id}`}
-      className="rounded border px-1 font-mono text-xs text-muted-foreground hover:text-foreground"
+      className={CHIP}
     >
       {id}
     </Link>
@@ -40,16 +116,16 @@ export function EvidenceLink({ id }: { id: string }) {
 
 export function Tag({ children }: { children: React.ReactNode }) {
   return (
-    <span className="rounded bg-muted px-1.5 py-0.5 text-xs whitespace-nowrap">{children}</span>
+    <span className="inline-block rounded-md bg-secondary px-2 py-0.5 text-xs whitespace-nowrap first-letter:uppercase">{children}</span>
   );
 }
 
 const STATES: Record<string, string> = {
-  missing_input: "input missing",
-  needs_review: "needs review",
-  not_meaningful: "not meaningful",
-  not_applicable: "not applicable",
-  not_reported: "not reported",
+  missing_input: "Input missing",
+  needs_review: "Needs review",
+  not_meaningful: "Not meaningful",
+  not_applicable: "Not applicable",
+  not_reported: "Not reported",
 };
 
 export function stateLabel(state: string) {
@@ -58,7 +134,7 @@ export function stateLabel(state: string) {
 
 /** A metric's value linked to its evidence, or why there is none. Never a blank or a zero. */
 export function PointValue({ point }: { point: Schemas["MetricPoint"] | null }) {
-  if (point === null) return <span className="text-muted-foreground">no data</span>;
+  if (point === null) return <span className="text-muted-foreground">No data</span>;
   return (
     <Link
       href={`/evidence/${point.evidence_id}`}
@@ -75,19 +151,23 @@ export function PointValue({ point }: { point: Schemas["MetricPoint"] | null }) 
 }
 
 const VALIDATION: Record<string, string> = {
-  validated: "validated against a real filing",
-  provisional: "provisional: not validated",
+  validated: "matches the filing",
+  provisional: "provisional",
   reconciled_synthetic: "agrees with invented statements only",
   contradicted: "contradicted by a printed statement",
   awaiting_evidence: "awaiting evidence",
   unsupported: "not supported for this company",
 };
 
-export function validationLabel(status: string) {
-  return VALIDATION[status] ?? status.replaceAll("_", " ");
+function validationLabel({ status, agrees }: Schemas["FigureValidation"]) {
+  return agrees ? VALIDATION.validated : (VALIDATION[status] ?? status.replaceAll("_", " "));
 }
 
-/** Whether a person checked the figure. Only "validated" ever looks like a confirmation. */
+export function validationReason({ agrees, compared, reason }: Schemas["FigureValidation"]) {
+  return agrees ? `All ${compared} printed values agree.` : reason;
+}
+
+/** Whether the figure agrees with print. Green is kept for the status "validated". */
 export function ValidationTag({
   validation,
 }: {
@@ -95,17 +175,17 @@ export function ValidationTag({
 }) {
   if (validation?.status === "validated") {
     return (
-      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs whitespace-nowrap text-emerald-950">
-        {validationLabel(validation.status)}
+      <span className="inline-block rounded-md bg-emerald-100 px-2 py-0.5 text-xs first-letter:uppercase whitespace-nowrap text-emerald-950">
+        {validationLabel(validation)}
       </span>
     );
   }
   return (
     <span
-      title={validation?.reason}
-      className="rounded border border-dashed px-1.5 py-0.5 text-xs whitespace-nowrap"
+      title={validation ? validationReason(validation) : undefined}
+      className="inline-block rounded-md border border-dashed border-input px-2 py-0.5 text-xs first-letter:uppercase"
     >
-      {validation ? validationLabel(validation.status) : "never checked"}
+      {validation ? validationLabel(validation) : "not compared"}
     </span>
   );
 }
@@ -113,14 +193,14 @@ export function ValidationTag({
 export function Limitations({ items }: { items: string[] }) {
   if (items.length === 0) return null;
   return (
-    <div role="note" className="rounded border p-3 text-sm">
+    <Notice>
       <strong>Before relying on this</strong>
-      <ul className="list-disc pl-5">
+      <ul className="flex list-disc flex-col gap-1 pl-5">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
       </ul>
-    </div>
+    </Notice>
   );
 }
 
@@ -128,20 +208,41 @@ export function Limitations({ items }: { items: string[] }) {
 export function CitedBy({ citations }: { citations: Schemas["Citation"][] }) {
   if (citations.length === 0) return null;
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">Used in briefings</h2>
-      <ul className="flex flex-col gap-2 text-sm">
+    <Panel title="Cited in">
+      <ul className="flex flex-col divide-y text-sm">
         {citations.map((citation) => (
-          <li key={`${citation.week_start}/${citation.section}/${citation.text}`}>
+          <li
+            key={`${citation.week_start}/${citation.section}/${citation.text}`}
+            className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0"
+          >
             <TextLink href={`/briefings/${citation.week_start}#section-${citation.section}`}>
               Week of {formatDate(citation.week_start)}, section {citation.section}
             </TextLink>
-            : {citation.text}
+            <span className="max-w-[75ch] text-muted-foreground">{citation.text}</span>
           </li>
         ))}
       </ul>
-    </section>
+    </Panel>
   );
+}
+
+/** A label and what it says, for the details of one thing. */
+export function Details({ children }: { children: React.ReactNode }) {
+  return (
+    <dl className="grid gap-x-8 text-sm @lg:grid-cols-[max-content_1fr] [&_dd]:min-w-0 [&_dd]:pb-3 [&_dt]:text-muted-foreground @lg:[&_dt]:pb-3">
+      {children}
+    </dl>
+  );
+}
+
+/** Any date in a text as the pages write it: "2026-10-25" as "25 Oct 2026". */
+export function datesInWords(text: string) {
+  return text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, formatDate);
+}
+
+/** For tables: "$115.8 billion" as "$115.8B". Only the word changes, never the number. */
+export function shortAmount(shown: string) {
+  return shown.replace(" billion", "B").replace(" million", "M");
 }
 
 export function formatDate(iso: string) {
@@ -153,21 +254,88 @@ export function formatDate(iso: string) {
   });
 }
 
+const EARLIER: Record<string, string> = {
+  1: "one quarter earlier",
+  2: "two quarters earlier",
+  3: "three quarters earlier",
+  4: "a year earlier",
+};
+
+/** "revenue / revenue[-4] - 1" in words. */
+export function formulaInWords(formula: string) {
+  return formula
+    .replace(/\[-(\d)\]/g, (_, back) => ` ${EARLIER[back]}`)
+    .replaceAll("_", " ")
+    .replaceAll(" / ", " \u00f7 ")
+    .replaceAll(" - ", " \u2212 ");
+}
+
+/** "us-gaap:EarningsPerShareDiluted" or "ComputeAndNetworkingSegment", as filed, in words. */
+export function nameInWords(filed: string) {
+  const words = filed
+    .replace(/^.*:/, "")
+    .replace(/(?<=.)(Segment|Member)$/, "")
+    .replace(/(?<=[a-z])(?=[A-Z])/g, " ")
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** One sentence, what kind of statement it is, who wrote it, and what it rests on. */
+export function Statement({
+  text,
+  label,
+  confidence,
+  byModel,
+  children,
+  ...props
+}: React.ComponentProps<"li"> & {
+  text: string;
+  label: string;
+  confidence?: string | null;
+  byModel: boolean;
+}) {
+  return (
+    <li
+      className="grid gap-x-6 gap-y-1.5 border-t py-4 first:border-0 first:pt-0 last:pb-0 @2xl:grid-cols-[8.5rem_1fr]"
+      {...props}
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm @2xl:flex-col">
+        <span className="inline-block font-medium first-letter:uppercase">{label}</span>
+        {confidence && (
+          <span className="inline-block text-xs text-muted-foreground first-letter:uppercase">
+            {confidence} confidence
+          </span>
+        )}
+        {byModel && (
+          <span className="rounded-md bg-ai-soft px-1.5 py-0.5 text-xs font-medium text-ai">
+            Written by AI
+          </span>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col gap-2">
+        <p className="max-w-[72ch]">{text}</p>
+        <p className="flex flex-wrap items-center gap-1.5">{children}</p>
+      </div>
+    </li>
+  );
+}
+
 export function ClaimList({ claims }: { claims: Schemas["Claim"][] }) {
   return (
-    <ul className="flex flex-col gap-3">
+    <ul className="flex flex-col">
       {claims.map((claim) => (
-        <li key={claim.id} className="flex flex-col gap-1" data-testid="claim">
-          <p>{claim.text}</p>
-          <p className="flex flex-wrap items-center gap-1">
-            <Tag>{claim.label}</Tag>
-            {claim.confidence && <Tag>{claim.confidence} confidence</Tag>}
-            {claim.author === "model" && <Tag>written by a model</Tag>}
-            {claim.evidence_ids.map((id) => (
-              <EvidenceLink key={id} id={id} />
-            ))}
-          </p>
-        </li>
+        <Statement
+          key={claim.id}
+          data-testid="claim"
+          text={claim.text}
+          label={claim.label}
+          confidence={claim.confidence}
+          byModel={claim.author === "model"}
+        >
+          {claim.evidence_ids.map((id) => (
+            <EvidenceLink key={id} id={id} />
+          ))}
+        </Statement>
       ))}
     </ul>
   );

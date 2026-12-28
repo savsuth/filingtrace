@@ -1,18 +1,23 @@
+import { ArrowUpRight } from "lucide-react";
 import type { Metadata } from "next";
 
 import { HypothesisCard } from "@/components/hypothesis";
 import {
   CitedBy,
+  Details,
   EvidenceLink,
   Limitations,
   PageHeader,
+  Panel,
   Tag,
   TextLink,
   ValidationTag,
+  validationReason,
   formatDate,
+  formulaInWords,
+  nameInWords,
   stateLabel,
 } from "@/components/page";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { type Schemas, apiGetOr404 } from "@/lib/api/client";
 
 type Props = PageProps<"/evidence/[id]">;
@@ -25,10 +30,14 @@ function FilingLine({ filing }: { filing: Schemas["Filing"] }) {
   return (
     <span>
       {filing.form} {filing.accession_no}, accepted {formatDate(filing.accepted_at)}{" "}
-      <EvidenceLink id={filing.evidence_id} />.{" "}
+      <EvidenceLink id={filing.evidence_id} />{" "}
       {filing.url ? (
-        <a href={filing.url} rel="noreferrer" className="underline underline-offset-4">
-          Open at SEC
+        <a
+          href={filing.url}
+          rel="noreferrer"
+          className="inline-flex items-center gap-0.5 font-medium underline decoration-ring/50 underline-offset-4 transition-colors hover:decoration-current"
+        >
+          Open at SEC <ArrowUpRight aria-hidden className="size-3.5" />
         </a>
       ) : (
         "Synthetic: there is no SEC page."
@@ -38,24 +47,24 @@ function FilingLine({ filing }: { filing: Schemas["Filing"] }) {
 }
 
 function Fact({ fact }: { fact: Schemas["SourceFact"] }) {
-  const sign = { reported: "", minuend: "", subtrahend: "minus " }[fact.role];
+  const sign = { reported: "", minuend: "", subtrahend: "Less " }[fact.role];
   const period = fact.period_start
     ? `${formatDate(fact.period_start)} to ${formatDate(fact.period_end)}`
     : `at ${formatDate(fact.period_end)}`;
   return (
-    <li className="border-l-2 pl-3 text-sm" data-testid="source-fact">
-      <p>
-        {sign}
-        <strong className="tabular-nums">{fact.shown}</strong>{" "}
-        <span className="text-muted-foreground tabular-nums">
-          (as filed: {fact.value}, decimals {fact.decimals}, {fact.unit})
-        </span>
-      </p>
-      <p>
-        <code className="text-xs">{fact.concept}</code>, {period}
+    <li className="flex flex-col gap-1 border-t py-4 text-sm first:border-0 first:pt-0 last:pb-0" data-testid="source-fact">
+      <p className="flex flex-wrap items-baseline gap-x-3">
+        <strong className="text-base tabular-nums">
+          {sign}
+          {fact.shown}
+        </strong>
+        <span className="text-muted-foreground">{period}</span>
       </p>
       <p>
         <FilingLine filing={fact.filing} />
+      </p>
+      <p className="text-xs break-words text-muted-foreground">
+        Filed as <code>{fact.concept}</code>: {fact.value} {fact.unit}, decimals {fact.decimals}
       </p>
       {fact.original && (
         <p data-testid="restated">
@@ -67,81 +76,144 @@ function Fact({ fact }: { fact: Schemas["SourceFact"] }) {
   );
 }
 
+/** The value, on the ink band. */
+function Value({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="type-wide text-5xl leading-none font-bold tabular-nums md:text-6xl" data-testid="value">
+      {children}
+    </p>
+  );
+}
+
 function MetricView({ evidence }: { evidence: Schemas["MetricEvidence"] }) {
   const { metric, point } = evidence;
   return (
     <>
-      <PageHeader title={`${metric.name}, ${evidence.ticker}, ${point.quarter}`}>
-        <TextLink href={`/companies/${evidence.ticker}#${metric.key}`}>
-          {evidence.ticker} over time
-        </TextLink>
-        {evidence.peer_groups.map((group) => (
-          <span key={group}>
-            {" "}
-            &middot;{" "}
+      <PageHeader
+        title={`${metric.name}, ${point.quarter}`}
+        below={<Value>{point.shown ?? stateLabel(point.state)}</Value>}
+      >
+        <span className="flex flex-wrap gap-x-5 gap-y-1">
+          <TextLink href={`/companies/${evidence.ticker}#${metric.key}`}>
+            {evidence.ticker} over time
+          </TextLink>
+          {evidence.peer_groups.map((group) => (
             <TextLink
+              key={group}
               href={`/peers?group=${group}&metric=${metric.key}&quarter=${point.calendar_quarter}`}
             >
-              compare with {group.replaceAll("_", " ")}
+              Compare with {group.replaceAll("_", " ")}
             </TextLink>
-          </span>
-        ))}
+          ))}
+        </span>
       </PageHeader>
-      <p className="text-3xl font-semibold tabular-nums" data-testid="value">
-        {point.shown ?? stateLabel(point.state)}
-      </p>
-      {point.reason && <p>{point.reason}</p>}
-      <Limitations items={evidence.limitations} />
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Period</dt>
-        <dd>
-          Fiscal {point.quarter}, ended {formatDate(point.period_end)}
-        </dd>
-        {evidence.validation && (
-          <>
-            <dt className="text-muted-foreground">Checked by a person</dt>
+      <Limitations items={[...(point.reason ? [formulaInWords(point.reason)] : []), ...evidence.limitations]} />
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.5fr]">
+        <Panel title="Calculation">
+          <Details>
+            <dt>Formula</dt>
+            <dd className="first-letter:uppercase">{formulaInWords(metric.formula)}</dd>
+            <dt>Period</dt>
             <dd>
-              <ValidationTag validation={evidence.validation} /> {evidence.validation.reason}
+              Fiscal {point.quarter}, ended {formatDate(point.period_end)}
             </dd>
-          </>
+            {evidence.validation && (
+              <>
+                <dt>Compared with filings</dt>
+                <dd>
+                  <ValidationTag validation={evidence.validation} />
+                  <p className="pt-1.5 first-letter:uppercase">{validationReason(evidence.validation)}</p>
+                </dd>
+              </>
+            )}
+          </Details>
+          <details className="text-sm">
+            <summary className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground">
+              Precision
+            </summary>
+            <dl className="flex flex-col gap-2 pt-3 [&_dd]:break-all [&_dt]:text-muted-foreground">
+              {point.value !== null && (
+                <>
+                  <dt>Exact value</dt>
+                  <dd>{point.value}</dd>
+                  <dt>Range, given rounding in the filings</dt>
+                  <dd>
+                    {point.value_low} to {point.value_high}
+                  </dd>
+                </>
+              )}
+              <dt>Engine</dt>
+              <dd>{evidence.engine_version}</dd>
+            </dl>
+          </details>
+        </Panel>
+        {evidence.inputs.length > 0 && (
+          <Panel title="Inputs">
+            {evidence.inputs.map((input) => (
+              <div key={input.alias} className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <h3 className="font-semibold">
+                    {input.concept}, {input.quarter}: {input.shown}
+                  </h3>
+                  <Tag>{input.source === "reported" ? "As reported" : "From two reports"}</Tag>
+                  <ValidationTag validation={input.validation} />
+                </div>
+                <ul className="rounded-lg bg-muted px-4 py-3.5">
+                  {input.facts.map((fact) => (
+                    <Fact key={`${fact.role}/${fact.period_start}`} fact={fact} />
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </Panel>
         )}
-        <dt className="text-muted-foreground">Calculated as</dt>
-        <dd className="font-mono">{metric.formula}</dd>
-        {point.value !== null && (
-          <>
-            <dt className="text-muted-foreground">Exact value</dt>
-            <dd className="break-all tabular-nums">{point.value}</dd>
-            <dt className="text-muted-foreground">Range from rounding in the filings</dt>
-            <dd className="break-all tabular-nums">
-              {point.value_low} to {point.value_high}
-            </dd>
-          </>
-        )}
-        <dt className="text-muted-foreground">Engine</dt>
-        <dd>{evidence.engine_version}</dd>
-      </dl>
-      {evidence.inputs.map((input) => (
-        <Card key={input.alias} size="sm">
-          <CardHeader>
-            <CardTitle>
-              {input.concept}, {input.quarter}: {input.shown}
-            </CardTitle>
-            <CardDescription>
-              <code>{input.alias}</code>{" "}
-              <Tag>{input.source === "reported" ? "reported" : "calculated from two reports"}</Tag>{" "}
-              <ValidationTag validation={input.validation} />
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ul className="flex flex-col gap-3">
-              {input.facts.map((fact) => (
-                <Fact key={`${fact.role}/${fact.period_start}`} fact={fact} />
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      ))}
+      </div>
       <CitedBy citations={evidence.cited_by} />
+    </>
+  );
+}
+
+function CalculationView({ evidence }: { evidence: Schemas["CalculationEvidence"] }) {
+  const { ticker, validation } = evidence;
+  return (
+    <>
+      <PageHeader
+        title={`${evidence.name}, ${evidence.quarter}`}
+        below={<Value>{evidence.shown}</Value>}
+      >
+        <TextLink href={`/companies/${ticker}#history`}>{ticker} over time</TextLink>
+      </PageHeader>
+      {!evidence.is_current && <Limitations items={["Replaced since: an input was restated."]} />}
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.5fr]">
+        <Panel title="Calculation">
+          <Details>
+            <dt>Method</dt>
+            <dd>
+              No filing states this quarter on its own. It is the first amount less the second.
+            </dd>
+            <dt>Period</dt>
+            <dd>
+              {formatDate(evidence.period_start)} to {formatDate(evidence.period_end)}
+            </dd>
+            {validation && (
+              <>
+                <dt>Compared with filings</dt>
+                <dd>
+                  <ValidationTag validation={validation} />
+                  <p className="pt-1.5 first-letter:uppercase">{validationReason(validation)}</p>
+                </dd>
+              </>
+            )}
+          </Details>
+        </Panel>
+        <Panel title="Inputs">
+          <ul>
+            {evidence.facts.map((fact) => (
+              <Fact key={fact.role} fact={fact} />
+            ))}
+          </ul>
+        </Panel>
+      </div>
     </>
   );
 }
@@ -150,17 +222,16 @@ function FactView({ evidence }: { evidence: Schemas["FactEvidence"] }) {
   const { fact, segment, ticker } = evidence;
   return (
     <>
-      <PageHeader title={`${fact.concept}, ${ticker}`}>
+      <PageHeader title={nameInWords(fact.concept)} below={<Value>{fact.shown}</Value>}>
         <TextLink href={`/companies/${ticker}`}>{ticker}</TextLink>
-        {segment && `. Segment: ${segment}`}
+        {segment && `. Segment: ${nameInWords(segment)}`}
       </PageHeader>
-      <p className="text-3xl font-semibold tabular-nums" data-testid="value">
-        {fact.shown}
-      </p>
       <Limitations items={evidence.limitations} />
-      <ul>
-        <Fact fact={fact} />
-      </ul>
+      <Panel title="Source">
+        <ul>
+          <Fact fact={fact} />
+        </ul>
+      </Panel>
       <CitedBy citations={evidence.cited_by} />
     </>
   );
@@ -180,21 +251,27 @@ export default async function Evidence({ params }: Props) {
       </>
     );
   }
+  if (evidence.calculation) return <CalculationView evidence={evidence.calculation} />;
   if (evidence.fact) return <FactView evidence={evidence.fact} />;
   const filing = evidence.filing!;
   return (
     <>
-      <PageHeader title={`${filing.form}, ${filing.ticker}`}>
+      <PageHeader title={`${filing.ticker} ${filing.form}`}>
         <TextLink href={`/companies/${filing.ticker}`}>{filing.ticker}</TextLink>
-        {filing.period_end && `, period ended ${formatDate(filing.period_end)}`}
+        {filing.period_end && `. Period ended ${formatDate(filing.period_end)}`}
       </PageHeader>
-      <p>
-        <FilingLine filing={filing} />
-      </p>
-      <p>
-        Facts: {filing.extraction}
-        {filing.error && `. ${filing.error}`}
-      </p>
+      <Panel title="Filing">
+        <p>
+          <FilingLine filing={filing} />
+        </p>
+        <Details>
+          <dt>Data extraction</dt>
+          <dd>
+            <span className="inline-block first-letter:uppercase">{filing.extraction}</span>
+            {filing.error && `. ${filing.error}`}
+          </dd>
+        </Details>
+      </Panel>
     </>
   );
 }

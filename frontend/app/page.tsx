@@ -1,22 +1,66 @@
-import { ClaimList, PageHeader, Tag, TextLink, formatDate } from "@/components/page";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+
+import { QuarterBarChart } from "@/components/charts/quarter-bar-chart";
+import { ClaimList, PageHeader, Panel, Tag, TextLink, formatDate, shortAmount } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { apiGet } from "@/lib/api/client";
+import { type Schemas, apiGet } from "@/lib/api/client";
 
 async function LatestBriefing({ week }: { week: string }) {
   const briefing = await apiGet("/api/v1/briefings/{week}", { path: { week } });
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Week of {formatDate(week)}</CardTitle>
-        <CardDescription>
-          Executive summary. <TextLink href={`/briefings/${week}`}>Read the whole briefing</TextLink>
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <ClaimList claims={briefing.sections[0].claims} />
-      </CardContent>
-    </Card>
+    <Panel
+      title="Executive summary"
+      actions={<TextLink href={`/briefings/${week}`}>Read the full briefing</TextLink>}
+    >
+      <ClaimList claims={briefing.sections[0].claims} />
+    </Panel>
+  );
+}
+
+/** The company that filed last, by its revenue. */
+async function LatestFiler({ company }: { company: Schemas["Company"] }) {
+  const { ticker } = company;
+  const figures = await apiGet("/api/v1/companies/{ticker}/figures", { path: { ticker } });
+  const revenue = figures.find((series) => series.key === "revenue");
+  const latest = revenue?.points.at(-1);
+  return (
+    <Panel title="Latest filer">
+      <div className="flex flex-1 flex-col gap-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="type-wide text-2xl font-semibold">{company.name}</p>
+            <p className="text-sm text-muted-foreground">
+              Filed {formatDate(company.latest_filing!)} for {company.latest_quarter}
+            </p>
+          </div>
+          {latest && (
+            <p className="text-right">
+              <Link
+                href={`/evidence/${latest.evidence_id}`}
+                className="type-wide text-2xl font-semibold decoration-1 underline-offset-4 hover:underline"
+              >
+                {shortAmount(latest.shown)}
+              </Link>
+              <span className="block text-sm text-muted-foreground">revenue</span>
+            </p>
+          )}
+        </div>
+        {revenue && (
+          <QuarterBarChart name="Revenue" points={revenue.points} className="h-52 flex-1" />
+        )}
+        <Link
+          href={`/companies/${ticker}`}
+          className="group flex items-center justify-between rounded-lg bg-primary px-4 py-3 font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+        >
+          View {company.name}
+          <ArrowRight
+            aria-hidden
+            className="size-4 transition-transform duration-200 group-hover:translate-x-1"
+          />
+        </Link>
+      </div>
+    </Panel>
   );
 }
 
@@ -25,60 +69,80 @@ export default async function Overview() {
     apiGet("/api/v1/status"),
     apiGet("/api/v1/companies"),
   ]);
+  const covered = companies.filter((company) => company.latest_quarter);
+  const awaiting = companies.filter((company) => !company.latest_quarter);
+  const latest = covered
+    .filter((company) => company.latest_filing)
+    .toSorted((a, b) => b.latest_filing!.localeCompare(a.latest_filing!))[0];
+  const week = status.latest_briefing_week;
   return (
     <>
-      <PageHeader title="Overview">
+      <PageHeader title={week ? `Week of ${formatDate(week)}` : "Overview"}>
         <span data-testid="data-status">
           {status.companies_with_data} of {status.companies} companies have data, from{" "}
           {status.filings} filings.
         </span>
       </PageHeader>
-      {status.latest_briefing_week ? (
-        <LatestBriefing week={status.latest_briefing_week} />
-      ) : (
-        <p>No briefing has been published yet.</p>
-      )}
-      <Card>
-        <CardHeader>
-          <CardTitle>Companies</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {companies.length === 0 ? (
-            <p>No companies are loaded.</p>
-          ) : (
-            <Table>
-              <thead>
-                <TableRow>
-                  <TableHead>Ticker</TableHead>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Latest quarter</TableHead>
-                  <TableHead>Latest filing</TableHead>
-                  <TableHead>Peer groups</TableHead>
-                </TableRow>
-              </thead>
-              <tbody>
-                {companies.map((company) => (
-                  <TableRow key={company.ticker}>
-                    <TableCell>
-                      <TextLink href={`/companies/${company.ticker}`}>{company.ticker}</TextLink>
-                    </TableCell>
-                    <TableCell>{company.name}</TableCell>
-                    <TableCell>{company.latest_quarter ?? "no data"}</TableCell>
-                    <TableCell>
-                      {company.latest_filing ? formatDate(company.latest_filing) : "none collected"}
-                    </TableCell>
-                    <TableCell className="flex flex-wrap gap-1">
+      <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
+        {week ? (
+          <LatestBriefing week={week} />
+        ) : (
+          <Panel title="Executive summary">
+            <p>No briefing has been published yet.</p>
+          </Panel>
+        )}
+        {latest && <LatestFiler company={latest} />}
+      </div>
+      <Panel title="Companies" id="companies">
+        {companies.length === 0 && <p>No companies are loaded.</p>}
+        {covered.length > 0 && (
+          <Table>
+            <thead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-0">Company</TableHead>
+                <TableHead>Ticker</TableHead>
+                <TableHead>Latest quarter</TableHead>
+                <TableHead>Latest filing</TableHead>
+                <TableHead>Peer groups</TableHead>
+              </TableRow>
+            </thead>
+            <tbody>
+              {covered.map((company) => (
+                <TableRow key={company.ticker}>
+                  <TableCell className="pl-0 font-medium">
+                    <TextLink href={`/companies/${company.ticker}`}>{company.name}</TextLink>
+                  </TableCell>
+                  <TableCell>{company.ticker}</TableCell>
+                  <TableCell>{company.latest_quarter}</TableCell>
+                  <TableCell>
+                    {company.latest_filing && formatDate(company.latest_filing)}
+                  </TableCell>
+                  <TableCell>
+                    <span className="flex flex-wrap gap-1">
                       {company.peer_groups.map((group) => (
                         <Tag key={group}>{group.replaceAll("_", " ")}</Tag>
                       ))}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+                    </span>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </tbody>
+          </Table>
+        )}
+        {awaiting.length > 0 && (
+          <div className="flex flex-col gap-3">
+            <h3 className="text-sm font-semibold">Awaiting filings ({awaiting.length})</h3>
+            <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+              {awaiting.map((company) => (
+                <li key={company.ticker} className="flex gap-3">
+                  <span className="w-14 text-muted-foreground">{company.ticker}</span>
+                  <TextLink href={`/companies/${company.ticker}`}>{company.name}</TextLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Panel>
     </>
   );
 }

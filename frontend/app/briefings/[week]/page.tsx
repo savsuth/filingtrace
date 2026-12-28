@@ -1,6 +1,7 @@
+import { Download } from "lucide-react";
 import type { Metadata } from "next";
 
-import { ClaimList, PageHeader, formatDate } from "@/components/page";
+import { ClaimList, Notice, PageHeader, Panel, datesInWords, formatDate } from "@/components/page";
 import { apiGetOr404 } from "@/lib/api/client";
 
 type Props = PageProps<"/briefings/[week]">;
@@ -15,66 +16,72 @@ export default async function Briefing({ params }: Props) {
   const call = briefing.model_call;
   return (
     <>
-      <PageHeader title={`Week of ${formatDate(briefing.week_start)}`}>
-        <p>
-          Revision {briefing.revision}, published {formatDate(briefing.published_at)}.{" "}
-          {call === null
-            ? "Written by code from stored values; no language model was used."
-            : `Interpretations by ${call.model_returned} (prompt ${call.prompt_version}); ` +
-              `${briefing.dropped_claims} claims dropped by the validator.`}
-        </p>
-        <p>
-          <a href={`/briefings/${week}/download`} className="underline underline-offset-4">
-            Download as Markdown
+      <PageHeader
+        title={`Week of ${formatDate(briefing.week_start)}`}
+        actions={
+          <a
+            href={`/briefings/${week}/download`}
+            className="flex items-center gap-2 rounded-lg border border-ink-muted bg-ink px-4 py-2.5 font-medium transition-colors hover:bg-ink-foreground hover:text-ink"
+          >
+            <Download aria-hidden className="size-4" /> Download Markdown
           </a>
-        </p>
+        }
+      >
+        Revision {briefing.revision}, published {formatDate(briefing.published_at)}.{" "}
+        {call === null
+          ? "Written by code from stored figures, without AI."
+          : `Interpretations by ${call.model_returned} (prompt ${call.prompt_version}). ` +
+            `The validator dropped ${briefing.dropped_claims} claims.`}
       </PageHeader>
       {call?.simulated && (
-        <p role="note" className="rounded border border-amber-500 bg-amber-100 p-3 text-sm text-amber-950">
-          <strong>Simulated model output.</strong> The interpretations come from a test double.
-        </p>
+        <Notice warn>
+          <p>
+            <strong>Simulated model output.</strong> The interpretations come from a test double.
+          </p>
+        </Notice>
       )}
       {briefing.is_provisional && (
-        <p role="note" className="rounded border p-3 text-sm">
-          <strong>Provisional.</strong> Some extraction rules are not yet confirmed against real
-          filings, or the build was not verified.
-        </p>
+        <Notice>
+          <p>
+            <strong>Provisional.</strong> Some extraction rules are not yet confirmed against real
+            filings, or the build was not verified.
+          </p>
+        </Notice>
       )}
       {briefing.warnings.length > 0 && (
-        <div role="note" className="rounded border border-amber-500 bg-amber-100 p-3 text-sm text-amber-950">
+        <Notice warn>
           <strong>Incomplete evidence.</strong>
           <ul className="list-disc pl-5">
             {briefing.warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
           </ul>
-        </div>
+        </Notice>
       )}
       {briefing.sections.map((section) => (
-        <section key={section.number} id={`section-${section.number}`} className="flex flex-col gap-3">
-          <h2 className="border-b pb-1 text-lg font-semibold">
-            {section.number}. {section.title}
-          </h2>
+        <Panel
+          key={section.number}
+          id={`section-${section.number}`}
+          title={`${section.number}. ${section.title}`}
+        >
           {section.claims.length > 0 ? (
             <ClaimList claims={section.claims} />
           ) : (
             <p className="text-muted-foreground">{section.empty_text}</p>
           )}
-        </section>
+        </Panel>
       ))}
       {briefing.basis.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="border-b pb-1 text-lg font-semibold">What this briefing rests on</h2>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+        <Panel
+          title="What this briefing rests on"
+          note="A fact is stated by a filing. A calculated value is computed from filed values. An interpretation or hypothesis is an AI reading that no filing states."
+        >
+          <ul className="flex max-w-[75ch] list-disc flex-col gap-1.5 pl-5 text-sm">
             {briefing.basis.map((line) => (
-              <li key={line}>{line}</li>
+              <li key={line}>{datesInWords(line)}</li>
             ))}
           </ul>
-          <p className="text-sm text-muted-foreground">
-            A fact is stated by a filing. A calculated value is computed by code from filed values.
-            An interpretation or hypothesis is a model&apos;s reading that no filing states.
-          </p>
-        </section>
+        </Panel>
       )}
     </>
   );
