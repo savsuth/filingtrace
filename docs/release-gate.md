@@ -43,6 +43,17 @@ Works on invented documents, which were written by the same hand as the program.
 | S8 | Model answers are checked against the fact sheet. No model was called | `unit/test_reasoning.py`, `integration/test_briefing.py::test_supported_claims_are_stored_and_the_rest_dropped` |
 | S9 | The NVIDIA pilot: 30 requests, limits of 40 and 50 MB, and its figures over a split, a 14-week quarter and a restated comparative | `unit/test_spike_a_pilot.py`, `integration/test_nvda_pilot.py` |
 
+## Proved on real filings
+
+NVIDIA's five, on 2026-12-28. The filings are not in the repository, so no test repeats this; the
+numbers are in [company-onboarding.md](company-onboarding.md).
+
+| Id | What |
+|---|---|
+| F1 | Real reports are read whole except for typed dimensions, whose amounts are left out and counted |
+| F2 | 254 amounts printed in the primary statements, and 387 cells of other tables, contradict nothing that is stored |
+| F3 | The order in which filings arrive does not change a value, and repeating a stage adds nothing |
+
 ## Awaiting real source data
 
 | Id | What | Settled by |
@@ -58,9 +69,10 @@ Works on invented documents, which were written by the same hand as the program.
 
 | Id | What | Who |
 |---|---|---|
-| R1 | A transcription from real pages. There is none | A person who has not seen the program's numbers |
+| R1 | A transcription from real pages. A program has read NVIDIA's; no person has | A person who has not seen the program's numbers |
 | R2 | Approval of each mapping. All are `proposed` | The user, after real values agree |
 | R3 | The review of that transcription | A second person |
+| R6 | The notes on NVIDIA in `config/notes/NVDA.yaml`, written by an AI model | A person, against the pages they name |
 | R4 | Hypotheses to track. None is set, and none is invented | The user |
 | R5 | The code. Its reviews so far were made by the assistant that wrote it | Somebody else |
 
@@ -68,9 +80,7 @@ Works on invented documents, which were written by the same hand as the program.
 
 | Id | What | Who |
 |---|---|---|
-| C1 | An authorization for the exact plan. None exists | Only the user |
-| C2 | A real contact in `WI_SEC_USER_AGENT` | The user |
-| C3 | A database and a ledger for real data. Neither exists | The user, [first-campaign.md](first-campaign.md), steps 2 and 3 |
+| C1 | An authorization for each exact plan. The NVIDIA pilot's was given and used; the six companies' was not | Only the user |
 | C4 | 20 GiB of free disk during the run | The user |
 | C5 | An image from a trusted build. Local ones are never production-eligible, and there is no remote or CI run | The user |
 | C6 | An API key for interpretations. The briefing works without | The user |
@@ -80,7 +90,7 @@ Works on invented documents, which were written by the same hand as the program.
 | Id | What | Until then |
 |---|---|---|
 | N1 | Collecting new filings week by week, and for the other fourteen companies | Only the one campaign collects. A weekly briefing without new filings says so |
-| N2 | Guidance, press releases, filing text and search, macro data | Not shown |
+| N2 | Guidance, press releases, filing text and search, macro data | Only as notes written by hand in `config/notes/` |
 | N3 | Detecting a change of basis that only one collected report shows | Documented in [product.md](product.md), limits |
 | N4 | Growth adjusted for the length of a quarter, currency or acquisitions | Longer quarters are withheld, the rest is as reported |
 | N5 | Checking who a transcriber or reviewer is | Names are taken as written |

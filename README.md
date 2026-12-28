@@ -3,7 +3,7 @@
 <p align="center">
 Evidence-backed weekly company and industry intelligence from public filings.
 <br>
-Status: works end to end on synthetic data. No real filing has been read or validated yet.
+Status: five real NVIDIA filings read and checked by program against their printed statements. No figure is validated by people yet.
 </p>
 
 ---

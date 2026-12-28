@@ -3,9 +3,9 @@
 How the product part works and how to run it. The design is in [PLAN.md](../PLAN.md); the
 data model is in [ADR 0001](adr/0001-m1-data-model.md).
 
-**State on 2026-12-23.** Everything here has run on synthetic data only. No real filing has
-been collected, and the XBRL tags in `config/metrics.yaml` are expectations that Spike A has
-to confirm. Until then every briefing says it is provisional.
+**State on 2026-12-28.** Five real filings of NVIDIA have been read, computed and reported. The
+tags in `config/metrics.yaml` fit NVIDIA; for the other nineteen companies they are still expectations.
+Every figure is provisional: a program compared it with the printed statements, no person has.
 
 ## Try it with the synthetic dataset
 
@@ -136,10 +136,17 @@ and shows every figure in its text. A refused claim goes back once; if it fails 
 dropped, and the briefing says how many were. **No request has been made to a model yet**: the
 path is tested with a double that is labelled as simulated wherever it appears.
 
+## One company across its filings
+
+`wi company-report TICKER` writes ten sections on one company from all its stored filings, with the
+evidence of every table value and the comparison with the printed tables beside it. What the filings say
+in words comes from `config/notes/TICKER.yaml`, and is refused if a number is not on the page it names. How to
+get there with a new company: [company-onboarding.md](company-onboarding.md).
+
 ## Hypotheses
 
 Add one to `config/hypotheses.yaml`, which explains the format. The file is empty: a hypothesis is
-a research claim, and none can be made before real filings are there. The six that exist are
+a research claim that the user makes. The six that exist are
 invented and only in the synthetic dataset.
 
 Its test is code, on one metric, each quarter. A quarter counts only with its whole interval, so
@@ -183,7 +190,7 @@ time zone. Nothing has been installed anywhere.
 
 ## Limits
 
-- No real run has been made or bridged yet, and no figure is validated. What was tested how, and what
+- One real run has been made, NVIDIA's five filings, and no figure is validated. What was tested how, and what
   is open: [release-gate.md](release-gate.md). How to begin: [first-campaign.md](first-campaign.md).
 - **A new basis can go unseen once.** An annual report that leaves out a sold business shows it by
   restating the year before. If that year was never collected, nothing in the data tells, and the

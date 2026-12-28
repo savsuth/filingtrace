@@ -3,10 +3,10 @@
 A guide for two people who do not know the program. One reads numbers from a printed report and
 writes them down. The other checks that work. The program then says whether its own numbers agree.
 
-**State on 2026-12-23.** Nobody has done this on a real report. No real report has been collected,
-and no figure is validated. Part 1 is a rehearsal on invented data and can be done today. Part 2
-needs real reports, which need an authorization that only the user can write
-([real-execution.md](spikes/real-execution.md)).
+**State on 2026-12-28.** Nobody has done this on a real report, and no figure is validated. Part 1 is a
+rehearsal on invented data. Part 2 can be done today with NVIDIA's reports, which are stored: use
+its 10-K for January 2026 and its 10-Q for April 2026 where this guide says Microsoft. The PDFs are in
+`$WI_DATA/evidence/nvda`. The transcriber must not have seen the program's numbers.
 
 ## The company: Microsoft (MSFT)
 

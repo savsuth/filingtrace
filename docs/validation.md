@@ -2,9 +2,9 @@
 
 How a filing becomes a number, how the number is checked, and what is still unproven.
 
-**State on 2026-12-23.** The path works end to end, offline, on invented filings. **No real
-filing has been read and no figure is validated.** No SEC request has been made. Everything
-below that needs a real filing says so.
+**State on 2026-12-28.** Five real filings of NVIDIA have been read. A program held 23 figures against
+the statements printed in the filings' PDFs, and none is contradicted. **No figure is validated**: that
+takes two people, and nobody has begun.
 
 In order: a collection run, `wi bridge`, `wi ingest`, `wi extract-facts`, `wi compute`,
 `wi validate`, `wi briefing`.
@@ -129,6 +129,11 @@ A value can also carry `tolerance: {plus_minus: "2", reason: <reason>}`: a diffe
 rounding that a person accepts, in the printed scale. There is none by default. Every value that
 has one is listed in the report, and its figure can no longer be validated, even if the two happen
 to agree.
+
+**Values that a program read** (`origin: automated`, one file per filing) come from `wi read-printed`, which
+takes them from the statements in the filing's PDF and never looks at the XBRL. They are compared like
+any others and can contradict a figure. They can never validate one, and the database refuses it too. They
+carry no review, and a manual transcription of the company replaces all of them.
 
 **A correction** is a new transcription of the same filing with
 `corrects: {file: <old file>, reason: <why>}`. It takes the place of the old one, which stays where
@@ -293,7 +298,7 @@ mapping has been confirmed.
 ## 5. What stands between this and a validated figure
 
 1. **Authorization.** Only the user can write it, with their own contact (`docs/spikes/real-execution.md`).
-2. **Whether real filings are built as expected.** Since 2026-12-23 the plan collects the
+2. **Whether the other companies' filings are built as expected.** NVIDIA's are. Since 2026-12-23 the plan collects the
    definition linkbase of every filing, within the limit of 600 (`docs/spikes/spike-a-execution.md`,
    section 4). This was shown on synthetic filings only. All but the latest two reports of a
    company come without labels, presentation and calculations, so they are `partial`: their

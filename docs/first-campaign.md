@@ -267,6 +267,9 @@ wi compute
 
 Fourteen of the twenty configured companies have no filings yet and stay empty. That is right.
 
+Then compare the figures with the printed reports and write the company's own report:
+[company-onboarding.md](company-onboarding.md), from step 4.
+
 ## 9. First briefing
 
 ```bash
