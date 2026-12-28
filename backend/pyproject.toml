@@ -64,6 +64,9 @@ testpaths = ["tests"]
 # .pth file (macOS can hide it; Python 3.12+ then skips it).
 pythonpath = ["src"]
 addopts = "-ra --strict-markers --strict-config"
+# A full run writes about 450 MB of temporary files; keep those of failed tests only.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 markers = [
     "db: requires a PostgreSQL 18 server (set WI_TEST_ADMIN_DATABASE_URL)",
 ]

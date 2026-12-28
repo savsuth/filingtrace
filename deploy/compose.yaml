@@ -8,8 +8,14 @@ x-backend-env: &backend-env
   WI_DOCUMENTS_DIR: /data/documents
   WI_LOG_LEVEL: INFO
 
+# Without a limit a container's log grows for as long as the container exists.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
+
 services:
   db:
+    logging: *logging
     image: postgres:18
     restart: unless-stopped
     environment:
@@ -29,6 +35,7 @@ services:
       start_period: 30s
 
   migrate:
+    logging: *logging
     image: weekly-intel-backend:local
     build: {context: .., dockerfile: backend/Dockerfile}
     command: ["alembic", "upgrade", "head"]
@@ -40,6 +47,7 @@ services:
     restart: "no"
 
   api:
+    logging: *logging
     image: weekly-intel-backend:local
     restart: unless-stopped
     environment:
@@ -58,6 +66,7 @@ services:
       start_period: 15s
 
   web:
+    logging: *logging
     image: weekly-intel-frontend:local
     build: {context: ../frontend, dockerfile: Dockerfile}
     restart: unless-stopped
@@ -73,6 +82,7 @@ services:
       start_period: 15s
 
   pipeline:
+    logging: *logging
     image: weekly-intel-backend:local
     profiles: ["pipeline"]
     command: ["wi", "--help"]
@@ -89,6 +99,7 @@ services:
       db: {condition: service_healthy}
 
   proxy:
+    logging: *logging
     image: caddy:2
     restart: unless-stopped
     ports:

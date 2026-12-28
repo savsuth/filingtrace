@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import date
@@ -12,7 +11,7 @@ import pytest
 from alembic import command
 from sqlalchemy import create_engine, make_url, text
 
-from tests.conftest import REPO_DIR, alembic_config
+from tests.conftest import REPO_DIR, alembic_config, database_name
 from tests.integration.helpers import PROVENANCE
 from weekly_intel.document_store import DocumentStore
 from weekly_intel.pipeline import Pipeline
@@ -25,7 +24,7 @@ TODAY = date(2026, 12, 21)
 def synthetic_pipeline(admin_url: str, root: Path) -> Generator[Pipeline]:
     """A migrated database of its own and an empty document store, beside the dataset."""
     write_dataset(root / "synthetic", REPO_DIR / "config" / "metrics.yaml")
-    name = f"wi_test_{uuid.uuid4().hex[:12]}"
+    name = database_name()
     admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         connection.execute(text(f'CREATE DATABASE "{name}"'))

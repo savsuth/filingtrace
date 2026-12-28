@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -179,8 +180,16 @@ def test_the_command_reads_an_interrupted_run(
 
 
 def test_the_command_has_nothing_to_say_about_stage_2(
-    tmp_path: Path, spike: Callable[..., int], capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    spike: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The run's own free-space check stays; only this machine's disk is not what is tested.
+    def disk_usage(path: Path) -> SimpleNamespace:
+        return SimpleNamespace(total=2**40, used=0, free=2**40)
+
+    monkeypatch.setattr("weekly_intel.spike_a.runner.shutil.disk_usage", disk_usage)
     assert spike("run", "--mock", "--run-id", "one") == 0
     assert spike("supplement", "one", "--mock", "--run-id", "two") == 0
     capsys.readouterr()

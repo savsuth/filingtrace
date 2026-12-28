@@ -8,6 +8,7 @@ Each test that needs a database gets its own freshly created one.
 from __future__ import annotations
 
 import os
+import re
 import socket
 import time
 import uuid
@@ -60,6 +61,12 @@ def ledger_day(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(created, "__kwdefaults__", {**(created.__kwdefaults__ or {}), "wall": wall})
 
 
+@pytest.fixture(autouse=True)
+def no_real_data_directory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In a terminal with the campaign's settings, no test may add to its storage history."""
+    monkeypatch.delenv("WI_DATA", raising=False)
+
+
 @pytest.fixture
 def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Any attempt to look up a host or open a connection fails the test."""
@@ -72,6 +79,36 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
+def database_name() -> str:
+    """A name for a throwaway database that says which test process made it."""
+    return f"wi_test_{os.getpid()}_{uuid.uuid4().hex[:12]}"
+
+
+def drop_abandoned_databases(url: str) -> list[str]:
+    """Drop the databases of test processes on this machine that were killed before they could."""
+    admin = create_engine(url, isolation_level="AUTOCOMMIT")
+    dropped: list[str] = []
+    with admin.connect() as connection:
+        for name in connection.execute(text("SELECT datname FROM pg_database")).scalars().all():
+            made_by = re.fullmatch(r"wi_test_(\d+)_[0-9a-f]{12}", name)
+            if made_by is None or _is_running(int(made_by.group(1))):
+                continue
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
+            dropped.append(name)
+    admin.dispose()
+    return dropped
+
+
+def _is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # someone else's
+        return True
+    return True
+
+
 @pytest.fixture(scope="session")
 def admin_url() -> str:
     url = os.environ.get(ADMIN_URL_ENV)
@@ -81,13 +118,14 @@ def admin_url() -> str:
             "`docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.dev.yaml "
             "up -d db`, or deselect database tests with `-m 'not db'`."
         )
+    drop_abandoned_databases(url)
     return url
 
 
 @pytest.fixture
 def empty_database(admin_url: str) -> Iterator[str]:
     """A new, empty database; dropped after the test."""
-    name = f"wi_test_{uuid.uuid4().hex[:12]}"
+    name = database_name()
     admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         connection.execute(text(f'CREATE DATABASE "{name}"'))

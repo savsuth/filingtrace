@@ -2,7 +2,10 @@
 FROM python:3.14-slim
 COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /uvx /bin/
 
+# UV_NO_CACHE: the image needs the installed packages only. uv's download cache, kept in the
+# layer, made it 414 MB larger.
 ENV UV_COMPILE_BYTECODE=1 \
+    UV_NO_CACHE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/app/.venv \
