@@ -57,7 +57,12 @@ wi coverage
 ```
 
 `coverage` names every gap. A concept that is missing although the company prints it usually has a
-tag that `config/metrics.yaml` does not list. Look at the report before adding one.
+tag that `config/metrics.yaml` does not list. Look at the report before adding one, and add it for that company
+alone, under `concept_overrides`.
+
+A report whose cover page states the wrong fiscal year stops with `calendar_conflict`. If the company's other
+reports prove the mistake, write the correction and the reason in `config/fiscal_labels.yaml` and run
+`wi extract-facts --retry-failed`. One is there: Oracle's 10-Q for August 2026.
 
 ## 4. Check the figures against the printed reports
 
@@ -137,3 +142,19 @@ campaign's database, value for value. Repeating the stages on the campaign's dat
 | Cells of other printed tables | 387: 352 agree, 16 differ in the last digit of a percentage that was rounded to add up, 19 are not tagged in a report that was read |
 | Not available | Diluted EPS and diluted shares of Q4 FY2026: no filing tags them, and they cannot be subtracted |
 | Validated by people | None |
+
+## The five others, loaded together on 2026-12-28
+
+13 filings each, periods ended from the third calendar quarter of 2023 to that of 2026 (Oracle: November 2023 to
+November 2026). Nothing was rejected, and the metrics below are over all quarters.
+
+| | MSFT | AMZN | ORCL | CAT | JPM |
+|---|---|---|---|---|---|
+| Facts | 15,948 | 12,816 | 11,300 | 32,972 | 86,837 |
+| Metrics with a value | 361 | 344 | 339 | 343 | 161 |
+| Metrics with a missing input | 115 | 132 | 137 | 133 | 43 |
+| Metrics that do not apply | 68 | 68 | 68 | 68 | 340 |
+
+Never available, because no single tag holds the amount: total and net debt at MSFT, AMZN and CAT, research and
+development at AMZN, gross profit at ORCL. The other gaps are the first quarters, which have no year before them, and
+diluted shares in fourth quarters. Oracle's reports need the correction named above.

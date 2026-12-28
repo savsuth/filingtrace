@@ -1,7 +1,7 @@
 # Release gate
 
-**Not production-ready. No figure is financially validated.** State of 2026-12-23, before the first
-real request.
+**Not production-ready. No figure is financially validated.** State of 2026-12-28, with 70
+real filings of six companies loaded.
 
 Each line is in exactly one section: the first that something still stands in the way of.
 `backend/tests/unit/test_release_gate.py` checks that every test named here exists, and that the
@@ -44,28 +44,31 @@ Works on invented documents, which were written by the same hand as the program.
 | S9 | The NVIDIA pilot: 30 requests, limits of 40 and 50 MB, and its figures over a split, a 14-week quarter and a restated comparative | `unit/test_spike_a_pilot.py`, `integration/test_nvda_pilot.py` |
 | S11 | Six companies side by side: one calendar quarter, limits, a bank never put through industrial formulas, opposite moves, developments | `integration/test_cross_company.py::test_a_bank_is_not_put_through_the_formulas_of_a_manufacturer` |
 | S12 | The Anthropic SDK against a server in memory: the request, refusals, errors, no credentials. No live call has been made | `unit/test_llm_gateway.py::test_without_credentials_nothing_is_sent` |
+| S13 | A wrong fiscal year on a cover page stops the report until the correction is written down in `config/fiscal_labels.yaml` | `integration/test_pipeline.py::test_a_wrong_fiscal_year_on_the_cover_is_refused_until_a_correction_is_written` |
+| S14 | A tag chosen for one company is never read for another | `integration/test_company_report.py::test_a_concept_chosen_for_one_company_is_not_read_for_another` |
 | S10 | The plan for five companies beside NVIDIA: 13 quarters each, at most 480 requests and 100 MB a file | `unit/test_spike_a_pilot.py::test_the_five_companies_are_the_approved_ones_beside_nvidia` |
 
 ## Proved on real filings
 
-NVIDIA's five, on 2026-12-28. The filings are not in the repository, so no test repeats this; the
-numbers are in [company-onboarding.md](company-onboarding.md).
+NVIDIA's five and 13 each of five more companies, on 2026-12-28. The filings are not in the repository, so
+no test repeats this; the numbers are in [company-onboarding.md](company-onboarding.md).
 
 | Id | What |
 |---|---|
 | F1 | Real reports are read whole except for typed dimensions, whose amounts are left out and counted |
-| F2 | 254 amounts printed in the primary statements, and 387 cells of other tables, contradict nothing that is stored |
-| F3 | The order in which filings arrive does not change a value, and repeating a stage adds nothing |
+| F2 | NVIDIA: 254 amounts printed in the primary statements, and 387 cells of other tables, contradict nothing that is stored |
+| F3 | NVIDIA: the order in which filings arrive does not change a value, and repeating a stage adds nothing |
+| F4 | The five others: 250 quarterly amounts, read a second time from the raw files by separate code, equal the stored ones |
+| F5 | The five others: the four quarters add up to the annual report in 100 of 104 cases. The other four are Oracle's and differ by 1 million dollars |
+| F6 | Loading five companies changed no fact or metric of NVIDIA |
 
 ## Awaiting real source data
 
 | Id | What | Settled by |
 |---|---|---|
-| D1 | Real filings, first of the NVIDIA pilot and then of six companies, their exact number of requests, and how schemas name linkbases | The campaign: [first-campaign.md](first-campaign.md), step 6 |
 | D2 | Open extraction decisions: namespaces (D7, D9), dimension defaults (C7, D35), item types (D2). Every result stays provisional until then | The campaign's observations, then a reviewed code change |
-| D3 | Whether each company uses the mapped tags, signs and calendar | The first `wi compute`, `wi coverage` and `wi validate` |
-| D4 | Standard taxonomies of each year. A person downloads them; the program never does | [first-campaign.md](first-campaign.md), step 7 |
-| D5 | Printed statements of one 10-K and one 10-Q | A person saves the pages |
+| D3 | Whether the other fourteen companies use the mapped tags, signs and calendar. Settled for the six that are loaded | Their first `wi compute`, `wi coverage` and `wi validate` |
+| D5 | Printed statements of the five companies beside NVIDIA, one 10-K and one 10-Q each | A person saves the pages |
 | D6 | Thresholds of signals and trends. They were set without real data | Several real quarters |
 
 ## Awaiting independent human review

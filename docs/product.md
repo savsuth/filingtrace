@@ -3,9 +3,11 @@
 How the product part works and how to run it. The design is in [PLAN.md](../PLAN.md); the
 data model is in [ADR 0001](adr/0001-m1-data-model.md).
 
-**State on 2026-12-28.** Five real filings of NVIDIA have been read, computed and reported. The
-tags in `config/metrics.yaml` fit NVIDIA; for the other nineteen companies they are still expectations.
-Every figure is provisional: a program compared it with the printed statements, no person has.
+**State on 2026-12-28.** 70 real filings of six companies have been read, computed and reported: five of
+NVIDIA and 13 each of Microsoft, Amazon, Oracle, Caterpillar and JPMorgan Chase. The tags in
+`config/metrics.yaml` fit these six; for the other fourteen companies they are still expectations. No figure
+is human reviewed. NVIDIA's were compared with its printed statements; those of the other five were not
+checked against print.
 
 ## Try it with the synthetic dataset
 
@@ -227,7 +229,7 @@ time zone. Nothing has been installed anywhere.
 
 ## Limits
 
-- One real run has been made, NVIDIA's five filings, and no figure is validated. What was tested how, and what
+- Two real runs have been made, for six companies, and no figure is validated. What was tested how, and what
   is open: [release-gate.md](release-gate.md). How to begin: [first-campaign.md](first-campaign.md).
 - **A new basis can go unseen once.** An annual report that leaves out a sold business shows it by
   restating the year before. If that year was never collected, nothing in the data tells, and the
@@ -240,6 +242,11 @@ time zone. Nothing has been installed anywhere.
   acquisitions.
 - A bank's efficiency ratio is right only if its revenue tag means revenue net of interest expense.
   Nothing in the data checks that; a transcription does.
+- Six companies cannot stand for an industry. Of a peer group, a shared trend is stated only where three
+  members can be compared; today that is cloud platforms. NVIDIA is the only semiconductor company loaded.
+- Segment growth of Caterpillar and JPMorgan Chase is withheld: their tagged segments do not add up to the
+  reported revenue.
+- A company without `config/notes/TICKER.yaml` gets a report without management's words. Only NVIDIA has notes.
 - Quarterly metrics only. A quarter known only from another tag than its comparison quarter is
   `needs_review`.
 - **Guidance is not compared with results.** Companies give it in press releases and calls, not

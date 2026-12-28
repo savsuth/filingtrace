@@ -3,8 +3,9 @@
 From a contact address to a briefing on six companies: NVIDIA, Microsoft, Amazon, Oracle,
 Caterpillar and JPMorgan Chase.
 
-**State on 2026-12-23.** Everything that can be tried without SEC has been tried on invented
-documents. **No real request has been made, no authorization exists, and no figure is validated.**
+**State on 2026-12-28.** The NVIDIA pilot and the collection of the five companies beside it are complete:
+70 filings, loaded and computed. Both authorizations are used up, and **no figure is validated.** The steps
+below are those of a new collection.
 Steps 1 to 5 send nothing to SEC. Step 6 is the first one that does, and it cannot start without a file
 that only you can write.
 

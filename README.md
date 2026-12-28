@@ -3,7 +3,7 @@
 <p align="center">
 Evidence-backed weekly company and industry intelligence from public filings.
 <br>
-Status: five real NVIDIA filings read and checked by program against their printed statements. No figure is validated by people yet.
+Status: 70 real filings of six companies loaded. NVIDIA's figures match its printed statements; the other five are not checked against print. No figure is validated by people yet.
 </p>
 
 ---

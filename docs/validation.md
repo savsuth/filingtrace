@@ -2,8 +2,9 @@
 
 How a filing becomes a number, how the number is checked, and what is still unproven.
 
-**State on 2026-12-28.** Five real filings of NVIDIA have been read. A program held 23 figures against
-the statements printed in the filings' PDFs, and none is contradicted. **No figure is validated**: that
+**State on 2026-12-28.** 70 real filings of six companies have been read. A program held 23 figures of NVIDIA
+against the statements printed in the filings' PDFs, and none is contradicted. The other five companies have no
+printed statements on file, so their figures are not checked. **No figure is validated**: that
 takes two people, and nobody has begun.
 
 In order: a collection run, `wi bridge`, `wi ingest`, `wi extract-facts`, `wi compute`,
