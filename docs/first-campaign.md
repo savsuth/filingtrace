@@ -36,9 +36,8 @@ its own authorization, and can follow later in the same database.
 | Downloads | At most 2 GB (40 files of 50 MB). Estimated: under 0.2 GB | At most 120 GB. Estimated: a few GB at most |
 | Free disk that must remain | 20 GiB | 20 GiB |
 
-The estimates of size are guesses until a real filing has been read. The program keeps three
-copies of a document (run, packages, store), so plan for three times the downloads, and about 1 GB
-for the taxonomies and the database.
+The pilot's 30 files took 16 MB. The program keeps one copy of a document ([storage.md](storage.md)); with the
+taxonomies and the database, plan for about 1 GB.
 
 **Differences from the steps below:**
 
@@ -319,7 +318,7 @@ None of this is under version control except `config/validation/`. Copy it to an
 | The ledger | `~/Library/Application Support/weekly-intel/sec` | No proof of what was sent. Never delete or edit it |
 | The authorization, and the printed plan | `$WI_DATA/authorization.json` | No proof of what was allowed |
 | The database | Docker volume `weekly-intel-real_pgdata` | Numbers can be made again; the ledger refuses another server |
-| Stored filings and packages | `$WI_DATA/documents`, `$WI_DATA/packages` | Made again from the run |
+| Stored filings and packages | `$WI_DATA/documents`, `$WI_DATA/packages` | Made again from the run. They are the run's own files under other names, not a backup of it |
 | Standard taxonomies, and where each came from | `$WI_DATA/taxonomies` | Download again |
 | Saved pages of the reports | `data/evidence` | Every review is out of date |
 | Transcriptions and reviews | `config/validation/` | Commit them |

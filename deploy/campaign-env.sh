@@ -8,7 +8,7 @@ else
     # Its own database server. The ledger is tied to it for good, so keep both.
     export WI_DB_PORT="${WI_CAMPAIGN_DB_PORT:-55433}"
     export WI_DATABASE_URL="postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:$WI_DB_PORT/$POSTGRES_DB"
-    export WI_SEC_USER_AGENT
+    export WI_SEC_USER_AGENT WI_STORAGE_LIMITS
     # Outside ~/Documents, which macOS may sync.
     export WI_DATA="${WI_DATA:-$HOME/weekly-intel-data}"
     export WI_SPIKE_A_ROOT="$WI_DATA/spike-a"

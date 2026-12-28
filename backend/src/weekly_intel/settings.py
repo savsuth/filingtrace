@@ -10,9 +10,38 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from weekly_intel.collect.sec_state import SYNC_EXCEPTION_ENV, default_state_dir
+
+
+class StorageLimits(BaseModel):
+    """GiB planned for each part of the stored data (``storage.py``), and free disk to keep.
+
+    They only warn. They are settings and not a file in ``config/``, because every file there
+    belongs to the configuration snapshot of an analysis.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    total: float = Field(default=10, gt=0)
+    documents: float = Field(default=4, gt=0)
+    database: float = Field(default=3, gt=0)
+    taxonomies: float = Field(default=1, gt=0)
+    packages: float = Field(default=0.5, gt=0)
+    records: float = Field(default=0.5, gt=0)
+    cache: float = Field(default=0.5, gt=0)
+    temporary: float = Field(default=0.5, gt=0)
+    free: float = Field(default=25, gt=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_text(cls, value: object) -> object:
+        """``total=8,documents=3``; what is not named keeps its default."""
+        if not isinstance(value, str):
+            return value
+        pairs = [part.partition("=") for part in value.split(",") if part.strip()]
+        return {name.strip(): amount.strip() for name, _, amount in pairs}
 
 
 class Settings(BaseModel):
@@ -20,6 +49,9 @@ class Settings(BaseModel):
 
     database_url: str = Field(description="SQLAlchemy URL, postgresql+psycopg://...")
     config_dir: Path = Field(default=Path("config"), description="Holds universe.yaml etc.")
+    data_dir: Path = Field(
+        default=Path("data"), description="Holds collected data and the storage history"
+    )
     documents_dir: Path = Field(default=Path("data/documents"), description="Document store root")
     taxonomies_dir: Path = Field(
         default=Path("data/taxonomies"),
@@ -38,6 +70,7 @@ class Settings(BaseModel):
     sec_state_sync_exception: str | None = Field(
         default=None, description="A synced state directory a person reviewed and accepted"
     )
+    storage_limits: StorageLimits = StorageLimits()
     log_level: str = "INFO"
 
     @field_validator("database_url")
@@ -51,12 +84,14 @@ class Settings(BaseModel):
 _ENV = {
     "database_url": "WI_DATABASE_URL",
     "config_dir": "WI_CONFIG_DIR",
+    "data_dir": "WI_DATA",
     "documents_dir": "WI_DOCUMENTS_DIR",
     "taxonomies_dir": "WI_TAXONOMIES_DIR",
     "sec_user_agent": "WI_SEC_USER_AGENT",
     "edgar_data_dir": "WI_EDGAR_DATA_DIR",
     "sec_state_dir": "WI_SEC_STATE_DIR",
     "sec_state_sync_exception": SYNC_EXCEPTION_ENV,
+    "storage_limits": "WI_STORAGE_LIMITS",
     "log_level": "WI_LOG_LEVEL",
 }
 

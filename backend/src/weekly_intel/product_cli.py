@@ -14,6 +14,10 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from pydantic import ValidationError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
+
+from weekly_intel import storage
 from weekly_intel.analyze.compute import enabled_companies
 from weekly_intel.analyze.config import load_metrics
 from weekly_intel.db.runs import runtime_provenance
@@ -60,6 +64,49 @@ def _pipeline() -> Generator[tuple[Pipeline, Settings]]:
         )
     finally:
         engine.dispose()
+
+
+def _measured(settings: Settings) -> storage.Report:
+    """What is on disk; without the database's part if it does not answer."""
+    engine = create_db_engine(settings.database_url)
+    try:
+        return storage.measure(settings, engine, _today())
+    except OperationalError:
+        return storage.measure(settings, None, _today())
+    finally:
+        engine.dispose()
+
+
+def cmd_storage(_: argparse.Namespace) -> int:
+    settings = load_settings()
+    report, history = _measured(settings), list[storage.Sample]()
+    try:
+        if settings.data_dir.is_dir():
+            history = storage.record(settings.data_dir / storage.HISTORY, report)
+        else:
+            print(f"growth is not recorded: {settings.data_dir} does not exist (WI_DATA)")
+    except (OSError, storage.HistoryError) as exc:
+        print(f"growth is not recorded: {exc}")
+    print(storage.render(report, history), end="")
+    return 0
+
+
+def watch_storage() -> None:
+    """After a command that stores something: today's sample, and what nears a limit.
+
+    The command has done its work by now, so a failure here is reported and changes nothing.
+    """
+    try:
+        settings = load_settings()
+        report = _measured(settings)
+        for item in storage.warnings(report):
+            print(f"storage: {item}", file=sys.stderr)
+        if settings.data_dir.is_dir():
+            storage.record(settings.data_dir / storage.HISTORY, report)
+    except ValidationError:  # its text can hold the database's password
+        print("storage was not measured: a WI_ setting is missing or not valid", file=sys.stderr)
+    except (OSError, SQLAlchemyError, storage.HistoryError) as exc:
+        print(f"storage was not measured: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
 def _today() -> date:
@@ -337,7 +384,7 @@ def add_product_commands(add_parser: AddParser) -> None:
     ingest = add_parser("ingest", help="record filing packages from a directory")
     ingest.add_argument("--from", dest="source", required=True, help="<cik>/<accession>/ packages")
     ingest.add_argument("--until", type=date.fromisoformat, help="ignore later acceptance dates")
-    ingest.set_defaults(func=cmd_ingest)
+    ingest.set_defaults(func=cmd_ingest, stores=True)
 
     bridge = add_parser("bridge", help="from a completed collection run to filing packages")
     steps = bridge.add_subparsers(dest="action", required=True)
@@ -347,22 +394,22 @@ def add_product_commands(add_parser: AddParser) -> None:
     package = steps.add_parser("package", help="write a real run's packages for wi ingest")
     package.add_argument("--run", required=True, help="the run's directory, <root>/runs/<id>")
     package.add_argument("--out", required=True, help="the package directory; kept between runs")
-    package.set_defaults(func=cmd_bridge_package)
+    package.set_defaults(func=cmd_bridge_package, stores=True)
 
     taxonomy = add_parser("taxonomy", help="standard taxonomies that filings import")
     library = taxonomy.add_subparsers(dest="action", required=True)
     add = library.add_parser("add", help="add a directory you downloaded; fetches nothing")
     add.add_argument("--from", dest="source", required=True, help="the unpacked directory")
     add.add_argument("--base-url", required=True, help="the address its content is published at")
-    add.set_defaults(func=cmd_taxonomy_add)
+    add.set_defaults(func=cmd_taxonomy_add, stores=True)
 
     extract = add_parser("extract-facts", help="read stored filings into facts")
     extract.add_argument("--retry-failed", action="store_true", help="read failed filings again")
-    extract.set_defaults(func=cmd_extract)
+    extract.set_defaults(func=cmd_extract, stores=True)
 
     add_parser(
         "compute", help="derived quarters, coverage and metrics from stored facts"
-    ).set_defaults(func=cmd_compute)
+    ).set_defaults(func=cmd_compute, stores=True)
     add_parser(
         "review-hypotheses", help="judge tracked hypotheses on new metric values"
     ).set_defaults(func=cmd_review)
@@ -421,17 +468,20 @@ def add_product_commands(add_parser: AddParser) -> None:
     sheet.set_defaults(func=cmd_review_sheet)
 
     add_parser(
+        "storage", help="what the stored data takes on disk, against its limits, and its growth"
+    ).set_defaults(func=cmd_storage)
+    add_parser(
         "universe", help="the configured companies, what applies to each and what does not"
     ).set_defaults(func=cmd_universe)
 
     briefing = add_parser("briefing", help="publish one week's briefing")
     _add_week_options(briefing)
-    briefing.set_defaults(func=cmd_briefing)
+    briefing.set_defaults(func=cmd_briefing, stores=True)
     weekly = add_parser(
         "weekly", help="extract, compute, review hypotheses and publish the last full week"
     )
     _add_week_options(weekly)
-    weekly.set_defaults(func=cmd_weekly)
+    weekly.set_defaults(func=cmd_weekly, stores=True)
 
     synthetic = add_parser("synthetic", help="the invented dataset, for development")
     actions = synthetic.add_subparsers(dest="action", required=True)
@@ -440,4 +490,4 @@ def add_product_commands(add_parser: AddParser) -> None:
     write.set_defaults(func=cmd_synthetic_write)
     load = actions.add_parser("load", help="replay it into an empty database, week by week")
     load.add_argument("--data", required=True, help="the directory `synthetic write` made")
-    load.set_defaults(func=cmd_synthetic_load)
+    load.set_defaults(func=cmd_synthetic_load, stores=True)

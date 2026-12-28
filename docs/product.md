@@ -50,6 +50,7 @@ Open http://localhost:18080. Every page carries a synthetic-data banner.
 | `wi validation-check FILE [--submit]` | Says what is wrong with a form or a review; hands a complete form in. Opens no database |
 | `wi review-sheet FILE` | Begins a second person's review of a transcription |
 | `wi validate` | Holds figures, calendars and coverage against printed statements and expectations; `--out` also writes the side-by-side `reconciliation.md` |
+| `wi storage` | What the stored data takes on disk, against its limits, and its growth ([storage.md](storage.md)) |
 | `wi universe` | The configured companies, their peer groups, and which metrics do not apply to which |
 | `wi coverage` | What is known and what is missing, for every company of the universe |
 

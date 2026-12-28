@@ -158,7 +158,8 @@ it with, are described in [docs/product.md](docs/product.md). How a filing is
 turned into a figure and the figure checked against a printed statement is in
 [docs/validation.md](docs/validation.md). What was tested how, and what is open, is in
 [docs/release-gate.md](docs/release-gate.md); the first real collection is in
-[docs/first-campaign.md](docs/first-campaign.md). Basic checks:
+[docs/first-campaign.md](docs/first-campaign.md); what is kept on disk is in
+[docs/storage.md](docs/storage.md). Basic checks:
 
 ```bash
 cd backend
