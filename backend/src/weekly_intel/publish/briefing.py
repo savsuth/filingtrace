@@ -13,15 +13,16 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import bindparam
 
+from weekly_intel.analyze.comparison import ComparisonConfig
 from weekly_intel.analyze.config import MetricsConfig
 from weekly_intel.db.knowledge import knowledge_point
 from weekly_intel.llm.gateway import ModelGateway
 from weekly_intel.publish.basis import describe, warnings
-from weekly_intel.publish.claims import EMPTY, SECTIONS, Statement, write_statements
+from weekly_intel.publish.claims import Statement, outline, write_statements
 from weekly_intel.publish.factsheet import build_fact_sheet
 from weekly_intel.reason.synthesis import synthesize
 
-BRIEFING_VERSION = "briefing/4"
+BRIEFING_VERSION = "briefing/5"
 BASIS_TITLE = "What this briefing rests on"
 _EVIDENCE = {"M": "metric_value_id", "F": "filing_id", "H": "hypothesis_event_id", "X": "fact_id"}
 
@@ -42,12 +43,13 @@ def publish_briefing(
     *,
     run_id: int,
     gateway: ModelGateway | None = None,
+    comparison: ComparisonConfig | None = None,
 ) -> Published:
     """Write the week's briefing, or return the stored one if nothing it says would change."""
     with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
         # One snapshot, so the sheet and its knowledge point cannot disagree.
         known_seq = knowledge_point(connection)
-        sheet = build_fact_sheet(connection, config, week_start)
+        sheet = build_fact_sheet(connection, config, week_start, comparison)
     mode = "deterministic" if gateway is None else "ai"
     content = json.dumps(
         [BRIEFING_VERSION, mode, gateway.simulated if gateway else None, sheet], sort_keys=True
@@ -175,14 +177,14 @@ def render_markdown(
         ]
     for warning in warnings(sheet["basis"]):
         lines += [f"> **Incomplete evidence.** {warning}", ""]
-    for section, title in SECTIONS.items():
+    for section, title, empty in outline(sheet):
         lines += [f"## {section}. {title}", ""]
         found = [s for s in statements if s.section == section]
         for s in found:
             confidence = f", {s.confidence} confidence" if s.confidence else ""
             lines.append(f"- [{s.label}{confidence}] {s.text} ({', '.join(s.evidence)})")
         if not found:
-            lines.append(EMPTY[section])
+            lines.append(empty)
         lines.append("")
     lines += [f"## {BASIS_TITLE}", ""]
     lines += [f"- {line}" for line in describe(sheet["basis"])]

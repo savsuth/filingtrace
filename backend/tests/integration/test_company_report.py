@@ -6,6 +6,7 @@ needed: what is tested is everything after it.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
@@ -19,12 +20,14 @@ from fastapi.testclient import TestClient
 from tests.integration import two_people
 from tests.integration.helpers import scalar
 from weekly_intel.api.app import create_app
+from weekly_intel.llm.gateway import ModelGateway, ModelReply, ModelRequest
 from weekly_intel.pipeline import Pipeline
 from weekly_intel.publish import company as report_module
 from weekly_intel.publish.company import (
     SECTIONS,
     CompanyNotes,
     CompanyReport,
+    Interpret,
     NotesError,
     WrittenReport,
     company_report,
@@ -116,7 +119,10 @@ class Bench:
         return load_expected(self.root, self.rules)["ZALDR"]
 
     def report(
-        self, evidence: Evidence | None = None, notes: list[dict[str, Any]] | None = None
+        self,
+        evidence: Evidence | None = None,
+        notes: list[dict[str, Any]] | None = None,
+        interpret: Interpret | None = None,
     ) -> CompanyReport:
         given = (
             None
@@ -139,6 +145,7 @@ class Bench:
                 expected=evidence,
                 notes=given,
                 root=self.root,
+                interpret=interpret,
             )
 
 
@@ -322,3 +329,44 @@ def test_every_kind_of_company_has_a_report(bench: Bench, ticker: str) -> None:
     if ticker == "ZFIRB":  # a bank has no gross margin and no free cash flow
         assert "| Gross margin | " not in found.markdown
         assert "| Free cash flow | " not in found.markdown
+
+
+def test_a_model_adds_only_what_the_report_shows(bench: Bench) -> None:
+    """The answer comes from this test: no request leaves the machine."""
+    plain = bench.report()
+    row = plain.written.sections[1].tables[0].rows[0]
+    cell = next(c for c in reversed(row.cells) if c.evidence)
+
+    def answer(request: ModelRequest) -> ModelReply:
+        good = {
+            "section": 2,
+            "label": "interpretation",
+            "ticker": "ZALDR",
+            "confidence": "low",
+            "text": f"{row.name} of {cell.shown} may reflect stronger orders.",
+            "evidence": [cell.evidence],
+        }
+        claims = (
+            []
+            if "refused_claims" in request.user
+            else [
+                good,
+                {**good, "text": "It may reach $777.7 billion."},
+                {**good, "evidence": ["M99999999"]},
+            ]
+        )
+        return ModelReply("test-double", "end_turn", json.dumps({"claims": claims}), 1, 1)
+
+    gateway = ModelGateway(bench.pipeline.engine, answer, simulated=True)
+    found = bench.report(interpret=bench.pipeline.interpret_report(gateway))
+
+    added = found.written.sections[1].statements[-1]
+    assert (added.author, added.label) == ("model", "interpretation")
+    assert "may reflect stronger orders" in found.markdown
+    assert "$777.7 billion" not in found.markdown
+    assert found.written.interpreted_by == "test-double"
+    assert "Simulated model output." in found.markdown
+    # Not one figure or statement of the report itself changed.
+    assert found.written.sections[1].tables == plain.written.sections[1].tables
+    assert found.written.sections[1].statements[:-1] == plain.written.sections[1].statements
+    assert found.evidence == plain.evidence

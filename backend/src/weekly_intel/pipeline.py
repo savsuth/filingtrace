@@ -15,6 +15,7 @@ from pathlib import Path
 
 from sqlalchemy import Engine, text
 
+from weekly_intel.analyze.comparison import ComparisonConfig, load_comparison
 from weekly_intel.analyze.compute import (
     COVERAGE_RULES_VERSION,
     FORMULA_VERSION,
@@ -36,10 +37,12 @@ from weekly_intel.ingest.extract_facts import COMPONENTS as EXTRACT_COMPONENTS
 from weekly_intel.ingest.extract_facts import STAGE as EXTRACT_STAGE
 from weekly_intel.ingest.extract_facts import ExtractSummary, extract_facts
 from weekly_intel.ingest.filings import SYNTHETIC_CIK_PREFIX, read_packages, register_filing
-from weekly_intel.llm.gateway import ModelGateway
+from weekly_intel.llm.gateway import ModelGateway, anthropic_transport
 from weekly_intel.provenance import RunProvenance, component_versions
 from weekly_intel.publish.briefing import BRIEFING_VERSION, Published, publish_briefing
+from weekly_intel.publish.company import Interpret, Interpretation, WrittenReport
 from weekly_intel.reason.hypotheses import load_hypotheses, review_hypotheses
+from weekly_intel.reason.synthesis import interpret_report
 from weekly_intel.universe import Universe, load_universe
 from weekly_intel.validate.config import ValidationRules, load_expected, load_rules
 from weekly_intel.validate.reconcile import RULES_VERSION as VALIDATION_RULES_VERSION
@@ -76,6 +79,10 @@ class Pipeline:
         config = load_metrics(self.config_dir)
         config.check_universe(self.universe)
         return config
+
+    @property
+    def comparison(self) -> ComparisonConfig | None:
+        return load_comparison(self.config_dir, self.metrics, self.universe)
 
     @contextmanager
     def run(self, stage: str, components: Mapping[str, str]) -> Generator[int]:
@@ -115,6 +122,7 @@ class Pipeline:
     def compute(self) -> dict[str, int]:
         """Derived quarters, coverage, metrics: rows written by each."""
         config = self.metrics
+        _ = self.comparison  # a mistake in it stops here, not in the briefing
         self._require_loaded(self.universe)
         with self.run("derive", {"formulas": FORMULA_VERSION}) as run_id:
             with knowledge_transaction(self.engine, run_id=run_id, stage="derive") as change_set:
@@ -162,8 +170,24 @@ class Pipeline:
     def briefing(self, week_start: date, *, gateway: ModelGateway | None = None) -> Published:
         with self.run("briefing", {"briefing": BRIEFING_VERSION}) as run_id:
             return publish_briefing(
-                self.engine, self.metrics, week_start, run_id=run_id, gateway=gateway
+                self.engine,
+                self.metrics,
+                week_start,
+                run_id=run_id,
+                gateway=gateway,
+                comparison=self.comparison,
             )
+
+    def interpret_report(self, gateway: ModelGateway | None = None) -> Interpret:
+        """Asks a model for the interpretive part of a company's report, as a recorded run."""
+        door = gateway or ModelGateway(self.engine, anthropic_transport())
+
+        def interpret(report: WrittenReport) -> Interpretation:
+            with self.run("company_report", {}) as run_id:
+                found = interpret_report(door, report.model_dump(mode="json"), run_id=run_id)
+            return Interpretation(found.statements, found.model, found.dropped, door.simulated)
+
+        return interpret
 
     def weekly(self, week_start: date, *, gateway: ModelGateway | None = None) -> Published:
         """Everything after collection: read new filings, compute, review, publish."""

@@ -1,17 +1,19 @@
 """The ``wi`` commands of the product pipeline. None of them contacts SEC.
 
-Only ``--ai`` sends anything anywhere: the fact sheet, to the Anthropic API.
+Only ``--ai`` sends anything anywhere: the fact sheet or the report, to the Anthropic API.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -30,11 +32,19 @@ from weekly_intel.extract.taxonomy_library import (
 )
 from weekly_intel.ingest.bridge import BridgeError, assess, read_collection, write_packages
 from weekly_intel.ingest.filings import SYNTHETIC_CIK_PREFIX, FilingPackageError, read_packages
-from weekly_intel.llm.gateway import ModelGateway, anthropic_transport
+from weekly_intel.llm.gateway import (
+    ModelGateway,
+    ModelOutputError,
+    ModelUnavailableError,
+    anthropic_transport,
+    has_credentials,
+)
 from weekly_intel.logging_setup import configure_logging
 from weekly_intel.pipeline import MixedDataError, Pipeline, last_full_week
 from weekly_intel.publish.briefing import Published
 from weekly_intel.publish.company import NotesError, company_report, load_notes
+from weekly_intel.publish.factsheet import build_fact_sheet
+from weekly_intel.reason.synthesis import BRIEFING, REPORT, question
 from weekly_intel.reports import coverage_report
 from weekly_intel.settings import Settings, load_settings
 from weekly_intel.spike_a.scope import SPIKE_A
@@ -123,8 +133,22 @@ def _monday(value: str) -> date:
     return day
 
 
-def _gateway(pipeline: Pipeline, args: argparse.Namespace) -> ModelGateway | None:
-    return ModelGateway(pipeline.engine, anthropic_transport()) if args.ai else None
+def _publish(
+    pipeline: Pipeline,
+    args: argparse.Namespace,
+    publish: Callable[[date, ModelGateway | None], Published],
+) -> int:
+    """With ``--ai`` and no usable model, the week is published without it: 1, and why."""
+    week = args.week or last_full_week(_today())
+    code = 0
+    try:
+        gateway = ModelGateway(pipeline.engine, anthropic_transport()) if args.ai else None
+        briefing = publish(week, gateway)
+    except (ModelUnavailableError, ModelOutputError) as exc:
+        print(f"no interpretation was added: {exc}", file=sys.stderr)
+        briefing, code = pipeline.briefing(week), 1
+    _report(briefing, args.out)
+    return code
 
 
 def _report(briefing: Published, out: str | None) -> None:
@@ -225,16 +249,34 @@ def cmd_review(_: argparse.Namespace) -> int:
 
 def cmd_briefing(args: argparse.Namespace) -> int:
     with _pipeline() as (pipeline, _):
-        week = args.week or last_full_week(_today())
-        _report(pipeline.briefing(week, gateway=_gateway(pipeline, args)), args.out)
-    return 0
+        return _publish(
+            pipeline, args, lambda week, gateway: pipeline.briefing(week, gateway=gateway)
+        )
 
 
 def cmd_weekly(args: argparse.Namespace) -> int:
     with _pipeline() as (pipeline, _):
+        return _publish(
+            pipeline, args, lambda week, gateway: pipeline.weekly(week, gateway=gateway)
+        )
+
+
+def cmd_ai_check(args: argparse.Namespace) -> int:
+    """What ``--ai`` would send for a week. Sends nothing; 1 if nobody is signed in."""
+    with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
         week = args.week or last_full_week(_today())
-        _report(pipeline.weekly(week, gateway=_gateway(pipeline, args)), args.out)
-    return 0
+        sheet = build_fact_sheet(connection, pipeline.metrics, week, pipeline.comparison)
+    request = BRIEFING.request(question(sheet))
+    size = len(json.dumps(request.body()))
+    found = has_credentials()
+    print(f"model            {request.model}, effort {request.effort}")
+    print(f"prompt           {BRIEFING.version} (briefing), {REPORT.version} (company report)")
+    print(f"week             {week}: {len(sheet['filings'])} filing(s)")
+    print(f"request          about {size // 4000 + 1} thousand tokens, one more if claims fail")
+    print(f"answer           at most {request.max_tokens} tokens")
+    print(f"credentials      {'found' if found else 'none found'}")
+    print("Nothing was sent.")
+    return 0 if found else 1
 
 
 def cmd_coverage(_: argparse.Namespace) -> int:
@@ -294,12 +336,13 @@ def cmd_transcription_template(args: argparse.Namespace) -> int:
 
 
 def cmd_company_report(args: argparse.Namespace) -> int:
-    out, evidence = Path(args.out), Path(args.evidence)
+    out, evidence, unread = Path(args.out), Path(args.evidence), False
     try:
         with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
             rules = load_rules(pipeline.config_dir)
             expected = load_expected(pipeline.config_dir, rules).get(args.ticker)
-            report = company_report(
+            write = partial(
+                company_report,
                 connection,
                 args.ticker,
                 config=pipeline.metrics,
@@ -308,6 +351,11 @@ def cmd_company_report(args: argparse.Namespace) -> int:
                 notes=load_notes(pipeline.config_dir, args.ticker),
                 root=evidence,
             )
+            try:
+                report = write(interpret=pipeline.interpret_report() if args.ai else None)
+            except (ModelUnavailableError, ModelOutputError) as exc:
+                print(f"no interpretation was added: {exc}", file=sys.stderr)
+                report, unread = write(), True
     except (NotesError, EvidenceFileError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
@@ -321,7 +369,7 @@ def cmd_company_report(args: argparse.Namespace) -> int:
     wrong = [c for c in report.checks if c.status == "DIFFERS"]
     for c in wrong:
         print(f"differs: {c.accession_no} {c.name} {c.span[1]}, page {c.page}", file=sys.stderr)
-    return 1 if wrong else 0
+    return 1 if wrong or unread else 0
 
 
 def cmd_read_printed(args: argparse.Namespace) -> int:
@@ -509,6 +557,11 @@ def add_product_commands(add_parser: AddParser) -> None:
     company.add_argument(
         "--evidence", default="data/evidence", help="where the pages are (default: %(default)s)"
     )
+    company.add_argument(
+        "--ai",
+        action="store_true",
+        help="add interpretations: sends the report to the Anthropic API, which bills it",
+    )
     company.set_defaults(func=cmd_company_report)
 
     printed = add_parser(
@@ -555,6 +608,11 @@ def add_product_commands(add_parser: AddParser) -> None:
     briefing = add_parser("briefing", help="publish one week's briefing")
     _add_week_options(briefing)
     briefing.set_defaults(func=cmd_briefing, stores=True)
+    ai_check = add_parser(
+        "ai-check", help="what --ai would send for a week, and whether it could; sends nothing"
+    )
+    ai_check.add_argument("--week", type=_monday, help="its Monday (default: the last full week)")
+    ai_check.set_defaults(func=cmd_ai_check)
     weekly = add_parser(
         "weekly", help="extract, compute, review hypotheses and publish the last full week"
     )

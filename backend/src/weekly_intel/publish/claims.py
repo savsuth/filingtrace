@@ -2,12 +2,47 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Literal
 
+from weekly_intel.publish.crosscompany import signed
+
 SECTIONS = {
+    1: "Executive summary",
+    2: "Most important developments",
+    3: "Company-by-company changes",
+    4: "Cross-company comparisons",
+    5: "Industry trends",
+    6: "Significant risks",
+    7: "Emerging hypotheses",
+    8: "Contradicting evidence",
+    9: "What to monitor next week",
+}
+# What an empty section says. "Nothing" and "not looked at" must never read the same.
+EMPTY = {
+    1: "No filings were accepted this week.",
+    2: "No filings were accepted this week.",
+    3: "No company with readable results reported this week.",
+    4: "No two companies have comparable values for the quarter reported this week.",
+    5: "No move was shared by two thirds of the comparable members of a group that reported.",
+    6: "Every filing of the week was read, no input or metric is missing or in doubt, and no "
+    "figures of a company that reported pull against each other.",
+    7: "No hypothesis is being tracked.",
+    8: "Nothing reported this week contradicts the statements above.",
+    9: "No report is expected in the next four weeks, judging by last year's dates, and no "
+    "tracked hypothesis is open.",
+}
+# A week without filings changes nothing, and says so once.
+EMPTY_IN_A_QUIET_WEEK = {
+    **dict.fromkeys(range(1, 9), "Nothing new this week."),
+    7: EMPTY[7],
+    9: EMPTY[9],
+}
+
+# Briefings before briefing/5 are shown under the titles they were written for.
+SECTIONS_BEFORE_COMPARISON = {
     1: "Executive summary",
     2: "Company developments",
     3: "Financial performance and notable changes",
@@ -18,8 +53,7 @@ SECTIONS = {
     8: "What to monitor, and scenarios",
     9: "Tracked hypotheses",
 }
-# What an empty section says. "Nothing" and "not looked at" must never read the same.
-EMPTY = {
+EMPTY_BEFORE_COMPARISON = {
     1: "No filings were accepted this week.",
     2: "No filings were accepted this week.",
     3: "No company with readable results reported this week.",
@@ -30,13 +64,24 @@ EMPTY = {
     8: "No tracked hypothesis is open. Scenarios are written only with a model (--ai).",
     9: "No hypotheses are configured.",
 }
-
 # Sections 4 and 8 of a briefing made before the trends (briefing/4) were left to a model.
 EMPTY_BEFORE_TRENDS = {
-    **EMPTY,
+    **EMPTY_BEFORE_COMPARISON,
     4: "No interpretation was generated. This section is written only with a model (--ai).",
     8: "No scenarios were generated. This section is written only with a model (--ai).",
 }
+
+
+def outline(sheet: Mapping[str, Any]) -> list[tuple[int, str, str]]:
+    """Number, title and empty text of every section, for the version ``sheet`` was made by."""
+    if "comparison" in sheet:
+        titles, empty = SECTIONS, EMPTY if sheet["filings"] else EMPTY_IN_A_QUIET_WEEK
+    elif "trends" in sheet:
+        titles, empty = SECTIONS_BEFORE_COMPARISON, EMPTY_BEFORE_COMPARISON
+    else:
+        titles, empty = SECTIONS_BEFORE_COMPARISON, EMPTY_BEFORE_TRENDS
+    return [(number, title, empty[number]) for number, title in titles.items()]
+
 
 Label = Literal["fact", "calculated", "interpretation", "hypothesis"]
 Confidence = Literal["low", "medium", "high"]
@@ -59,7 +104,9 @@ def _day(iso: str) -> str:
 
 
 def _count(number: int, noun: str) -> str:
-    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+    if number == 1:
+        return f"1 {noun}"
+    return f"{number} {noun[:-2]}es" if noun.endswith("is") else f"{number} {noun}s"
 
 
 def _change(signal: Mapping[str, Any]) -> str:
@@ -94,19 +141,57 @@ def _breadth(signal: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
 
 
 def write_statements(sheet: Mapping[str, Any]) -> list[Statement]:
+    if not sheet["filings"]:
+        return _quiet_week(sheet)
     names = {f["ticker"]: f["name"] for f in sheet["filings"]}
+    summary = _summary(sheet, names)
     return [
-        *_summary(sheet, names),
-        *_developments(sheet),
+        *summary,
+        *_developments(sheet, {s.evidence for s in summary}),
         *_performance(sheet),
-        *(_trend_statement(4, trend) for trend in sheet["trends"]),
-        *_waiting(sheet),
         *(_peer_statement(table) for table in sheet["peers"]),
+        *_divergences(sheet),
+        *(_trend_statement(5, trend) for trend in sheet["trends"]),
+        *_industry(sheet),
+        *_waiting(sheet),
+        *_tensions(sheet),
         *_risks(sheet, names),
+        *(_hypothesis_statement(h) for h in sheet["hypotheses"]),
+        *_contradictions(sheet),
         *_expected(sheet),
         *_to_monitor(sheet),
-        *(_hypothesis_statement(h) for h in sheet["hypotheses"]),
     ]
+
+
+def _quiet_week(sheet: Mapping[str, Any]) -> list[Statement]:
+    """No filing, so no figure changed: what still stands, and what comes next."""
+    out: list[Statement] = []
+    last = sheet["last_filing"]
+    if last is not None:
+        out.append(
+            Statement(
+                1,
+                "fact",
+                "A quiet week: no covered company filed a report, so no figure and no comparison "
+                f"changed. The latest report is the {last['form']} of {last['name']}, accepted on "
+                f"{_day(last['accepted_at'][:10])}.",
+                (last["evidence"],),
+            )
+        )
+    waiting = [h for h in sheet["hypotheses"] if _open(h)]
+    changed = [h for h in sheet["hypotheses"] if h["this_week"]]
+    out += [_hypothesis_statement(h) for h in changed]
+    if rest := [h for h in waiting if h not in changed]:
+        out.append(
+            Statement(
+                7,
+                "calculated",
+                f"{_count(len(rest), 'tracked hypothesis')} open without new evidence: "
+                f"{' '.join(h['statement'] for h in rest)}",
+                tuple(h["evidence"] for h in rest),
+            )
+        )
+    return [*out, *_expected(sheet), *_to_monitor(sheet)]
 
 
 def _summary(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Statement]:
@@ -157,6 +242,7 @@ def _summary(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Stateme
             )
         )
     out += [_trend_statement(1, trend) for trend in sheet["trends"][:2]]
+    out += [replace(statement, section=1) for statement in _divergences(sheet)[:1]]
     out += [
         Statement(
             1,
@@ -182,7 +268,8 @@ def _opposite(
     )
 
 
-def _developments(sheet: Mapping[str, Any]) -> list[Statement]:
+def _developments(sheet: Mapping[str, Any], said: set[tuple[str, ...]]) -> list[Statement]:
+    """The reports of the week, and the largest moves the summary had no room for."""
     out: list[Statement] = []
     for filing in sheet["filings"]:
         read = {
@@ -200,7 +287,8 @@ def _developments(sheet: Mapping[str, Any]) -> list[Statement]:
                 filing["ticker"],
             )
         )
-    return out
+    rest = [_signal_statement(2, signal, f"{signal['ticker']}: ") for signal in sheet["signals"]]
+    return out + [s for s in rest if s.evidence not in said][:3]
 
 
 def _performance(sheet: Mapping[str, Any]) -> list[Statement]:
@@ -243,7 +331,7 @@ def _performance(sheet: Mapping[str, Any]) -> list[Statement]:
 def _segment_statement(company: Mapping[str, Any]) -> Statement:
     found = company["segments"]
     listed = "; ".join(
-        f"{s['segment']} {s['shown_revenue']}"
+        f"{s['name']} {s['shown_revenue']}"
         + (f", growth {s['shown_growth']}" if s["shown_growth"] else ", growth not meaningful")
         for s in found["segments"]
     )
@@ -261,8 +349,7 @@ def _segment_statement(company: Mapping[str, Any]) -> Statement:
 def _moved(move: Mapping[str, Any]) -> str:
     if move["before"] is None:
         return f"{move['ticker']} {move['now']['shown']}"
-    sign = {"rose": "+", "fell": "-"}.get(move["direction"], "")
-    return f"{move['ticker']} {sign}{move['shown_change']}"
+    return f"{move['ticker']} {signed(move['direction'], move['shown_change'])}"
 
 
 def _trend_statement(section: int, trend: Mapping[str, Any]) -> Statement:
@@ -294,7 +381,7 @@ def _waiting(sheet: Mapping[str, Any]) -> list[Statement]:
     filing_of = {f["ticker"]: f["evidence"] for f in sheet["filings"]}
     return [
         Statement(
-            4,
+            5,
             "fact",
             f"{group['group_name']}, quarters nearest calendar {group['calendar_quarter']}: at "
             f"most {group['observed']} of {group['members']} companies can be compared on any "
@@ -359,7 +446,7 @@ def _expected(sheet: Mapping[str, Any]) -> list[Statement]:
         tests = open_tests[event["ticker"]]
         out.append(
             Statement(
-                7,
+                9,
                 "calculated",
                 f"{'Next week: ' if soon else ''}{event['name']} is estimated to file a "
                 f"{event['form']} around {_day(event['estimated_date'])}, 52 weeks after last "
@@ -380,7 +467,7 @@ def _to_monitor(sheet: Mapping[str, Any]) -> list[Statement]:
     """What the next reports would have to show to settle each open hypothesis."""
     return [
         Statement(
-            8,
+            9,
             "calculated",
             f"{h['ticker']}, {h['test']}: "
             f"{_count(h['confirm_after'] - h['supporting'], 'more quarter')} meeting it would "
@@ -400,16 +487,128 @@ def _hypothesis_statement(h: Mapping[str, Any]) -> Statement:
         if h["this_week"] and h["status_before"] not in (None, h["status"])
         else ""
     )
+    counted = (
+        f"{h['supporting']} for, {h['contradicting']} against, {h['neutral']} undecided"
+        if h["supporting"] or h["contradicting"] or h["neutral"]
+        else "no quarter yet"
+    )
     return Statement(
-        9,
+        7,
         "calculated",
         f"{h['statement']} Status: {h['status']}{moved}; {h['confidence']} confidence in it. "
-        f"{h['reason']} Since it was written on {_day(h['identified_on'])}: "
-        f"{h['supporting']} for, {h['contradicting']} against, {h['neutral']} undecided. "
+        f"{h['reason']} Since it was written on {_day(h['identified_on'])}: {counted}. "
         f"Latest: {h['explanation']}",
         (h["evidence"],),
         h["ticker"],
     )
+
+
+def _across(sheet: Mapping[str, Any]) -> tuple[Mapping[str, Any], set[str]]:
+    """The comparison of the core companies, and those of them that reported this week."""
+    return sheet["comparison"] or {}, {c["ticker"] for c in sheet["companies"]}
+
+
+def _sides(moves: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
+    return tuple(
+        side["evidence"] for m in moves for side in (m["now"], m["before"]) if side is not None
+    )
+
+
+def _divergences(sheet: Mapping[str, Any]) -> list[Statement]:
+    found, reported = _across(sheet)
+    out: list[Statement] = []
+    for item in found.get("divergences", ()):
+        moves = [*item["up"], *item["down"]]
+        if reported & {m["ticker"] for m in moves}:
+            out.append(Statement(4, "calculated", item["text"], _sides(moves)))
+    return out
+
+
+def _industry(sheet: Mapping[str, Any]) -> list[Statement]:
+    """Developments across companies, where enough of them can be read to say anything."""
+    found, reported = _across(sheet)
+    out: list[Statement] = []
+    undecided: list[str] = []
+    filings = {f["ticker"]: f["evidence"] for f in sheet["filings"]}
+    for theme in found.get("developments", ()):
+        for finding in theme["findings"]:
+            if not reported & {m["ticker"] for m in finding["moves"]}:
+                continue
+            if finding["verdict"] not in ("shared", "opposite"):
+                undecided.append(f"{theme['name']} ({finding['name']})")
+            else:
+                text = f"{theme['name']}: {finding['text']}"
+                out.append(Statement(5, "calculated", text, _sides(finding["moves"])))
+    if undecided:
+        out.append(
+            Statement(
+                5,
+                "fact",
+                "No common direction, or too few companies to tell: "
+                f"{', '.join(dict.fromkeys(undecided))}.",
+                tuple(filings[t] for t in sorted(reported & set(filings))),
+            )
+        )
+    return out
+
+
+def _tensions(sheet: Mapping[str, Any]) -> list[Statement]:
+    """Figures of one company that pull against each other, and rising customer concentration."""
+    found, reported = _across(sheet)
+    out = [
+        Statement(6, "calculated", t["text"], _sides(t["moves"]), t["ticker"])
+        for t in found.get("tensions", ())
+        if t["ticker"] in reported
+    ]
+    shares = {
+        c["ticker"]: c for theme in found.get("developments", ()) for c in theme["concentration"]
+    }
+    out += [
+        Statement(6, "calculated", c["text"], tuple(c["evidence"]), ticker)
+        for ticker, c in shares.items()
+        if ticker in reported and c["rising"]
+    ]
+    return out
+
+
+def _contradictions(sheet: Mapping[str, Any]) -> list[Statement]:
+    """What speaks against the statements above: moves of the other tone, members that did not
+    follow a trend, and evidence against a hypothesis."""
+    out: list[Statement] = []
+    signals = sheet["signals"]
+    for ticker in dict.fromkeys(s["ticker"] for s in signals):
+        mine = [s for s in signals if s["ticker"] == ticker and s["tone"] != "neutral"]
+        if not mine:
+            continue
+        against = {"positive": "negative", "negative": "positive"}.get(mine[0]["tone"])
+        out += [
+            _signal_statement(8, s, f"{ticker}, against the move in {mine[0]['name']}: ")
+            for s in [s for s in mine if s["tone"] == against][:3]
+        ]
+    for trend in sheet["trends"]:
+        if against := trend["counterexamples"]:
+            out.append(
+                Statement(
+                    8,
+                    "calculated",
+                    f"{trend['group_name']}: that {trend['statement']} does not hold for "
+                    f"{', '.join(map(_moved, against))} ({trend['name']}).",
+                    _sides(against),
+                )
+            )
+    out += [
+        Statement(
+            8,
+            "calculated",
+            f'Against the hypothesis "{h["statement"]}": '
+            + " ".join(e["text"] for e in h["against"]),
+            tuple(e["evidence"] for e in h["against"]),
+            h["ticker"],
+        )
+        for h in sheet["hypotheses"]
+        if h["against"]
+    ]
+    return out
 
 
 def _signal_statement(section: int, signal: Mapping[str, Any], prefix: str = "") -> Statement:
@@ -434,7 +633,7 @@ def _peer_statement(table: Mapping[str, Any]) -> Statement:
         else ""
     )
     return Statement(
-        5,
+        4,
         "calculated",
         f"{table['group_name']}, {table['name']}, quarters nearest calendar "
         f"{table['calendar_quarter']}: {ranked}; median {table['shown_median']}.{without}",

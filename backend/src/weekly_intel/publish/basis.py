@@ -68,7 +68,7 @@ def evidence_basis(connection: Connection, end: datetime) -> dict[str, Any]:
         "missing_quarters": [
             {"ticker": ticker, "quarters": quarters}
             for ticker, filings in by_company.items()
-            if (quarters := _missing(connection, filings))
+            if (quarters := missing_quarters(connection, filings))
         ],
         "validation": _validation(connection, by_company),
     }
@@ -94,7 +94,7 @@ def _problem(row: Mapping[str, Any]) -> str:
     return f"not read: {row['error']}"
 
 
-def _missing(connection: Connection, filings: Sequence[Mapping[str, Any]]) -> list[str]:
+def missing_quarters(connection: Connection, filings: Sequence[Mapping[str, Any]]) -> list[str]:
     """Quarters between a company's first and last report that no stored filing covers."""
     calendar = company_calendar(connection, filings[0]["company_id"])
     reported: list[date] = [f["period_of_report"] for f in filings if f["period_of_report"]]

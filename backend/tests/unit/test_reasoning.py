@@ -213,6 +213,17 @@ def test_a_supported_claim_passes() -> None:
     assert check_claim(claim(), INDEX) is None
 
 
+def test_an_amount_may_be_quoted_with_its_scale_and_no_other() -> None:
+    index = {"X1": Evidence(frozenset({"ZALDR"}), frozenset({"$9.9 billion"}))}
+
+    def said(text: str) -> str | None:
+        return check_claim(claim(text=text, evidence=("X1",)), index)
+
+    assert said("Revenue of $9.9 billion may reflect stronger orders.") is None
+    assert said("Revenue of $9.9 million may reflect stronger orders.") is not None
+    assert "in words" in (said("Revenue may be worth billions, a billion more.") or "")
+
+
 @pytest.mark.parametrize(
     ("changes", "problem"),
     [
@@ -225,7 +236,7 @@ def test_a_supported_claim_passes() -> None:
         ({"text": "Margins will recover."}, "certain"),
         ({"text": "This may be a reason to buy."}, "advice"),
         ({"ticker": "ZALDR"}, "another company"),
-        ({"section": 5}, "section 5"),
+        ({"section": 3}, "section 3"),
         ({"label": "fact"}, "may not label"),
     ],
 )

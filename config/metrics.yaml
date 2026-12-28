@@ -82,6 +82,9 @@ concept_overrides:
 metrics:
   - {key: revenue_growth_yoy, name: Revenue growth (YoY), category: growth, applies_to: [standard, bank], unit: ratio, formula: "revenue / revenue[-4] - 1", direction: up}
   - {key: revenue_growth_qoq, name: Revenue growth (QoQ), category: growth, applies_to: [standard, bank], unit: ratio, formula: "revenue / revenue[-1] - 1", direction: up}
+  # Over the whole span, not a yearly average.
+  - {key: revenue_growth_2y, name: Revenue growth over two years, category: growth, applies_to: [standard, bank], unit: ratio, formula: "revenue / revenue[-8] - 1", direction: up}
+  - {key: revenue_growth_3y, name: Revenue growth over three years, category: growth, applies_to: [standard, bank], unit: ratio, formula: "revenue / revenue[-12] - 1", direction: up}
   - {key: operating_income_growth_yoy, name: Operating income growth (YoY), category: growth, applies_to: [standard], unit: ratio, formula: "operating_income / operating_income[-4] - 1", direction: up}
   - {key: net_income_growth_yoy, name: Net income growth (YoY), category: growth, applies_to: [standard, bank], unit: ratio, formula: "net_income / net_income[-4] - 1", direction: up}
   - {key: gross_profit_calculated, name: Gross profit (calculated), category: margin, applies_to: [standard], unit: USD, formula: "revenue - cost_of_revenue", direction: up}

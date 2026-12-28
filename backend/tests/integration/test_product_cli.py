@@ -10,7 +10,14 @@ from sqlalchemy import Engine
 
 from tests.conftest import REPO_DIR
 from tests.integration.helpers import scalar
+from weekly_intel import product_cli
 from weekly_intel.cli import main
+from weekly_intel.llm.gateway import (
+    ModelReply,
+    ModelRequest,
+    ModelUnavailableError,
+    Transport,
+)
 from weekly_intel.reports import coverage_report
 from weekly_intel.universe import load_universe
 
@@ -48,6 +55,26 @@ def test_a_weekly_cycle_from_the_command_line(
     assert scalar(engine, "SELECT count(*) FROM briefing") == 1
     assert scalar(engine, "SELECT count(*) FROM fact_extraction WHERE status = 'failed'") == 0
     assert scalar(engine, "SELECT count(*) FROM run WHERE status <> 'succeeded'") == 0
+
+    # The model cannot be reached: the week is there all the same, and the command says so.
+    def unreachable() -> Transport:
+        def send(_: ModelRequest) -> ModelReply:
+            raise ModelUnavailableError("no Anthropic credentials were found")
+
+        return send
+
+    monkeypatch.setattr(product_cli, "anthropic_transport", unreachable)
+    monkeypatch.setattr(product_cli, "has_credentials", lambda: False)
+    assert main([*weekly, "--ai"]) == 1
+    captured = capsys.readouterr()
+    assert "no interpretation was added: no Anthropic credentials" in captured.err
+    assert "revision 1: unchanged" in captured.out
+    assert scalar(engine, "SELECT count(*) FROM llm_call") == 0
+    assert main(["ai-check", "--week", "2026-02-23"]) == 1
+    checked = capsys.readouterr().out
+    assert "claude-opus-5-6" in checked
+    assert "none found" in checked
+    assert "Nothing was sent." in checked
 
     monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
     assert main(["weekly"]) == 1  # the real universe over synthetic rows

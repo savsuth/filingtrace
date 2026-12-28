@@ -1,7 +1,7 @@
 # Tracked hypotheses. Each needs a test that code can evaluate on a metric.
 #
-# Empty on purpose: a hypothesis is a research claim, and none can be written responsibly
-# before real filings have been collected. The format, one entry each:
+# One is opened when its company first has a value of the metric that tests it, so a claim about
+# a company whose filings have not been read is not tracked. The format, one entry each:
 #   - slug: lower-case-with-dashes      (its identity; never reuse one)
 #     ticker: NVDA
 #     statement: What is claimed.
@@ -18,4 +18,57 @@
 #       by: 2028-12-31                  (the horizon: undecided by then is inconclusive)
 #     indicators:                       (optional; they change the confidence, not the status)
 #       - {ticker: AMD, metric: operating_margin, comparison: above, threshold: "0.10", bearing: supports}
-hypotheses: []
+hypotheses:
+  # The first two come from NVIDIA's company report of Q3 FY2027, section 10.
+  - slug: nvda-gross-margin-below-73
+    ticker: NVDA
+    statement: NVIDIA's gross margin falls below 73%, from 74.8% in Q3 FY2027.
+    mechanism: NVIDIA's own outlook for Q4 FY2027 is a gross margin of 71.0% to 72.0%.
+    metric: gross_margin
+    comparison: below
+    threshold: "0.73"
+    identified_on: 2026-12-28
+    since: 2025-10-01
+    resolution: {confirm_after: 2, reject_after: 2, by: 2027-12-31}
+    indicators:
+      - {metric: inventory_growth_gap_yoy, comparison: above, threshold: "0"}
+  - slug: nvda-receivables-outgrow-revenue
+    ticker: NVDA
+    statement: NVIDIA's receivables keep growing faster than its revenue.
+    mechanism: Longer payment terms on large agreements move the collection of cash into later quarters.
+    metric: receivables_growth_gap_yoy
+    comparison: above
+    threshold: "0"
+    identified_on: 2026-12-28
+    since: 2025-10-01
+    resolution: {confirm_after: 3, reject_after: 2, by: 2028-01-31}
+    indicators:
+      - {metric: cash_conversion_ttm, comparison: below, threshold: "0.80"}
+  # Across companies. The indicators name the others.
+  - slug: nvda-growth-with-cloud-capex
+    ticker: NVDA
+    statement: NVIDIA's revenue keeps growing by more than 50% a year while Microsoft, Amazon and Oracle raise capital expenditure by more than 20% a year.
+    mechanism: Data centers are NVIDIA's largest market, and cloud providers buy accelerators out of their capital expenditure.
+    metric: revenue_growth_yoy
+    comparison: above
+    threshold: "0.50"
+    identified_on: 2026-12-28
+    since: 2025-10-01
+    resolution: {confirm_after: 4, reject_after: 2, by: 2028-01-31}
+    indicators:
+      - {ticker: MSFT, metric: capex_growth_yoy, comparison: above, threshold: "0.20"}
+      - {ticker: AMZN, metric: capex_growth_yoy, comparison: above, threshold: "0.20"}
+      - {ticker: ORCL, metric: capex_growth_yoy, comparison: above, threshold: "0.20"}
+  - slug: cloud-capex-outgrows-revenue
+    ticker: MSFT
+    statement: Microsoft's capital expenditure keeps growing faster than its revenue, as at Amazon and Oracle.
+    mechanism: Data centers are built before the services that run in them earn revenue, so spending leads sales in a build-out.
+    metric: capex_growth_gap_yoy
+    comparison: above
+    threshold: "0"
+    identified_on: 2026-12-28
+    since: 2025-10-01
+    resolution: {confirm_after: 4, reject_after: 2, by: 2028-01-31}
+    indicators:
+      - {ticker: AMZN, metric: capex_growth_gap_yoy, comparison: above, threshold: "0"}
+      - {ticker: ORCL, metric: capex_growth_gap_yoy, comparison: above, threshold: "0"}

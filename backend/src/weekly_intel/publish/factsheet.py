@@ -22,9 +22,11 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from weekly_intel.analyze.comparison import ComparisonConfig
 from weekly_intel.analyze.config import MetricsConfig
 from weekly_intel.db.vintage import restatements
 from weekly_intel.publish.basis import evidence_basis
+from weekly_intel.publish.crosscompany import cross_company
 from weekly_intel.publish.format import format_value
 from weekly_intel.publish.segments import segment_growth
 from weekly_intel.publish.trends import (
@@ -36,6 +38,7 @@ from weekly_intel.publish.trends import (
     quarter_label,
     shown,
 )
+from weekly_intel.reason.hypotheses import bearing
 
 WEEK = timedelta(days=7)
 _AHEAD = timedelta(days=28)
@@ -49,7 +52,10 @@ def _rows(connection: Connection, sql: str, **params: object) -> list[Row]:
 
 
 def build_fact_sheet(
-    connection: Connection, config: MetricsConfig, week_start: date
+    connection: Connection,
+    config: MetricsConfig,
+    week_start: date,
+    comparison: ComparisonConfig | None = None,
 ) -> dict[str, Any]:
     if week_start.isoweekday() != 1:
         raise ValueError(f"{week_start} is not a Monday")
@@ -69,7 +75,7 @@ def build_fact_sheet(
         start=start,
         end=end,
     )
-    values = _metric_values(connection, end)
+    values = metric_values(connection, end)
     latest = {ticker: max(series) for ticker, series in values.items()}
     reports = {
         f["ticker"]: f
@@ -161,12 +167,51 @@ def build_fact_sheet(
         ),
         "review": _review(connection, reported),
         "upcoming": _upcoming(connection, week_start + WEEK),
+        "comparison": _comparison(connection, comparison, config, values),
+        "last_filing": _last_filing(connection, end),
         "hypotheses": _hypotheses(connection, config, start, end),
         "basis": evidence_basis(connection, end),
     }
 
 
-def _metric_values(
+def _comparison(
+    connection: Connection,
+    comparison: ComparisonConfig | None,
+    config: MetricsConfig,
+    values: Mapping[str, Mapping[Quarter, Mapping[str, Row]]],
+) -> dict[str, Any] | None:
+    """The core companies side by side. Its table of levels stays out: ``peers`` and
+    ``companies`` hold the figures of the week, and the website shows the rest."""
+    if comparison is None:
+        return None
+    found = cross_company(connection, comparison, config, values)
+    return found.model_dump(mode="json", exclude={"sections"})
+
+
+def _last_filing(connection: Connection, end: datetime) -> dict[str, Any] | None:
+    rows = _rows(
+        connection,
+        "SELECT f.id, c.ticker, c.name, f.form, f.accepted_at FROM filing f "
+        "JOIN company c ON c.id = f.company_id AND c.enabled WHERE f.accepted_at < :end "
+        "ORDER BY f.accepted_at DESC, f.id DESC LIMIT 1",
+        end=end,
+    )
+    return next(
+        (
+            {
+                "evidence": f"F{r['id']}",
+                "ticker": r["ticker"],
+                "name": r["name"],
+                "form": r["form"],
+                "accepted_at": r["accepted_at"].astimezone(UTC).isoformat(),
+            }
+            for r in rows
+        ),
+        None,
+    )
+
+
+def metric_values(
     connection: Connection, end: datetime
 ) -> dict[str, dict[tuple[int, int], dict[str, Row]]]:
     """Current metrics by ticker, (fiscal year, quarter) and key, up to the last quarter that
@@ -385,15 +430,19 @@ def _hypotheses(
     connection: Connection, config: MetricsConfig, start: datetime, end: datetime
 ) -> list[dict[str, Any]]:
     """Where each hypothesis stood at the end of the week, and what the week did to it. Only
-    evidence that was public by then counts, whenever this is run."""
+    evidence that was public by then counts, whenever this is run, and a hypothesis written
+    later is not in the briefing: it would look like foresight."""
     rows = _rows(
         connection,
         "SELECT h.id AS hypothesis, h.slug, h.statement, h.test, h.identified_on, "
         "h.resolve_by, c.ticker, e.id, e.kind, e.to_status, e.judgment, e.explanation, "
-        "e.reason, e.confidence, e.supporting, e.contradicting, e.neutral, e.observed_at "
+        "e.reason, e.confidence, e.supporting, e.contradicting, e.neutral, e.observed_at, "
+        "e.id AS event_id, m.metric_key, o.ticker AS metric_ticker "
         "FROM hypothesis h JOIN company c ON c.id = h.company_id "
-        "JOIN hypothesis_event e ON e.hypothesis_id = h.id WHERE e.observed_at < :end "
-        "ORDER BY h.id, e.id",
+        "JOIN hypothesis_event e ON e.hypothesis_id = h.id "
+        "LEFT JOIN metric_value m ON m.id = e.metric_value_id "
+        "LEFT JOIN company o ON o.id = m.company_id WHERE e.observed_at < :end "
+        "AND h.identified_on < (:end AT TIME ZONE 'UTC')::date ORDER BY h.id, e.id",
         end=end,
     )
     by_hypothesis: dict[int, list[Row]] = {}
@@ -410,6 +459,7 @@ def _hypotheses(
         before = next((e for e in reversed(events) if e["observed_at"] < start), None)
         test = now["test"]
         metric = config.metric(test["metric"])
+        for_it, against = bearing(events)
         found.append(
             {
                 "evidence": f"H{now['id']}",
@@ -431,6 +481,8 @@ def _hypotheses(
                 f"{format_value(Decimal(test['threshold']), metric.unit)}",
                 "confirm_after": test["resolution"]["confirm_after"],
                 "reject_after": test["resolution"]["reject_after"],
+                "for": for_it,
+                "against": against,
                 "this_week": [
                     {
                         "evidence": f"H{e['id']}",

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -237,6 +237,19 @@ class WrittenReport(_Model):
     documents: tuple[ReportDocument, ...]
     filings: tuple[str, ...]
     """The accession numbers it was written from."""
+    interpreted_by: str | None = None
+    """The model asked with ``--ai``, after its claims passed the validator."""
+
+
+@dataclass(frozen=True)
+class Interpretation:
+    statements: tuple[Statement, ...]
+    model: str
+    dropped: int
+    simulated: bool
+
+
+Interpret = Callable[[WrittenReport], Interpretation]
 
 
 def load_notes(config_dir: Path, ticker: str) -> CompanyNotes | None:
@@ -842,6 +855,7 @@ def company_report(
     expected: Evidence | None,
     notes: CompanyNotes | None,
     root: Path,
+    interpret: Interpret | None = None,
 ) -> CompanyReport:
     """The same database, notes and pages give the same bytes."""
     if ticker not in rules.companies:
@@ -908,11 +922,49 @@ def company_report(
         ),
         filings=tuple(f["accession_no"] for f in company.filings),
     )
+    if interpret is not None:
+        written = _interpreted(written, interpret(written))
     return CompanyReport(
         _markdown(written, company, notes),
         written,
         _evidence(connection, company),
         company.checks,
+    )
+
+
+def _interpreted(report: WrittenReport, reading: Interpretation) -> WrittenReport:
+    """The report with a model's claims at the end of their sections."""
+    sections = [
+        section.model_copy(
+            update={
+                "statements": (
+                    *section.statements,
+                    *(
+                        ReportStatement(
+                            label=s.label,
+                            text=s.text,
+                            evidence=s.evidence,
+                            confidence=s.confidence,
+                            author="model",
+                        )
+                        for s in reading.statements
+                        if s.section == section.number
+                    ),
+                )
+            }
+        )
+        for section in report.sections
+    ]
+    notice = ReportWarning(
+        title="Simulated model output.",
+        text="The added interpretations come from a test double, not from a model.",
+    )
+    return report.model_copy(
+        update={
+            "sections": tuple(sections),
+            "interpreted_by": reading.model,
+            "warnings": (*report.warnings, *((notice,) if reading.simulated else ())),
+        }
     )
 
 
@@ -933,7 +985,10 @@ def _markdown(report: WrittenReport, company: Company, notes: CompanyNotes | Non
         if not section.statements and section.number not in _TABLES:
             lines.append("Nothing was written for this section.")
         lines.append("")
-    return "\n".join(lines + _rests_on(company, notes)) + "\n"
+    lines += _rests_on(company, notes)
+    if report.interpreted_by is not None:
+        lines += ["", f"Further interpretations by {report.interpreted_by}, under the validator."]
+    return "\n".join(lines) + "\n"
 
 
 _LABELS = (
@@ -979,7 +1034,7 @@ def _rests_on(company: Company, notes: CompanyNotes | None) -> list[str]:
                 f["form"],
                 f["period_of_report"].isoformat(),
                 str(f["fact_count"]),
-                _aside(f["pending_checks"]),
+                str(set_aside(f["pending_checks"])),
                 f["taxonomy"] or "none",
             )
             for f in company.filings
@@ -1014,9 +1069,10 @@ def _rests_on(company: Company, notes: CompanyNotes | None) -> list[str]:
     return lines
 
 
-def _aside(pending: Sequence[str]) -> str:
-    found = [m[1] for p in pending if (m := re.search(r"not supported: (\d+) facts", p))]
-    return found[0] if found else "0"
+def set_aside(pending: Sequence[str]) -> int:
+    """Facts of a filing that the reader left unread, by its own count."""
+    found = [int(m[1]) for p in pending if (m := re.search(r"not supported: (\d+) facts", p))]
+    return found[0] if found else 0
 
 
 def _by_id(item: tuple[tuple[str, str], Cell]) -> tuple[str, int]:

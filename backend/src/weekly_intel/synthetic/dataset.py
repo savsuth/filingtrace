@@ -737,6 +737,31 @@ def _validation(rules_file: Path) -> dict[str, object]:
     return rules
 
 
+def _comparison(rules_file: Path) -> dict[str, object]:
+    """The product's comparison, with every theme over the invented companies. The limits name
+    how real companies print their statements, so only the bank's are taken over."""
+    rules = yaml.safe_load(rules_file.read_text("utf-8"))
+    standard = [c.ticker for c in COMPANIES if c.archetype == "standard"]
+    banks = [c.ticker for c in COMPANIES if c.archetype == "bank"]
+    return {
+        **rules,
+        "slug": "synthetic_core",
+        "name": "Synthetic companies",
+        "description": "Invented companies, for tests and demonstrations.",
+        "companies": [c.ticker for c in COMPANIES],
+        "limits": [
+            {**limit, "companies": banks}
+            for limit in rules["limits"]
+            if limit["companies"] == ["JPM"]
+        ],
+        "business_lines": [],
+        "themes": [
+            {k: v for k, v in {**theme, "companies": standard}.items() if v is not None}
+            for theme in rules["themes"]
+        ],
+    }
+
+
 def write_config(out: Path, metrics_file: Path) -> None:
     """The synthetic universe and hypotheses, with the product's own metric definitions."""
     out.mkdir(parents=True)
@@ -762,6 +787,7 @@ def write_config(out: Path, metrics_file: Path) -> None:
         },
         "hypotheses.yaml": {"hypotheses": HYPOTHESES},
         "validation.yaml": _validation(metrics_file.with_name("validation.yaml")),
+        "comparison.yaml": _comparison(metrics_file.with_name("comparison.yaml")),
     }
     for name, document in documents.items():
         (out / name).write_text(note + yaml.safe_dump(document, sort_keys=False), "utf-8")

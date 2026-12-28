@@ -19,7 +19,7 @@ changes the status it should, and the reason says so.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
@@ -226,6 +226,43 @@ def _confidence(status: str, supporting: int, contradicting: int, conflicts: int
     return levels[max(0, level - (conflicts > 0))]
 
 
+def bearing(
+    events: Iterable[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The latest evidence of each company and metric for a hypothesis, and against it.
+
+    ``events`` are its stored events in order, each with the ``ticker`` and ``metric_key`` of
+    the value it judged. Background is included and marked: it shows where the figures stood
+    when the hypothesis was written, and never counts towards its status.
+    """
+    latest: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for event in events:
+        if event["judgment"] is not None and event["metric_key"] is not None:
+            latest[event["metric_ticker"], event["metric_key"]] = event
+    found: dict[str, list[dict[str, Any]]] = {"supports": [], "contradicts": [], "neutral": []}
+    for (ticker, _), event in latest.items():
+        found[event["judgment"]].append(
+            {
+                "ticker": ticker,
+                "text": event["explanation"],
+                "kind": event["kind"],
+                "evidence": f"H{event['event_id']}",
+            }
+        )
+    return found["supports"], found["contradicts"]
+
+
+def outlook(test: Mapping[str, Any], supporting: int, contradicting: int) -> tuple[str, str]:
+    """What would strengthen a hypothesis, and what would invalidate it, in quarters."""
+    resolution = test["resolution"]
+    more = max(1, resolution["confirm_after"] - supporting)
+    fewer = max(1, resolution["reject_after"] - contradicting)
+    return (
+        f"{_quarters(more)} more that meet the test would confirm it.",
+        f"{_quarters(fewer)} that miss the test would reject it.",
+    )
+
+
 # --- The stored history -------------------------------------------------------------------------
 
 
@@ -245,13 +282,17 @@ def review_hypotheses(
     for hypothesis in hypotheses:
         with knowledge_transaction(engine, run_id=run_id, stage="hypotheses") as change_set:
             connection = change_set.connection
+            evidence = _evidence(connection, hypothesis, metrics)
+            if not _known(connection, hypothesis.slug) and not any(
+                e.observation.kind in ("test", "background") for e in evidence
+            ):
+                continue  # a claim about figures that no filing has shown yet is not tracked
             identity, is_new = _identity(connection, hypothesis, change_set.id)
             history = _History(connection, identity, change_set.id)
             resolution = hypothesis.resolution
             if is_new:
                 opened = datetime.combine(hypothesis.identified_on, time(), UTC)
                 history.add("opened", evaluate((), resolution), opened, "Written down.")
-            evidence = _evidence(connection, hypothesis, metrics)
             known = [e for e in evidence if history.has(e)]
             new = [e for e in evidence if not history.has(e)]
             new.sort(key=lambda e: (e.observed_at, e.observation.quarter_end, e.metric_id))
@@ -284,6 +325,14 @@ def review_hypotheses(
                 history.add("deadline", state, passed, f"Horizon: {resolution.by}.")
             added += history.added
     return added
+
+
+def _known(connection: Connection, slug: str) -> bool:
+    return bool(
+        connection.execute(
+            text("SELECT EXISTS (SELECT FROM hypothesis WHERE slug = :s)"), {"s": slug}
+        ).scalar_one()
+    )
 
 
 def _identity(

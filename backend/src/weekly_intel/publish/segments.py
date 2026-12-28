@@ -15,6 +15,7 @@ quarter is not derived, so a 10-K gives growth over the full year.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -25,6 +26,7 @@ from sqlalchemy import Connection, text
 
 from weekly_intel.extract.intervals import Derived
 from weekly_intel.publish.format import format_value
+from weekly_intel.validate.crosscheck import breakdown
 
 SEGMENT_AXIS = "us-gaap:StatementBusinessSegmentsAxis"
 _YEAR = timedelta(days=364)
@@ -105,7 +107,37 @@ def segment_growth(connection: Connection, filing_id: int) -> dict[str, Any] | N
         (_growth(name, now[name], before[name]) for name in now),
         key=lambda s: (-Decimal(s["revenue"]), s["segment"]),
     )
+    _add_profit(connection, filing_id, (start, end), result["segments"])
     return result
+
+
+def _add_profit(
+    connection: Connection,
+    filing_id: int,
+    period: tuple[date, date],
+    segments: list[dict[str, Any]],
+) -> None:
+    """Each segment's operating income over the same period, where the report tags it so.
+
+    A company measures its segments' profit its own way and leaves corporate costs outside
+    them, so a segment's margin is not the company's operating margin.
+    """
+    profits = {
+        member.split(":", 1)[1].removesuffix("Member"): stored
+        for (axis, member, span), stored in breakdown(
+            connection, filing_id, "operating_income"
+        ).items()
+        if axis == SEGMENT_AXIS and span == period
+    }
+    for segment in segments:
+        profit = profits.get(segment["segment"])
+        revenue = Decimal(segment["revenue"])
+        segment["shown_operating_income"] = format_value(profit[0], "USD") if profit else None
+        segment["shown_margin"] = (
+            format_value(profit[0] / revenue, "ratio") if profit and revenue > 0 else None
+        )
+        if profit:
+            segment["evidence"].append(profit[1])
 
 
 def is_segment(row: Mapping[str, Any]) -> bool:
@@ -151,6 +183,12 @@ def _add_up(parts: Mapping[str, _Amount], total: _Amount | None) -> str | None:
     )
 
 
+def _spaced(name: str) -> str:
+    """``ComputeAndNetworking`` as words. The tag is the only name a filing's data gives."""
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
+    return re.sub(r"\bAnd\b", "and", words)
+
+
 def _growth(name: str, now: _Amount, before: _Amount) -> dict[str, Any]:
     growth = None
     if before.low > 0 and now.low >= 0:
@@ -159,6 +197,7 @@ def _growth(name: str, now: _Amount, before: _Amount) -> dict[str, Any]:
         )
     return {
         "segment": name.removesuffix("Member"),
+        "name": _spaced(name.removesuffix("Member").removesuffix("Segment")),
         "revenue": format(now.value, "f"),
         "shown_revenue": format_value(now.value, "USD"),
         "growth": format(growth.value, "f") if growth else None,

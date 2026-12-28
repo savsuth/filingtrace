@@ -13,9 +13,16 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from tests.integration.helpers import scalar
-from weekly_intel.llm.gateway import ModelGateway, ModelOutputError, ModelReply, ModelRequest
+from weekly_intel.llm.gateway import (
+    ModelGateway,
+    ModelOutputError,
+    ModelReply,
+    ModelRequest,
+    ModelUnavailableError,
+)
 from weekly_intel.pipeline import Pipeline, last_full_week
 from weekly_intel.publish.basis import describe, warnings
+from weekly_intel.publish.claims import SECTIONS, SECTIONS_BEFORE_COMPARISON, outline
 
 pytestmark = pytest.mark.db
 
@@ -64,7 +71,36 @@ def test_the_same_week_and_content_is_published_once(computed: Pipeline) -> None
 def test_a_week_without_filings_says_so(computed: Pipeline) -> None:
     briefing = computed.briefing(date(2026, 7, 6))
 
-    assert "No filings were accepted this week." in briefing.markdown
+    assert "A quiet week: no covered company filed a report" in briefing.markdown
+    assert briefing.markdown.count("Nothing new this week.") >= 5
+    assert "] " in briefing.markdown.split("## 9. What to monitor next week")[1]
+    # Nothing is retold: no figure of an earlier quarter comes back as news.
+    assert "## 3. Company-by-company changes\n\nNothing new this week." in briefing.markdown
+
+
+def test_a_busy_week_covers_the_nine_parts_in_order(computed: Pipeline) -> None:
+    briefing = computed.briefing(WEEK)
+
+    titles = [line for line in briefing.markdown.splitlines() if line.startswith("## ")]
+    assert titles[:9] == [f"## {n}. {t}" for n, t in SECTIONS.items()]
+
+
+def test_a_hypothesis_written_later_is_not_in_an_earlier_week(computed: Pipeline) -> None:
+    """Dogwood's was written on 1 October 2025; its evidence from before then is stored too."""
+    earlier = computed.briefing(date(2025, 9, 22)).markdown
+    later = computed.briefing(date(2025, 9, 29)).markdown
+
+    assert "Dogwood Software (synthetic) earns an operating margin above" not in earlier
+    assert "Dogwood Software (synthetic) earns an operating margin above" in later
+
+
+def test_a_briefing_keeps_the_titles_it_was_written_for() -> None:
+    new: dict[str, Any] = {"filings": [1], "trends": [], "comparison": None}
+    before = outline({"filings": [1], "trends": []})
+
+    assert [t for _, t, _ in outline(new)] == list(SECTIONS.values())
+    assert [t for _, t, _ in before] == list(SECTIONS_BEFORE_COMPARISON.values())
+    assert outline({"filings": [1]})[3][2] != before[3][2]
 
 
 def test_an_unreadable_filing_is_reported_as_missing(computed: Pipeline) -> None:
@@ -217,7 +253,7 @@ def test_supported_claims_are_stored_and_the_rest_dropped(computed: Pipeline) ->
             ),
             {"b": briefing.id},
         ).one()
-    assert tuple(call) == ("claude-opus-5-6", "test-double", "synthesis/4", True, 100, 1)
+    assert tuple(call) == ("claude-opus-5-6", "test-double", "synthesis/5", True, 100, 1)
 
     again = computed.briefing(WEEK, gateway=gateway)
     assert again.id == briefing.id
@@ -238,6 +274,43 @@ def test_an_unusable_answer_publishes_nothing(computed: Pipeline, stop: str) -> 
         )
 
     assert scalar(computed.engine, count) == before
+
+
+def test_a_schema_failure_is_asked_once_more(computed: Pipeline) -> None:
+    calls: list[str] = []
+
+    def answer(_: ModelRequest) -> ModelReply:
+        calls.append("schema_enforcement_failed" if not calls else "end_turn")
+        return ModelReply("test-double", calls[-1], '{"claims": []}', 1, 1)
+
+    briefing = computed.briefing(
+        date(2026, 8, 3), gateway=ModelGateway(computed.engine, answer, simulated=True)
+    )
+
+    assert calls == ["schema_enforcement_failed", "end_turn"]
+    assert "SIMULATED MODEL OUTPUT" in briefing.markdown
+
+
+def test_a_failed_repair_keeps_the_claims_that_passed(computed: Pipeline) -> None:
+    def write(sheet: dict[str, Any], _: int) -> list[dict[str, Any]]:
+        return [
+            claim(sheet, "At {now}, demand may be changing."),
+            claim(sheet, "It may reach 99.9% soon."),
+        ]
+
+    double = Double(write)
+
+    def answer(request: ModelRequest) -> ModelReply:
+        if double.requests:
+            raise ModelUnavailableError("the Anthropic API answered 529")
+        return double(request)
+
+    briefing = computed.briefing(
+        OTHER_WEEK, gateway=ModelGateway(computed.engine, answer, simulated=True)
+    )
+
+    assert "demand may be changing" in briefing.markdown
+    assert "1 claim(s) dropped" in briefing.markdown
 
 
 def test_the_database_refuses_a_fact_written_by_a_model(computed: Pipeline) -> None:

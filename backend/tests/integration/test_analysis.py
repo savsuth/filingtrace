@@ -361,6 +361,8 @@ def test_a_restatement_changes_the_evaluation_it_should(fresh: Pipeline) -> None
 
 def test_an_edited_hypothesis_is_refused(fresh: Pipeline) -> None:
     fresh.ingest(filings(fresh), today=date(2025, 5, 31))
+    fresh.extract()
+    fresh.compute()
     fresh.review_hypotheses()
     path = fresh.config_dir / "hypotheses.yaml"
     path.write_text(path.read_text().replace("confirm_after: 8", "confirm_after: 2", 1))
