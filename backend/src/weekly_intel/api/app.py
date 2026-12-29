@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,7 +16,7 @@ from starlette.exceptions import HTTPException
 from weekly_intel import __version__
 from weekly_intel.api.routes import router as product_router
 from weekly_intel.api.schemas import Health, Problem, Readiness
-from weekly_intel.db.session import create_db_engine
+from weekly_intel.db.session import MAX_CONNECTIONS, create_db_engine
 from weekly_intel.settings import Settings, load_settings
 
 router = APIRouter(prefix="/api/v1", tags=["health"])
@@ -76,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
     )
     app.state.engine = engine
+    app.state.turns = asyncio.Semaphore(MAX_CONNECTIONS)
     app.state.reports_dir = settings.data_dir / "reports"
     app.add_exception_handler(HTTPException, problem)
     app.include_router(router)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import ASGITransport, AsyncClient
 
 from tests.integration.helpers import API, role_engine
 from weekly_intel.api.app import create_app
@@ -292,6 +294,20 @@ def test_an_open_hypothesis_says_what_would_settle_it(client: TestClient) -> Non
     assert growth["supporting"]
     assert "would confirm it" in growth["strengthened_by"]
     assert "would reject it" in growth["invalidated_by"]
-    assert "Not an announced date." in growth["next_observation"]
+    assert "not an announced date." in growth["next_observation"]
     settled = next(h for h in found.values() if h["status"] in ("confirmed", "rejected"))
     assert settled["next_observation"] is None
+
+
+def test_many_pages_at_once_all_get_an_answer(client: TestClient) -> None:
+    """More requests than database connections and worker threads together. They once waited for
+    a connection in the threads that the requests holding one needed to finish."""
+
+    async def together() -> list[int]:
+        transport = ASGITransport(app=client.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as many:
+            path = "/api/v1/companies/ZALDR/validation"
+            answers = await asyncio.gather(*(many.get(path) for _ in range(120)))
+        return [answer.status_code for answer in answers]
+
+    assert asyncio.run(together()) == [200] * 120

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from datetime import date
 from pathlib import Path as PathOnDisk
 from typing import Annotated, Any
@@ -20,7 +20,14 @@ NOT_FOUND: dict[int | str, dict[str, Any]] = {
 router = APIRouter(prefix="/api/v1")
 
 
-def snapshot(request: Request) -> Generator[Connection]:
+async def turn(request: Request) -> AsyncGenerator[None]:
+    """Wait for a database connection to be free without holding a thread. The requests that
+    have one need a thread to finish and give it back."""
+    async with request.app.state.turns:
+        yield
+
+
+def snapshot(request: Request, _: Annotated[None, Depends(turn)]) -> Generator[Connection]:
     """One read-only snapshot per request, so its parts cannot disagree."""
     engine: Engine = request.app.state.engine
     options = {"isolation_level": "REPEATABLE READ", "postgresql_readonly": True}
