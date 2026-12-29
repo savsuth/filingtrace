@@ -29,9 +29,9 @@ export default async function Briefing({ params }: Props) {
       >
         Revision {briefing.revision}, published {formatDate(briefing.published_at)}.{" "}
         {call === null
-          ? "Written by code from stored figures, without AI."
+          ? "Written from stored figures by fixed rules, without AI."
           : `Interpretations by ${call.model_returned} (prompt ${call.prompt_version}). ` +
-            `The validator dropped ${briefing.dropped_claims} claims.`}
+            `The validator dropped ${briefing.dropped_claims} ${briefing.dropped_claims === 1 ? "claim" : "claims"}.`}
       </PageHeader>
       {call?.simulated && (
         <Notice warn>
@@ -43,8 +43,8 @@ export default async function Briefing({ params }: Props) {
       {briefing.is_provisional && (
         <Notice>
           <p>
-            <strong>Provisional.</strong> Some extraction rules are not yet confirmed against real
-            filings, or the build was not verified.
+            <strong>Provisional.</strong> Some rules for reading filings are still under review, or
+            the software build is not a verified release.
           </p>
         </Notice>
       )}

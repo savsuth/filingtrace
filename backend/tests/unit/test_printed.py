@@ -256,7 +256,8 @@ def test_a_difference_of_two_rates_is_in_percentage_points() -> None:
         "The gap was 39.5 percentage points.", cites=[], figures=["growth_gap Q3 FY2026"], **READING
     )
     one = replace(company(), cells=gap)
-    assert check_note(given, {}, replace(one, differences=frozenset({"growth_gap"}))) == ("M8",)
+    points = {("growth_gap", "Q3 FY2026"): Cell(Decimal("0.395"), "points", "M8")}
+    assert check_note(given, {}, replace(one, cells=points)) == ("M8",)
     with pytest.raises(NotesError, match=r"do not show 39\.5 percentage points"):
         check_note(given, {}, one)
 

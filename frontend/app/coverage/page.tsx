@@ -144,7 +144,10 @@ export default async function Coverage() {
         </>
       )}
       {awaiting.length > 0 && (
-        <Panel title={`Awaiting filings (${awaiting.length})`}>
+        <Panel
+          title={`Peers not covered (${awaiting.length})`}
+          note="Peer groups name these companies, but no filing of theirs is stored. No comparison includes them."
+        >
           <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             {awaiting.map((row) => (
               <li key={row.ticker}>

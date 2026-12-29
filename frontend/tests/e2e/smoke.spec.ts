@@ -5,12 +5,12 @@ import { expect, test } from "@playwright/test";
 test("overview shows persisted data and says it is synthetic", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page).toHaveTitle("weekly-intel");
+  await expect(page).toHaveTitle("Weekly Intel");
   await expect(page.getByTestId("synthetic-banner")).toBeVisible();
   await expect(page.getByTestId("data-status")).toHaveText(
-    "6 of 6 companies have data, from 40 filings.",
+    "6 companies covered, from 40 filings.",
   );
-  await expect(page.getByText("2 filings from 2 companies, of 6 covered.")).toBeVisible();
+  await expect(page.getByText("2 filings from 2 of the 6 companies covered.")).toBeVisible();
   // Guards the Tailwind CSS pipeline: `page-grid` must compile to a real style.
   await expect(page.locator("main")).toHaveCSS("display", "grid");
 });
@@ -43,7 +43,7 @@ test("a figure no filing confirms says so, and no figure looks confirmed", async
   await page.goto("/peers?metric=operating_margin");
   await page.getByRole("link", { name: "24.0%" }).first().click();
   await expect(page.getByRole("note").filter({ hasText: "Before relying" })).toContainText(
-    "Not matched to a printed statement of a real filing",
+    "Not matched to a printed filing",
   );
 
   await page.goto("/companies/ZALDR");
@@ -87,10 +87,10 @@ test("simulated interpretations are labelled as such", async ({ page }) => {
 test("a briefing says what it rests on and what could change it", async ({ page }) => {
   await page.goto("/briefings/2026-12-14");
   await expect(page.getByRole("note").filter({ hasText: "Incomplete evidence." })).toContainText(
-    "1 stored report(s) could not be used (ZELMS)",
+    "1 stored report could not be used (ZELMS)",
   );
   await expect(page.getByRole("heading", { name: "What this briefing rests on" })).toBeVisible();
-  await expect(page.getByText("agreeing with invented statements").first()).toBeVisible();
+  await expect(page.getByText("matched to invented statements").first()).toBeVisible();
 });
 
 test("the briefing downloads as the stored Markdown", async ({ request }) => {
@@ -145,7 +145,7 @@ test("the six companies are read side by side, with what cannot be compared", as
   await page.getByRole("link", { name: "Read the comparison" }).click();
 
   await expect(page.getByTestId("consolidated-status")).toContainText("6 of 6 companies have data");
-  await expect(page.getByText("Opposite moves").first()).toBeVisible();
+  await expect(page.getByText("Measures differ").first()).toBeVisible();
   await expect(page.getByText("Not measured").first()).toBeVisible();
   const table = page.getByTestId("comparison-table");
   const grossMargin = table.getByRole("row", { name: /^Gross margin / });
@@ -170,7 +170,7 @@ test("a hypothesis shows both sides and what would settle it", async ({ page }) 
   await expect(open).toContainText("Supporting evidence");
   await expect(open).toContainText("Contradicting evidence");
   await expect(open).toContainText("would reject it");
-  await expect(open).toContainText("Not an announced date.");
+  await expect(open).toContainText("not an announced date.");
 });
 
 test("hypotheses and coverage come from the database", async ({ page }) => {

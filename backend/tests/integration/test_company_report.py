@@ -349,10 +349,13 @@ def test_a_bank_s_report_has_banking_figures_and_says_what_is_missing(bench: Ben
     for name in ("Net interest income", "Efficiency ratio", "Deposits"):
         assert f"| {name} | " in found.markdown
     cash, words, later = (found.written.sections[n - 1] for n in (4, 6, 10))
-    assert (cash.tables, cash.missing) == ((), "These measures do not apply to this company.")
+    assert (cash.tables, cash.missing) == (
+        (),
+        "Operating cash flow and capital expenditure are not meaningful measures for a bank.",
+    )
     assert words.missing
     assert "has not been read" in words.missing
-    assert any("Not an announced date." in s.text for s in later.statements)
+    assert any("not an announced date." in s.text for s in later.statements)
     said = [s for section in found.written.sections for s in section.statements]
     assert [p for s in said for p in style_problems(s.text, s.label)] == []
 

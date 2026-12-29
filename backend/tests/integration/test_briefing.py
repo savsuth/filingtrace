@@ -121,15 +121,15 @@ def test_the_briefing_says_what_it_rests_on(computed: Pipeline) -> None:
     computed.validate(computed.config_dir.parent / "filings")
     after = computed.briefing(WEEK)
 
-    assert "ZELMS: no figure was checked against a printed statement." in before.markdown
+    assert "ZALDR, ZBRCH, ZCEDR, ZDOGW, ZELMS and ZFIRB: no figure was checked" in before.markdown
     assert after.revision == before.revision + 1  # a new conclusion is new content
     top, _, rest = after.markdown.partition("## 1.")
     assert "Incomplete evidence" in top
-    assert "1 stored report(s) could not be used (ZELMS)" in top
+    assert "1 stored report could not be used (ZELMS)" in top
     basis = rest.partition("## What this briefing rests on")[2]
     assert "Elm Systems (synthetic): the 10-Q for the period ended 2026-07-31 is not read" in basis
-    assert "Birch Silicon (synthetic): the 10-Q for the period ended 2026-05-02 was read" in basis
-    assert "ZALDR: 23 figure(s) agreeing with invented statements." in basis
+    assert "were left unread in 1 report: Birch Silicon (synthetic) 1." in basis
+    assert "23 figures matched to invented statements" in basis
     assert "validated against" not in basis
 
 
@@ -149,9 +149,10 @@ def test_quarters_companies_and_contradictions_are_disclosed() -> None:
     ]
     assert describe(basis) == [
         "BBB: no report is stored for Q2 FY2026.",
-        "BBB: 1 figure(s) contradicted by the printed statement (net income); "
-        "1 figure(s) validated against printed statements.",
-        "Nothing is stored for AAA.",
+        "BBB: 1 figure unresolved, because the printed statement differs (net income); "
+        "1 figure human reviewed.",
+        "The peer groups also name 1 company without stored reports (AAA). "
+        "No comparison includes them.",
     ]
 
 
@@ -169,7 +170,7 @@ def test_a_quarter_nobody_filed_is_named(fresh: Pipeline) -> None:
     markdown = fresh.briefing(WEEK).markdown
     assert "Reports are missing between others already stored (ZALDR)" in markdown
     assert "ZALDR: no report is stored for Q2 FY2025." in markdown
-    assert "Nothing is stored for ZBRCH, ZCEDR, ZDOGW, ZELMS, ZFIRB." in markdown
+    assert "without stored reports (ZBRCH, ZCEDR, ZDOGW, ZELMS, ZFIRB)." in markdown
 
 
 def test_a_week_starts_on_a_monday(computed: Pipeline) -> None:
@@ -243,7 +244,7 @@ def test_supported_claims_are_stored_and_the_rest_dropped(computed: Pipeline) ->
     assert "99.9%" not in briefing.markdown
     assert "Repaired: " in briefing.markdown
     assert "SIMULATED MODEL OUTPUT" in briefing.markdown
-    assert "1 claim(s) dropped" in briefing.markdown
+    assert "1 claim dropped" in briefing.markdown
     with computed.engine.connect() as connection:
         call = connection.execute(
             text(
@@ -310,7 +311,7 @@ def test_a_failed_repair_keeps_the_claims_that_passed(computed: Pipeline) -> Non
     )
 
     assert "demand may be changing" in briefing.markdown
-    assert "1 claim(s) dropped" in briefing.markdown
+    assert "1 claim dropped" in briefing.markdown
 
 
 def test_the_database_refuses_a_fact_written_by_a_model(computed: Pipeline) -> None:

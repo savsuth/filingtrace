@@ -11,6 +11,7 @@ import pytest
 from tests.conftest import REPO_DIR
 from weekly_intel.analyze.config import SignalRule, load_metrics
 from weekly_intel.db.vintage import Basis, Filed, basis, divided, mixed, vintage
+from weekly_intel.publish.claims import _contradictions  # pyright: ignore[reportPrivateUsage]
 from weekly_intel.publish.trends import breadth, group_trends, movement
 
 METRICS = {m.key: m for m in load_metrics(REPO_DIR / "config").metrics}
@@ -189,3 +190,27 @@ def test_a_difference_is_held_to_zero() -> None:
     assert found is not None
     assert (found["moved"], found["tone"], found["before"]) == ("up", "negative", None)
     assert movement("A", {NOW: {key: row(key, NOW, None, 1)}}, NOW, INVENTORY, METRICS[key]) is None
+
+
+def test_contradicting_evidence_cites_every_figure_it_states() -> None:
+    def signal(name: str, tone: str, now: str, before: str) -> dict[str, Any]:
+        return {
+            "ticker": "A",
+            "name": name,
+            "tone": tone,
+            "against": "year_ago",
+            "now": {"evidence": f"{now}-id", "shown": now},
+            "before": {"evidence": f"{before}-id", "shown": before},
+        }
+
+    signals = [
+        signal("Free cash flow margin", "negative", "-5.5%", "2.1%"),
+        signal("Operating margin", "positive", "33.6%", "29.5%"),
+    ]
+    found = _contradictions({"signals": signals, "trends": [], "hypotheses": []}, {"A": "Alder"})
+
+    assert [s.text for s in found] == [
+        "Alder: Free cash flow margin moved to -5.5%. Pointing the other way: "
+        "Operating margin 33.6%, from 29.5% a year earlier."
+    ]
+    assert {"-5.5%-id", "33.6%-id", "29.5%-id"} <= set(found[0].evidence)

@@ -23,7 +23,7 @@ from weekly_intel.publish.crosscompany import CrossCompany, cross_company
 from weekly_intel.publish.factsheet import median, metric_values, next_report
 from weekly_intel.publish.format import format_value
 from weekly_intel.publish.segments import segment_growth
-from weekly_intel.reason.hypotheses import bearing, outlook
+from weekly_intel.reason.hypotheses import bearing, explained, outlook
 from weekly_intel.validate.crosscheck import QUARTERS
 
 Row = Mapping[str, Any]
@@ -78,7 +78,7 @@ def definition(metric: Metric) -> schemas.MetricDefinition:
         key=metric.key,
         name=metric.name,
         category=metric.category,
-        unit=metric.unit,
+        unit=metric.shown_unit,
         formula=metric.formula,
     )
 
@@ -160,7 +160,7 @@ _POINT = (
 )
 
 
-def _point(row: Row) -> schemas.MetricPoint:
+def _point(row: Row, metric: Metric) -> schemas.MetricPoint:
     return schemas.MetricPoint(
         quarter=_quarter(row),
         period_end=row["end_date"],
@@ -170,7 +170,7 @@ def _point(row: Row) -> schemas.MetricPoint:
         value=_exact(row["value"]),
         value_low=_exact(row["value_low"]),
         value_high=_exact(row["value_high"]),
-        shown=None if row["value"] is None else format_value(row["value"], row["unit"]),
+        shown=None if row["value"] is None else format_value(row["value"], metric.shown_unit),
         evidence_id=f"M{row['id']}",
     )
 
@@ -187,9 +187,12 @@ def metric_series(connection: Connection, ticker: str) -> list[schemas.MetricSer
         "ORDER BY p.end_date",
         t=ticker.upper(),
     )
+    known = {m.key: m for m in config.metrics}
     points: dict[str, list[schemas.MetricPoint]] = {}
     for row in rows:
-        points.setdefault(row["metric_key"], []).append(_point(row))
+        if row["metric_key"] in known:
+            point = _point(row, known[row["metric_key"]])
+            points.setdefault(row["metric_key"], []).append(point)
     return [
         schemas.MetricSeries(metric=definition(m), points=points[m.key])
         for m in config.metrics
@@ -274,12 +277,12 @@ def compare(
         calendar_quarter=quarter,
         quarters=quarters,
         median=_exact(middle),
-        shown_median=None if middle is None else format_value(middle, metric.unit),
+        shown_median=None if middle is None else format_value(middle, metric.shown_unit),
         rows=[
             schemas.PeerRow(
                 ticker=t,
                 name=names[t],
-                point=_point(chosen[t]) if t in chosen else None,
+                point=_point(chosen[t], metric) if t in chosen else None,
                 limit=limit.why if (limit := limits[t]) else None,
                 ranked=t in ranked,
             )
@@ -288,7 +291,8 @@ def compare(
         history_quarters=shown,
         history=[
             schemas.PeerHistory(
-                ticker=t, points=[_point(at[t, q]) if (t, q) in at else None for q in shown]
+                ticker=t,
+                points=[_point(at[t, q], metric) if (t, q) in at else None for q in shown],
             )
             for t in ordered
         ],
@@ -484,9 +488,11 @@ def hypotheses(connection: Connection, event_id: int | None = None) -> list[sche
         e=event_id,
     )
     config = metrics_config(connection)
+    measures = {m.key: m for m in config.metrics} if config else {}
     grouped: dict[int, list[Row]] = {}
     for row in rows:
-        grouped.setdefault(row["id"], []).append(row)
+        said = explained(row["explanation"], measures.get(row["metric_key"]))
+        grouped.setdefault(row["id"], []).append({**row, "explanation": said})
     return [_hypothesis(connection, config, events) for events in grouped.values()]
 
 
@@ -501,7 +507,9 @@ def _hypothesis(
         known = config.metrics if config else ()
         metric = next((m for m in known if m.key == rule["metric"]), None)
         limit = (
-            format_value(Decimal(rule["threshold"]), metric.unit) if metric else rule["threshold"]
+            format_value(Decimal(rule["threshold"]), metric.shown_unit)
+            if metric
+            else rule["threshold"]
         )
         return f"{metric.name if metric else rule['metric']} {rule['comparison']} {limit}"
 
@@ -802,6 +810,7 @@ def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvi
     config = metrics_config(connection, row["run_id"])
     if config is None:  # impossible while a metrics run needs a snapshot
         raise LookupError(f"metric value {identity} has no configuration")
+    metric = config.metric(row["metric_key"])
     inputs = _rows(
         connection,
         "SELECT i.alias, k.key AS concept, k.unit_kind, i.value, i.fact_id, i.calculation_id, "
@@ -828,8 +837,8 @@ def _metric_evidence(connection: Connection, identity: int) -> schemas.MetricEvi
     checked = validations(connection, row["ticker"])
     return schemas.MetricEvidence(
         ticker=row["ticker"],
-        metric=definition(config.metric(row["metric_key"])),
-        point=_point(row),
+        metric=definition(metric),
+        point=_point(row, metric),
         engine_version=row["engine_version"],
         is_current=row["is_current"],
         validation=checked.get(row["metric_key"]),
@@ -881,17 +890,21 @@ def _limitations(
         {i["concept"].replace("_", " ") for i in inputs if not _matched(checked.get(i["concept"]))}
     )
     if unchecked:
+        found.append(f"Not matched to a printed filing: {', '.join(unchecked)}.")
+
+    def named(chosen: Iterable[Row]) -> str:
+        quarters: dict[str, list[str]] = {}
+        for i in chosen:
+            quarters.setdefault(i["concept"].replace("_", " "), []).append(_quarter(i))
+        return ", ".join(f"{concept} ({', '.join(q)})" for concept, q in quarters.items())
+
+    if derived := [i for i in inputs if i["calculation_id"]]:
         found.append(
-            f"Not matched to a printed statement of a real filing: {', '.join(unchecked)}."
+            "Calculated as one reported period less another, because no filing states the quarter "
+            f"on its own: {named(derived)}."
         )
-    derived = [i["alias"] for i in inputs if i["calculation_id"]]
-    if derived:
-        found.append(
-            f"No filing states {', '.join(derived)}: each is one reported period less another."
-        )
-    restated = [alias for alias, facts in sources.items() if any(f.original for f in facts)]
-    if restated:
-        found.append(f"Uses restated amounts, not the ones first reported: {', '.join(restated)}.")
+    if restated := [i for i in inputs if any(f.original for f in sources[i["alias"]])]:
+        found.append(f"Uses restated amounts, not the ones first reported: {named(restated)}.")
     return found
 
 

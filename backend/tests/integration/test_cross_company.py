@@ -5,7 +5,7 @@ This proves how the comparison works. It says nothing about any real company.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -83,6 +83,43 @@ def test_the_comparison_can_be_made_again_for_an_earlier_day(computed: Pipeline)
     assert earlier.calendar_quarter is not None
     assert now.calendar_quarter is not None
     assert earlier.calendar_quarter < now.calendar_quarter
+
+
+def test_a_value_waits_for_the_last_filing_it_needs(computed: Pipeline) -> None:
+    """A quarter can be covered by a filing while a figure for it was only filed later."""
+    with computed.engine.connect() as connection:
+        accepted = connection.execute(
+            text("SELECT accepted_at FROM filing ORDER BY accepted_at")
+        ).scalars()
+        used: dict[int, list[tuple[int, int, int, str, str]]] = {}
+        for metric, *fact in connection.execute(
+            text(
+                "SELECT i.metric_value_id, f.concept_id, f.period_id, f.dimension_set_id, "
+                "f.unit, f.value::text FROM metric_input i "
+                "LEFT JOIN calculation_input ci ON ci.calculation_id = i.calculation_id "
+                "JOIN fact f ON f.id = coalesce(i.fact_id, ci.fact_id)"
+            )
+        ):
+            used.setdefault(metric, []).append(tuple(fact))
+        first: dict[tuple[int, int, int, str, str], datetime] = {}
+        for *fact, at in connection.execute(
+            text(
+                "SELECT f.concept_id, f.period_id, f.dimension_set_id, f.unit, f.value::text, "
+                "g.accepted_at, f.company_id FROM fact f JOIN filing g ON g.id = f.filing_id "
+                "ORDER BY g.accepted_at DESC"
+            )
+        ).columns(0, 1, 2, 3, 4, 5):
+            first[tuple(fact)] = at
+        waiting = 0
+        for end in [at + timedelta(seconds=1) for at in accepted]:
+            for quarters in metric_values(connection, end).values():
+                for value in (v for metrics in quarters.values() for v in metrics.values()):
+                    if value["state"] == "present":
+                        assert all(first[fact] < end for fact in used[value["id"]])
+                    elif value["reason"] == "an input was first filed later":
+                        assert value["value"] is None
+                        waiting += 1
+    assert waiting > 0
 
 
 def test_the_companies_part_ways_and_every_side_is_named(computed: Pipeline) -> None:

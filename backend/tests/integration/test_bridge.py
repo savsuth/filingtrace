@@ -668,9 +668,9 @@ def test_six_companies_from_one_collection_to_validated_figures(
 
     briefing = transcribed.briefing(last_full_week(TODAY))
     basis = briefing.markdown.partition("## What this briefing rests on")[2]
-    assert basis.count("3 reports for periods ended") == len(CAST)
+    assert f"hold no amounts were left unread in {3 * len(CAST)} reports" in basis
     assert "not read" not in basis
-    assert "contradicted" not in basis
+    assert "unresolved" not in basis
 
     # Everything again: the same packages, facts, figures, conclusions and briefing.
     before = row_counts(real)

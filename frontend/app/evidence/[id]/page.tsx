@@ -15,6 +15,7 @@ import {
   validationReason,
   formatDate,
   formulaInWords,
+  groupInWords,
   nameInWords,
   stateLabel,
 } from "@/components/page";
@@ -102,7 +103,7 @@ function MetricView({ evidence }: { evidence: Schemas["MetricEvidence"] }) {
               key={group}
               href={`/peers?group=${group}&metric=${metric.key}&quarter=${point.calendar_quarter}`}
             >
-              Compare with {group.replaceAll("_", " ")}
+              Compare with {groupInWords(group)}
             </TextLink>
           ))}
         </span>

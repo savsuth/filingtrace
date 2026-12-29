@@ -28,7 +28,7 @@ limits:
   - companies: [JPM]
     measures: [revenue, revenue_growth_yoy, revenue_growth_qoq, revenue_growth_2y, revenue_growth_3y]
     use: limited
-    why: A bank's revenue is net of its interest expense, so it is another measure than sales.
+    why: A bank's revenue is net of its interest expense, so it does not compare directly with other companies' sales.
   - companies: [JPM]
     measures: [net_margin]
     use: excluded
@@ -40,7 +40,7 @@ limits:
   - companies: [AMZN]
     measures: [research_and_development, rnd_intensity]
     use: excluded
-    why: Amazon reports technology and infrastructure expense, which holds more than research and development.
+    why: Amazon reports technology and infrastructure expense, which covers more than research and development.
   - companies: [AMZN]
     measures: [capital_expenditure, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
     use: limited
@@ -48,7 +48,7 @@ limits:
   - companies: [NVDA, MSFT, AMZN, ORCL]
     measures: [cash_and_equivalents, net_debt]
     use: limited
-    why: Cash and equivalents leave out marketable securities, so the money at hand is larger and the net debt smaller than shown.
+    why: Cash and equivalents leave out marketable securities, so liquidity is higher and net debt lower than shown.
   - companies: [MSFT, ORCL]
     measures: [capital_expenditure, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
     use: limited
@@ -113,7 +113,7 @@ themes:
 # Figures of one company that pull against each other. Each names the way a signal must move.
 tensions:
   - {key: investment_without_growth, statement: "Capital expenditure is outgrowing revenue while revenue growth slows", when: {capex_growth_gap_yoy: up, revenue_growth_yoy: down}}
-  - {key: investment_ahead_of_cash, statement: "Capital expenditure is outgrowing revenue while free cash flow takes a smaller share of revenue", when: {capex_growth_gap_yoy: up, free_cash_flow_margin_ttm: down}}
+  - {key: investment_ahead_of_cash, statement: "Capital expenditure is outgrowing revenue while the free cash flow margin narrows", when: {capex_growth_gap_yoy: up, free_cash_flow_margin_ttm: down}}
   - {key: profit_ahead_of_cash, statement: "Net margin is wider than a year ago while operating cash flow falls behind net income", when: {net_margin: up, cash_conversion_ttm: down}}
   - {key: sales_ahead_of_collection, statement: "Receivables are outgrowing revenue while operating cash flow falls behind net income", when: {receivables_growth_gap_yoy: up, cash_conversion_ttm: down}}
   - {key: stock_ahead_of_sales, statement: "Inventory is outgrowing revenue while revenue growth slows", when: {inventory_growth_gap_yoy: up, revenue_growth_yoy: down}}

@@ -103,7 +103,7 @@ def segment_growth(connection: Connection, filing_id: int) -> dict[str, Any] | N
     for parts, total, when in ((now, total_now, "this"), (before, total_before, "last")):
         problem = _add_up(parts, total)
         if problem:
-            return {**result, "withheld": f"{when} year's segments {problem}"}
+            return {**result, "withheld": f"{when} year's segments, as tagged, {problem}"}
     result["segments"] = sorted(
         (_growth(name, now[name], before[name]) for name in now),
         key=lambda s: (-Decimal(s["revenue"]), s["segment"]),
@@ -179,12 +179,12 @@ def _add_up(parts: Mapping[str, _Amount], total: _Amount | None) -> str | None:
         return None
     whole = sum((p.value for p in parts.values()), Decimal())
     return (
-        f"add up to {format_value(whole, 'USD')}, not to the reported "
+        f"add up to {format_value(whole, 'USD')}, which does not match reported revenue of "
         f"{format_value(total.value, 'USD')}"
     )
 
 
-def _spaced(name: str) -> str:
+def spaced(name: str) -> str:
     """``ComputeAndNetworking`` as words. The tag is the only name a filing's data gives."""
     words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
     return re.sub(r"\bAnd\b", "and", words)
@@ -198,7 +198,7 @@ def _growth(name: str, now: _Amount, before: _Amount) -> dict[str, Any]:
         )
     return {
         "segment": name.removesuffix("Member"),
-        "name": _spaced(name.removesuffix("Member").removesuffix("Segment")),
+        "name": spaced(name.removesuffix("Member").removesuffix("Segment")),
         "revenue": format(now.value, "f"),
         "shown_revenue": format_value(now.value, "USD"),
         "growth": format(growth.value, "f") if growth else None,

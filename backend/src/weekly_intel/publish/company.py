@@ -34,7 +34,7 @@ from weekly_intel.publish.crosscompany import Move, measured, moves_at, tensions
 from weekly_intel.publish.editorial import sentences, style_problems
 from weekly_intel.publish.factsheet import hypothesis_states, metric_values, next_report
 from weekly_intel.publish.format import format_change, format_value
-from weekly_intel.publish.segments import segment_growth
+from weekly_intel.publish.segments import segment_growth, spaced
 from weekly_intel.reason.synthesis import ADVICE, CERTAIN, NUMBER_WORDS, numbers
 from weekly_intel.validate.config import Evidence, ValidationRules
 from weekly_intel.validate.crosscheck import (
@@ -119,11 +119,12 @@ _SPOKEN = {
 }
 # Why a section is short, for a company whose filings nobody has read in words.
 _UNREAD = {
-    6: "Management's commentary is missing: the text of these filings has not been read.",
-    8: "Risks described in words are missing: the text of these filings has not been read.",
+    6: "Management's commentary is not covered, because the text of these filings has not been "
+    "read.",
+    8: "The risk factors in the filings are not covered, because their text has not been read.",
 }
 _EMPTY = {
-    4: "These measures do not apply to this company.",
+    4: "Operating cash flow and capital expenditure are not meaningful measures for a bank.",
     7: "No measure moved past its threshold in the latest quarter.",
     9: "No later filing changed an amount.",
 }
@@ -330,8 +331,6 @@ class Company:
     printed: frozenset[str]
     """The evidence ids whose amounts a transcribed statement prints, or that are calculated
     from such amounts only."""
-    differences: frozenset[str] = frozenset()
-    """The metrics that subtract one ratio from another: their unit is percentage points."""
 
     def usable(self, key: str) -> str | None:
         """Why the figure may not be shown, or None."""
@@ -367,9 +366,6 @@ WHERE i.company_id = :c AND m.ended_change_set_id IS NULL AND m.value IS NOT NUL
 """
 
 
-_DIFFERENCE = re.compile(r"/ \w+(?:\[-\d\])? - \w+(?:\[-\d\])? /")
-
-
 def read_company(
     connection: Connection,
     ticker: str,
@@ -391,7 +387,7 @@ def read_company(
         c.key: {"monetary": "USD", "per_share": "USD/share", "shares": "shares"}[c.unit_kind]
         for c in config.canonical_concepts
     }
-    units |= {m.key: m.unit for m in config.metrics}
+    units |= {m.key: m.shown_unit for m in config.metrics}
     names = {c.key: c.name for c in config.canonical_concepts}
     names |= {m.key: m.name for m in config.metrics}
     cells: dict[tuple[str, str], Cell] = {}
@@ -444,7 +440,6 @@ def read_company(
         },
         tuple(checks),
         frozenset(printed),
-        frozenset(m.key for m in config.metrics if _DIFFERENCE.search(m.formula)),
     )
 
 
@@ -559,8 +554,6 @@ def check_note(note: Note, pages: Mapping[str, str], company: Company) -> tuple[
         if cell is None or company.usable(key) is not None:
             raise NotesError(f"{problem}: {named!r} is not a usable stored figure")
         allowed |= _numbers(cell.shown) | _numbers(quarter)
-        if key in company.differences:
-            allowed.add(cell.shown.replace("%", " percentage points"))
         evidence.append(cell.evidence)
     for quarter, year in _PERIOD.findall(note.text):
         if (quarter, year) not in periods and not any(
@@ -621,7 +614,8 @@ def _shown(company: Company, key: str, quarter: str) -> ReportCell:
         return ReportCell(shown="n/a")
     if company.usable(key) is not None:
         return ReportCell(shown=_REVIEW)
-    return ReportCell(shown=cell.shown, evidence=cell.evidence)
+    shown = cell.shown.replace(" percentage points", " pp")  # a table has no room for the words
+    return ReportCell(shown=shown, evidence=cell.evidence)
 
 
 def _kept(company: Company, keys: Sequence[str]) -> list[str]:
@@ -823,8 +817,11 @@ def _annual(connection: Connection, company: Company, config: MetricsConfig) -> 
     )
 
 
-def _filed(value: Decimal, unit: str) -> str:
-    """An amount as statements print it: "$1,363 million", or as filed if it is no dollar amount."""
+def _filed(value: Decimal, unit: str, *, is_rate: bool) -> str:
+    """An amount as statements print it: "$1,363 million", or as filed if it is no dollar amount.
+    A rate is filed as a fraction and printed as a percentage."""
+    if unit == "xbrli:pure" and is_rate:
+        return f"{(value * 100).normalize():f}%"
     if unit != "iso4217:USD":
         name = {"xbrli:pure": "", "xbrli:shares": " shares"}.get(unit, f" ({unit})")
         return f"{value:,f}{name}"
@@ -864,9 +861,10 @@ def _changes(connection: Connection, company: Company) -> tuple[list[_Changed], 
             {"f": r.after.fact_id},
         ).one()
         old, new = filing[r.before.filing_id], filing[r.after.filing_id]
-        words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", concept).lower()
+        words = spaced(concept).lower()
         when = f"for {_day(start)} to {_day(end)}" if start else f"at {_day(end)}"
-        before, after = (_filed(v.value, unit) for v in (r.before, r.after))
+        is_rate = re.search(r"Rate|Percent", concept) is not None
+        before, after = (_filed(v.value, unit, is_rate=is_rate) for v in (r.before, r.after))
         found.append(
             _Changed(
                 f'"{words[0].upper()}{words[1:]}"',
@@ -1007,8 +1005,7 @@ def _observed(
             said = f"{words[0].upper()}{words[1:]}. {measured(move)}."
             found.append(Statement(7, "calculated", said, behind([move])))
     for tension in tensions_of(comparison, company.ticker, moves) if comparison else ():
-        said = tension.text.removeprefix(f"{company.ticker}: ")
-        found.append(Statement(8, "calculated", said, behind(tension.moves)))
+        found.append(Statement(8, "calculated", tension.text, behind(tension.moves)))
     for h in hypothesis_states(connection, config, now, now):
         near = {company.ticker} & {h["ticker"], *(b["ticker"] for b in (*h["for"], *h["against"]))}
         if near and h["status"] not in ("confirmed", "rejected", "inconclusive"):
@@ -1017,8 +1014,8 @@ def _observed(
                 f"{h['statement']} It is tested on {h['ticker']}, {h['test']}. "
                 f"Status: {h['status']}, {counted or 'no'} "
                 f"{'quarter' if counted == 1 else 'quarters'} counted so far. "
-                f"{count_of(h['reject_after'] - h['contradicting'], 'quarter')} missing the test "
-                "would disprove it."
+                f"{count_of(h['reject_after'] - h['contradicting'], 'more quarter')} missing the "
+                "test would disprove it."
             )
             found.append(Statement(10, "hypothesis", said, (h["evidence"],), None, h["confidence"]))
     if due := next_report(connection, company.ticker):

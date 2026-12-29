@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
   // include public/ or .next/static; scripts/serve-standalone.mjs and the Dockerfile
   // copy them.
   output: "standalone",
+  poweredByHeader: false,
 };
 
 export default nextConfig;

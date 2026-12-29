@@ -10,7 +10,9 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 
-from weekly_intel.publish.format import format_change, format_value
+from tests.conftest import REPO_DIR
+from weekly_intel.analyze.config import load_metrics
+from weekly_intel.publish.format import count_of, format_change, format_value
 from weekly_intel.reason.hypotheses import (
     RESOLVED,
     HypothesisConfig,
@@ -18,6 +20,7 @@ from weekly_intel.reason.hypotheses import (
     Observation,
     Resolution,
     evaluate,
+    explained,
     judge,
 )
 from weekly_intel.reason.synthesis import Evidence, ModelClaim, check_claim, numbers
@@ -180,6 +183,8 @@ def test_a_hypothesis_without_a_fair_test_is_refused(changes: dict[str, Any]) ->
         ("-999000000", "USD", "-$999.0 million"),
         ("1.849", "multiple", "1.8x"),
         ("2450000000", "shares", "2.4 billion shares"),
+        ("0.6712", "points", "67.1 percentage points"),
+        ("0", "USD", "$0"),
     ],
 )
 def test_display(value: str, unit: str, shown: str) -> None:
@@ -189,6 +194,33 @@ def test_display(value: str, unit: str, shown: str) -> None:
 def test_a_ratio_moves_by_percentage_points() -> None:
     assert format_change(Decimal("-0.052"), "ratio") == "5.2 percentage points"
     assert format_change(Decimal("0.0101"), "ratio") == "1.0 percentage points"
+
+
+def test_the_difference_of_two_rates_is_shown_in_percentage_points() -> None:
+    metrics = load_metrics(REPO_DIR / "config")
+    gap, growth = metrics.metric("capex_growth_gap_yoy"), metrics.metric("revenue_growth_yoy")
+
+    assert (gap.unit, gap.shown_unit) == ("ratio", "points")  # stored as before
+    assert growth.shown_unit == "ratio"
+    old = "Capex growth less revenue growth (YoY) 84.2% in Q1 FY2027, test > 0.0%."
+    assert explained(old, gap) == (
+        "Capex growth less revenue growth (YoY) 84.2 percentage points in Q1 FY2027, "
+        "test > 0.0 percentage points."
+    )
+    assert explained(old, growth) == old
+
+
+@pytest.mark.parametrize(
+    ("number", "noun", "said"),
+    [
+        (1, "filing", "1 filing"),
+        (2, "filing", "2 filings"),
+        (0, "company", "0 companies"),
+        (4, "hypothesis", "4 hypotheses"),
+    ],
+)
+def test_a_count_and_its_noun_agree(number: int, noun: str, said: str) -> None:
+    assert count_of(number, noun) == said
 
 
 INDEX = {

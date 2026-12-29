@@ -218,18 +218,24 @@ export function Limitations({ items }: { items: string[] }) {
 /** The way back: the briefing sentences that rest on this. */
 export function CitedBy({ citations }: { citations: Schemas["Citation"][] }) {
   if (citations.length === 0) return null;
+  // A summary repeats a sentence of a later section: once here, with both places.
+  const places = Map.groupBy(citations, (citation) => citation.text);
   return (
     <Panel title="Cited in">
       <ul className="flex flex-col divide-y text-sm">
-        {citations.map((citation) => (
-          <li
-            key={`${citation.week_start}/${citation.section}/${citation.text}`}
-            className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0"
-          >
-            <TextLink href={`/briefings/${citation.week_start}#section-${citation.section}`}>
-              Week of {formatDate(citation.week_start)}, section {citation.section}
-            </TextLink>
-            <span className="max-w-[75ch] text-muted-foreground">{citation.text}</span>
+        {[...places].map(([text, found]) => (
+          <li key={text} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
+            <span className="flex flex-wrap gap-x-4">
+              {found.map(({ week_start, section }) => (
+                <TextLink
+                  key={`${week_start}/${section}`}
+                  href={`/briefings/${week_start}#section-${section}`}
+                >
+                  Week of {formatDate(week_start)}, section {section}
+                </TextLink>
+              ))}
+            </span>
+            <span className="max-w-[75ch] text-muted-foreground">{text}</span>
           </li>
         ))}
       </ul>
@@ -251,18 +257,26 @@ export function datesInWords(text: string) {
   return text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, formatDate);
 }
 
-/** For tables: "$115.8 billion" as "$115.8B". Only the word changes, never the number. */
+/** For tables: "$115.8 billion" as "$115.8B", "3.7 percentage points" as "3.7 pp". Only the
+ * words change, never the number. */
 export function shortAmount(shown: string) {
-  return shown.replace(" billion", "B").replace(" million", "M");
+  return shown.replace(" billion", "B").replace(" million", "M").replace(" percentage points", " pp");
 }
 
+/** British dates, with every month in three letters: "30 Sep 2026", not "30 Sept 2026". */
 export function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-GB", {
+  const day = new Date(iso).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
     timeZone: "UTC",
   });
+  return day.replace("Sept", "Sep");
+}
+
+/** A peer group's key in words: "it_services_networking" as "IT services networking". */
+export function groupInWords(slug: string) {
+  return slug.replaceAll("_", " ").replace(/^it\b/, "IT");
 }
 
 const EARLIER: Record<string, string> = {

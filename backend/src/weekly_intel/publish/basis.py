@@ -14,14 +14,15 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from weekly_intel.db.facts import company_calendar
+from weekly_intel.publish.format import count_of, joined
 
 # 52- and 53-week years move a quarter end by up to a week from the date a filing states.
 _TOLERANCE = timedelta(days=10)
 STATUSES = {
-    "contradicted": "contradicted by the printed statement",
-    "validated": "validated against printed statements",
-    "reconciled_synthetic": "agreeing with invented statements",
-    "provisional": "provisional",
+    "contradicted": "unresolved, because the printed statement differs",
+    "validated": "human reviewed",
+    "reconciled_synthetic": "matched to invented statements",
+    "provisional": "programmatically matched to printed statements",
     "awaiting_evidence": "not checked",
 }
 
@@ -136,7 +137,8 @@ def warnings(basis: Mapping[str, Any]) -> list[str]:
     if basis["unread"]:
         who = ", ".join(sorted({f["ticker"] for f in basis["unread"]}))
         found.append(
-            f"{len(basis['unread'])} stored report(s) could not be used ({who}). Growth, trends "
+            f"{count_of(len(basis['unread']), 'stored report')} could not be used ({who}). "
+            "Growth, trends "
             "and comparisons that need them are left out, and conclusions may change."
         )
     if basis["missing_quarters"]:
@@ -154,23 +156,32 @@ def warnings(basis: Mapping[str, Any]) -> list[str]:
     return found
 
 
+_LEFT_OUT = {
+    "Facts tagged with an unsupported kind of breakdown": ("typed dimension",),
+    "Supporting files that describe the facts and hold no amounts": ("linkbase", "roleRef"),
+}
+"""What a reader is told, by words of the stored finding."""
+
+
 def _partial(filings: Sequence[Mapping[str, Any]]) -> list[str]:
-    """One sentence per company. Most reports are collected without the files that only
-    describe their facts, and a line for each would bury everything else."""
-    by_company: dict[str, list[Mapping[str, Any]]] = {}
+    """What was left unread, once for all companies. The exact places stay in the stored fact
+    sheet."""
+    reports: dict[str, dict[str, int]] = {}
     for filing in filings:
-        by_company.setdefault(filing["name"], []).append(filing)
-    lines: list[str] = []
-    for name, found in by_company.items():
-        ends = sorted(f["period_end"] for f in found)
-        which = (
-            f"the {found[0]['form']} for the period ended {ends[0]} was"
-            if len(found) == 1
-            else f"{len(found)} reports for periods ended {ends[0]} to {ends[-1]} were"
-        )
-        example = "" if len(found) == 1 else "for example: "
-        lines.append(f"{name}: {which} read only in part ({example}{found[0]['problem']}).")
-    return lines
+        problem: str = filing["problem"]
+        for kind in {_kind(finding) for finding in problem.split("; ") if finding}:
+            names = reports.setdefault(kind, {})
+            names[filing["name"]] = names.get(filing["name"], 0) + 1
+    return [
+        f"{kind} were left unread in {count_of(sum(names.values()), 'report')}: "
+        f"{', '.join(f'{name} {number}' for name, number in names.items())}. "
+        "No figure here uses them."
+        for kind, names in sorted(reports.items())
+    ]
+
+
+def _kind(finding: str) -> str:
+    return next((k for k, words in _LEFT_OUT.items() if any(w in finding for w in words)), finding)
 
 
 def describe(basis: Mapping[str, Any]) -> list[str]:
@@ -184,22 +195,20 @@ def describe(basis: Mapping[str, Any]) -> list[str]:
         f"{item['ticker']}: no report is stored for {', '.join(item['quarters'])}."
         for item in basis["missing_quarters"]
     ]
+    checked: dict[str, list[str]] = {}
     for item in basis["validation"]:
         parts = [
-            f"{len(item['figures'][status])} figure(s) {words}"
-            + (
-                f" ({', '.join(item['figures'][status])})"
-                if status in ("contradicted", "provisional")
-                else ""
-            )
+            f"{count_of(len(item['figures'][status]), 'figure')} {words}"
+            + (f" ({', '.join(item['figures'][status])})" if status == "contradicted" else "")
             for status, words in STATUSES.items()
             if status in item["figures"]
         ]
+        said = "; ".join(parts) or "no figure was checked against a printed statement"
+        checked.setdefault(said, []).append(item["ticker"])
+    lines += [f"{joined(tickers)}: {said}." for said, tickers in checked.items()]
+    if left := basis["without_filings"]:
         lines.append(
-            f"{item['ticker']}: {'; '.join(parts)}."
-            if parts
-            else f"{item['ticker']}: no figure was checked against a printed statement."
+            f"The peer groups also name {count_of(len(left), 'company')} without stored reports "
+            f"({', '.join(left)}). No comparison includes them."
         )
-    if basis["without_filings"]:
-        lines.append(f"Nothing is stored for {', '.join(basis['without_filings'])}.")
     return lines

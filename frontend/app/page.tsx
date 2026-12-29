@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { QuarterBarChart } from "@/components/charts/quarter-bar-chart";
 import { Developments, withData } from "@/components/comparison";
-import { ClaimList, PageHeader, Panel, Tag, TextLink, formatDate, shortAmount } from "@/components/page";
+import { ClaimList, PageHeader, Panel, Tag, TextLink, formatDate, groupInWords, shortAmount } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { type Schemas, apiGet } from "@/lib/api/client";
 
@@ -76,7 +76,6 @@ export default async function Overview() {
   const developments = comparison?.developments.filter((d) => ["shared", "opposite"].includes(d.verdict)) ?? [];
   const open = hypotheses.filter((h) => !["confirmed", "rejected", "inconclusive"].includes(h.status));
   const covered = companies.filter((company) => company.latest_quarter);
-  const awaiting = companies.filter((company) => !company.latest_quarter);
   const latest = covered
     .filter((company) => company.latest_filing)
     .toSorted((a, b) => b.latest_filing!.localeCompare(a.latest_filing!))[0];
@@ -85,8 +84,8 @@ export default async function Overview() {
     <>
       <PageHeader title={week ? `Week of ${formatDate(week)}` : "Overview"}>
         <span data-testid="data-status">
-          {status.companies_with_data} of {status.companies} companies have data, from{" "}
-          {status.filings} filings.
+          {status.companies_with_data} {status.companies_with_data === 1 ? "company" : "companies"}{" "}
+          covered, from {status.filings} {status.filings === 1 ? "filing" : "filings"}.
         </span>
       </PageHeader>
       <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
@@ -142,7 +141,7 @@ export default async function Overview() {
         </div>
       )}
       <Panel title="Companies" id="companies">
-        {companies.length === 0 && <p>No companies are loaded.</p>}
+        {covered.length === 0 && <p>No company has figures yet.</p>}
         {covered.length > 0 && (
           <Table>
             <thead>
@@ -168,7 +167,7 @@ export default async function Overview() {
                   <TableCell>
                     <span className="flex flex-wrap gap-1">
                       {company.peer_groups.map((group) => (
-                        <Tag key={group}>{group.replaceAll("_", " ")}</Tag>
+                        <Tag key={group}>{groupInWords(group)}</Tag>
                       ))}
                     </span>
                   </TableCell>
@@ -176,19 +175,6 @@ export default async function Overview() {
               ))}
             </tbody>
           </Table>
-        )}
-        {awaiting.length > 0 && (
-          <div className="flex flex-col gap-3">
-            <h3 className="text-sm font-semibold">Awaiting filings ({awaiting.length})</h3>
-            <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {awaiting.map((company) => (
-                <li key={company.ticker} className="flex gap-3">
-                  <span className="w-14 text-muted-foreground">{company.ticker}</span>
-                  <TextLink href={`/companies/${company.ticker}`}>{company.name}</TextLink>
-                </li>
-              ))}
-            </ul>
-          </div>
         )}
       </Panel>
     </>

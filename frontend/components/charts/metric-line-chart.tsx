@@ -11,6 +11,7 @@ import type { Schemas } from "@/lib/api/client";
 /** Axis labels only: short, and never the place to read a value. */
 export function axisLabel(value: number, unit: Schemas["MetricDefinition"]["unit"]) {
   if (unit === "ratio") return `${Math.round(value * 1000) / 10}%`;
+  if (unit === "points") return `${Math.round(value * 1000) / 10} pp`;
   if (unit === "multiple") return `${Math.round(value * 100) / 100}x`;
   return `${value < 0 ? "-" : ""}$${Math.round(Math.abs(value) / 1e7) / 100}B`;
 }

@@ -11,7 +11,7 @@ export default async function Hypotheses() {
   return (
     <>
       <PageHeader title="Hypotheses">
-        Testable expectations, checked by code every quarter against conditions fixed in advance.
+        Testable expectations, judged every quarter against conditions fixed in advance.
       </PageHeader>
       {hypotheses.length === 0 && (
         <Panel title="No hypotheses are being tracked">

@@ -198,7 +198,10 @@ def test_amounts_on_typed_axes_do_not_cost_the_rest_of_the_report(
         said = " ".join(describe(evidence_basis(connection, datetime.now(UTC))))
         assert stored == 0
         assert [sum("1 fact was not read" in c for c in row) for row in checks] == [1] * 5
-    assert "not read: typed dimension us-gaap:StatementOfIncomeLocationBalanceAxis" in said
+    assert (
+        "Facts tagged with an unsupported kind of breakdown were left unread in 5 reports" in said
+    )
+    assert "us-gaap:" not in said
 
 
 def test_a_split_between_two_reports_is_not_an_increase_in_shares(bench: Bench) -> None:

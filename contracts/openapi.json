@@ -1975,6 +1975,7 @@
           "unit": {
             "enum": [
               "ratio",
+              "points",
               "multiple",
               "USD"
             ],

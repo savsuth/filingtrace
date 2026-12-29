@@ -141,7 +141,7 @@ signals:
   - {metric: gross_margin, against: year_ago, threshold: "0.015", up: gross margins are wider than a year ago, down: gross margins are narrower than a year ago}
   - {metric: operating_margin, against: year_ago, threshold: "0.02", up: operating margins are wider than a year ago, down: operating margins are narrower than a year ago}
   - {metric: net_margin, against: year_ago, threshold: "0.03", up: net margins are wider than a year ago, down: net margins are narrower than a year ago}
-  - {metric: free_cash_flow_margin_ttm, against: year_ago, threshold: "0.03", up: free cash flow takes a larger share of revenue, down: free cash flow takes a smaller share of revenue}
+  - {metric: free_cash_flow_margin_ttm, against: year_ago, threshold: "0.03", up: free cash flow margins are wider than a year ago, down: free cash flow margins are narrower than a year ago}
   - {metric: cash_conversion_ttm, against: year_ago, threshold: "0.15", up: operating cash flow is growing faster than net income, down: operating cash flow is falling behind net income}
   - {metric: capex_growth_gap_yoy, against: zero, threshold: "0.10", up: capital expenditure is growing faster than revenue, down: capital expenditure is growing more slowly than revenue}
   - {metric: rnd_intensity, against: year_ago, threshold: "0.01", up: research and development takes a larger share of revenue, down: research and development takes a smaller share of revenue}

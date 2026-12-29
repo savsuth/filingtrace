@@ -18,6 +18,7 @@ import {
   validationReason,
   formatDate,
   formulaInWords,
+  groupInWords,
   nameInWords,
   shortAmount,
 } from "@/components/page";
@@ -90,11 +91,13 @@ function Segments({ reports }: { reports: Schemas["SegmentReport"][] }) {
         <details key={report.filing.evidence_id} open={index === 0}>
           <summary className="cursor-pointer pb-3 text-sm">
             {report.filing.form}, {formatDate(report.period_start)} to{" "}
-            {formatDate(report.period_end)} <EvidenceLink id={report.filing.evidence_id} />
+            {formatDate(report.period_end)}{" "}
+            <EvidenceLink id={report.filing.evidence_id} />
           </summary>
           {report.withheld ? (
             <p className="text-sm">
-              <Tag>Withheld</Tag> {report.withheld}
+              <Tag>Withheld</Tag>{" "}
+              <span className="inline-block first-letter:uppercase">{report.withheld}.</span>
             </p>
           ) : (
             <Table>
@@ -213,12 +216,12 @@ export default async function Company({ params }: Props) {
       >
         {company.latest_quarter
           ? `Latest quarter: ${company.latest_quarter}`
-          : "No filings collected yet"}
+          : "Not covered: no filing of this company is stored"}
         {company.peer_groups.length > 0 && ". Peers: "}
         {company.peer_groups.map((group, index) => (
           <span key={group}>
             {index > 0 && ", "}
-            <TextLink href={`/peers?group=${group}`}>{group.replaceAll("_", " ")}</TextLink>
+            <TextLink href={`/peers?group=${group}`}>{groupInWords(group)}</TextLink>
           </span>
         ))}
       </PageHeader>
@@ -263,7 +266,7 @@ export default async function Company({ params }: Props) {
         </Panel>
       )}
       <Segments reports={segments} />
-      <Validation report={validation} />
+      {company.filing_list.length > 0 && <Validation report={validation} />}
       <Panel title="Filings" id="filings">
         {company.filing_list.length === 0 ? (
           <p>No filings have been collected, so there are no figures to show.</p>

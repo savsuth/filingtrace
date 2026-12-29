@@ -4,9 +4,9 @@ Each item that can be cited has an evidence id: ``F<filing id>``, ``M<metric val
 ``H<hypothesis event id>`` or ``X<fact id>``. The deterministic briefing is written from this
 sheet, and a model, when one is used, sees nothing else.
 
-A company's quarter is the one its latest filing by the end of the week covers. Values are
-the ones known when the briefing is made, so a briefing written late can show a figure that
-a later filing restated; ``later_filings`` counts those, and the briefing says so.
+A company's quarter is the one its latest filing by the end of the week covers. A briefing
+written late uses nothing that was not public by then: a value that rests on an amount only a
+later filing states is left out. ``later_filings`` counts those filings.
 
 The events of a week are its filings. The figures in them describe fiscal quarters that ended
 weeks before. A company's quarter counts as news only in the week of the report that covers it:
@@ -39,7 +39,7 @@ from weekly_intel.publish.trends import (
     quarter_label,
     shown,
 )
-from weekly_intel.reason.hypotheses import bearing
+from weekly_intel.reason.hypotheses import bearing, explained
 
 WEEK = timedelta(days=7)
 _AHEAD = timedelta(days=28)
@@ -97,7 +97,7 @@ def build_fact_sheet(
                 "quarter": quarter_label(latest[ticker]),
                 "quarter_end": reports[ticker]["covers"].isoformat(),
                 "metrics": [
-                    shown(current[m.key], m.name, m.unit)
+                    shown(current[m.key], m.name, m.shown_unit)
                     for m in config.metrics
                     if m.key in current and current[m.key]["state"] == "present"
                 ],
@@ -132,7 +132,10 @@ def build_fact_sheet(
         ),
         "is_provisional": _provisional(connection),
         "companies_covered": connection.execute(
-            text("SELECT count(*) FROM company WHERE enabled")
+            text(
+                "SELECT count(*) FROM company c WHERE enabled "
+                "AND EXISTS (SELECT FROM filing WHERE company_id = c.id)"
+            )
         ).scalar_one(),
         "companies_with_data": len(values),
         "later_filings": connection.execute(
@@ -212,11 +215,27 @@ def _last_filing(connection: Connection, end: datetime) -> dict[str, Any] | None
     )
 
 
+_NOT_YET_PUBLIC = """
+SELECT DISTINCT i.metric_value_id FROM metric_input i
+LEFT JOIN calculation_input ci ON ci.calculation_id = i.calculation_id
+JOIN fact f ON f.id = coalesce(i.fact_id, ci.fact_id)
+JOIN filing g ON g.id = f.filing_id AND g.accepted_at >= :end
+WHERE i.metric_value_id = ANY(:ids) AND NOT EXISTS (
+  SELECT FROM fact o JOIN fact_extraction e ON e.id = o.extraction_id
+    AND e.status = 'succeeded' AND e.ended_change_set_id IS NULL
+  JOIN filing h ON h.id = o.filing_id AND h.accepted_at < :end
+  WHERE o.company_id = f.company_id AND o.concept_id = f.concept_id
+    AND o.period_id = f.period_id AND o.dimension_set_id = f.dimension_set_id
+    AND o.unit = f.unit AND o.value = f.value)
+"""
+"""Metric values with an input that no filing accepted before the end states."""
+
+
 def metric_values(
     connection: Connection, end: datetime
 ) -> dict[str, dict[tuple[int, int], dict[str, Row]]]:
     """Current metrics by ticker, (fiscal year, quarter) and key, up to the last quarter that
-    a filing accepted before ``end`` covers."""
+    a filing accepted before ``end`` covers. A value that needs a later filing is missing."""
     rows = _rows(
         connection,
         "SELECT m.id, c.ticker, m.metric_key, m.state, m.reason, m.value, p.fiscal_year, "
@@ -230,8 +249,16 @@ def metric_values(
         "  AND f.accepted_at < :end)",
         end=end,
     )
+    later = set(
+        connection.execute(
+            text(_NOT_YET_PUBLIC),
+            {"end": end, "ids": [r["id"] for r in rows if r["state"] == "present"]},
+        ).scalars()
+    )
     values: dict[str, dict[tuple[int, int], dict[str, Row]]] = {}
-    for row in rows:
+    missing = {"state": "missing_input", "reason": "an input was first filed later", "value": None}
+    for found in rows:
+        row: Row = {**found, **missing} if found["id"] in later else found
         quarter = (row["fiscal_year"], row["fiscal_quarter"])
         values.setdefault(row["ticker"], {}).setdefault(quarter, {})[row["metric_key"]] = row
     return values
@@ -355,9 +382,10 @@ def _peers(
                     "name": metric.name,
                     "calendar_quarter": quarter,
                     "median": format(middle, "f"),
-                    "shown_median": format_value(middle, metric.unit),
+                    "shown_median": format_value(middle, metric.shown_unit),
                     "rows": [
-                        {"ticker": r["ticker"], **shown(r, metric.name, metric.unit)} for r in rows
+                        {"ticker": r["ticker"], **shown(r, metric.name, metric.shown_unit)}
+                        for r in rows
                     ],
                     "without_value": sorted(set(group["tickers"]) - {r["ticker"] for r in rows}),
                 }
@@ -431,7 +459,8 @@ def next_report(connection: Connection, ticker: str) -> tuple[str, str] | None:
     first not yet due."""
     rows = _rows(
         connection,
-        "SELECT f.id, f.form, (f.accepted_at AT TIME ZONE 'UTC')::date + 364 AS due FROM filing f "
+        "SELECT f.id, f.form, c.name, (f.accepted_at AT TIME ZONE 'UTC')::date + 364 AS due "
+        "FROM filing f "
         "JOIN company c ON c.id = f.company_id AND c.ticker = :t "
         "WHERE f.form IN ('10-K', '10-Q') AND f.accepted_at + interval '364 days' > ("
         "  SELECT max(accepted_at) + interval '30 days' FROM filing WHERE company_id = c.id) "
@@ -442,8 +471,8 @@ def next_report(connection: Connection, ticker: str) -> tuple[str, str] | None:
         return None
     due: date = rows[0]["due"]
     return (
-        f"The next {rows[0]['form']} of {ticker}, estimated around {due.day} {due:%B %Y} from "
-        "last year's date. Not an announced date.",
+        f"{rows[0]['name']} is estimated to file its next {rows[0]['form']} around {due.day} "
+        f"{due:%B %Y}, 52 weeks after last year's. This is not an announced date.",
         f"F{rows[0]['id']}",
     )
 
@@ -468,8 +497,10 @@ def hypothesis_states(
         end=end,
     )
     by_hypothesis: dict[int, list[Row]] = {}
+    measures = {m.key: m for m in config.metrics}
     for row in rows:
-        by_hypothesis.setdefault(row["hypothesis"], []).append(row)
+        said = explained(row["explanation"], measures.get(row["metric_key"]))
+        by_hypothesis.setdefault(row["hypothesis"], []).append({**row, "explanation": said})
     found: list[dict[str, Any]] = []
     for events in by_hypothesis.values():
         now = events[-1]
@@ -500,7 +531,7 @@ def hypothesis_states(
                 "identified_on": now["identified_on"].isoformat(),
                 "resolve_by": now["resolve_by"].isoformat(),
                 "test": f"{metric.name} {test['comparison']} "
-                f"{format_value(Decimal(test['threshold']), metric.unit)}",
+                f"{format_value(Decimal(test['threshold']), metric.shown_unit)}",
                 "confirm_after": test["resolution"]["confirm_after"],
                 "reject_after": test["resolution"]["reject_after"],
                 "for": for_it,

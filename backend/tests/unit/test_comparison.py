@@ -161,6 +161,16 @@ def test_a_development_needs_two_thirds_of_at_least_three() -> None:
     assert "ORCL" in split  # the company that did not move is named too
 
 
+def test_one_exception_does_not_split_an_industry() -> None:
+    one_each, text = verdict(NVDA="up", MSFT="down", AMZN="flat", ORCL="flat", CAT="flat")
+
+    assert one_each == "mixed"
+    assert text.startswith(
+        "No common direction among 5 companies: Operating margins are wider than a year ago at "
+        "NVDA, but narrower than a year ago at MSFT "
+    )
+
+
 def test_a_divergence_needs_a_company_on_each_side() -> None:
     rule = next(r for r in METRICS.signals if r.metric == "operating_margin")
     metric = METRICS.metric("operating_margin")
@@ -168,4 +178,7 @@ def test_a_divergence_needs_a_company_on_each_side() -> None:
     assert _divergence(rule, metric, [move("NVDA", "up"), move("MSFT", "flat")]) is None
     found = _divergence(rule, metric, [move("NVDA", "up"), move("MSFT", "down")])
     assert found is not None
-    assert found.text.startswith("Operating margins are wider than a year ago at NVDA, while")
+    assert found.text.startswith(
+        "Operating margins are wider than a year ago at NVDA, but narrower"
+    )
+    assert "in percentage points: NVDA +5.0, MSFT -5.0)" in found.text  # the unit is said once

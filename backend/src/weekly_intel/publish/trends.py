@@ -69,11 +69,11 @@ def movement(
         "direction": "rose" if change > 0 else "fell" if change < 0 else "did not move",
         "tone": "neutral" if better is None else "positive" if better else "negative",
         "change": format(change, "f"),
-        "shown_change": format_change(change, metric.unit),
+        "shown_change": format_change(change, metric.shown_unit),
         "against": rule.against,
         "materiality": str(round(abs(change) / rule.threshold, 2)),
-        "now": shown(now, metric.name, metric.unit),
-        "before": shown(before, metric.name, metric.unit) if before else None,
+        "now": shown(now, metric.name, metric.shown_unit),
+        "before": shown(before, metric.name, metric.shown_unit) if before else None,
     }
 
 

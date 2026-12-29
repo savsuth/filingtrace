@@ -19,7 +19,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "weekly-intel", template: "%s | weekly-intel" },
+  title: { default: "Weekly Intel", template: "%s | Weekly Intel" },
   description: "Evidence-backed weekly company and industry intelligence.",
 };
 

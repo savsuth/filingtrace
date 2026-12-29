@@ -20,7 +20,7 @@ from sqlalchemy import Connection, text
 from weekly_intel.analyze.comparison import ComparisonConfig, Tension, Theme
 from weekly_intel.analyze.config import Metric, MetricsConfig, SignalRule
 from weekly_intel.extract.taxonomies import extension_id
-from weekly_intel.publish.format import format_value
+from weekly_intel.publish.format import count_of, format_value, joined
 from weekly_intel.publish.segments import segment_growth
 from weekly_intel.publish.trends import (
     MIN_OBSERVED,
@@ -247,8 +247,15 @@ def _since(rule: SignalRule) -> str:
     }[rule.against]
 
 
-def _listed(moves: Sequence[Move]) -> str:
-    return ", ".join(map(moved, moves))
+_POINTS = " percentage points"
+
+
+def in_a_row(name: str, amounts: Sequence[str]) -> str:
+    """ "Operating margin, in percentage points: A +6.1, B +4.2": a shared unit is said once."""
+    if amounts and all(a.endswith(_POINTS) for a in amounts):
+        name += ", in percentage points"
+        amounts = [a.removesuffix(_POINTS) for a in amounts]
+    return f"{name}: {', '.join(amounts)}"
 
 
 def _by_size(moves: Sequence[Move]) -> tuple[Move, ...]:
@@ -265,8 +272,8 @@ def _divergence(rule: SignalRule, metric: Metric, moves: Sequence[Move]) -> Dive
         metric_key=metric.key,
         name=metric.name,
         text=(
-            f"{_sentence(rule.up)} at {_names(up)}, while {rule.down} at {_names(down)} "
-            f"({metric.name}{_since(rule)}: {_listed((*up, *down))})."
+            f"{_against(rule.up, _names(up), rule.down, _names(down))} "
+            f"({in_a_row(metric.name + _since(rule), [*map(moved, (*up, *down))])})."
         ),
         up=up,
         down=down,
@@ -277,12 +284,25 @@ def _sentence(words: str) -> str:
     return words[:1].upper() + words[1:]
 
 
+def _against(one: str, there: str, other: str, elsewhere: str) -> str:
+    """Two sides in one sentence: "Revenue growth is picking up at A, but slowing at B"."""
+    first, second = one.split(), other.split()
+    same = next((i for i, (a, b) in enumerate(zip(first, second, strict=False)) if a != b), 0)
+    if same and first[same - 1] in ("a", "an", "the"):
+        same -= 1
+    rest = f"but {' '.join(second[same:])}" if same else f"while {other}"
+    return f"{_sentence(one)} at {there}, {rest} at {elsewhere}"
+
+
 def _names(moves: Sequence[Move]) -> str:
-    names = [m.ticker for m in moves]
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    return joined([m.ticker for m in moves])
 
 
 # --- Developments -------------------------------------------------------------------------------
+
+
+_SPLIT = 2
+"""Companies needed on each side before a group counts as split. One is only an exception."""
 
 
 def _finding(
@@ -294,7 +314,8 @@ def _finding(
     flat = tuple(m for m in seen if m.moved == "flat")
     without = tuple(t for t in theme.companies if metric.key not in moves.get(t, {}))
     larger, smaller, words = (up, down, rule.up) if len(up) >= len(down) else (down, up, rule.down)
-    detail = f"({metric.name}{_since(rule)}: {_listed((*larger, *smaller, *flat))})"
+    listed = [moved(m) for m in (*larger, *smaller, *flat)]
+    detail = f"({in_a_row(metric.name + _since(rule), listed)})"
     verdict: Verdict
     if not seen:
         verdict, said = "unknown", f"No company has a usable value of {metric.name} yet."
@@ -311,19 +332,21 @@ def _finding(
     elif len(larger) * 3 >= len(seen) * 2:
         verdict = "shared"
         said = f"{_sentence(words)} at {len(larger)} of {len(seen)} companies {detail}."
-    elif larger and smaller:
+    elif min(len(up), len(down)) >= _SPLIT:
         verdict = "opposite"
         said = (
-            f"The companies move in opposite directions: {rule.up} at {len(up)}, {rule.down} at "
-            f"{len(down)}, of {len(seen)} {detail}."
+            f"{len(seen)} companies are split: "
+            f"{_against(rule.up, _names(up), rule.down, _names(down))} {detail}."
         )
     else:
         verdict = "mixed"
-        said = (
-            f"{_sentence(words)} at {len(larger)} of {len(seen)} companies {detail}."
-            if larger
-            else f"None of {len(seen)} companies moved past the threshold {detail}."
-        )
+        if smaller:
+            sides = _against(rule.up, _names(up), rule.down, _names(down))
+            said = f"No common direction among {len(seen)} companies: {sides} {detail}."
+        elif larger:
+            said = f"{_sentence(words)} at only {len(larger)} of {len(seen)} companies {detail}."
+        else:
+            said = f"None of {len(seen)} companies moved past the threshold {detail}."
     return Finding(
         metric_key=metric.key,
         name=metric.name,
@@ -380,9 +403,11 @@ def concentration(connection: Connection, ticker: str, filing_id: int) -> Concen
     ]
     largest = format_value(now[0]["value"], "ratio")
     earlier = format_value(before[0]["value"], "ratio") if before else None
-    count = f"{len(now)} customer" + ("s" if len(now) > 1 else "")
-    said = f"{ticker} reports {count} with a disclosed share of revenue; the largest has {largest}"
-    said += f", against {earlier} a year earlier." if earlier else "."
+    rising = now[0]["value"] > before[0]["value"] if before else None
+    said = f"{ticker} discloses the revenue share of {count_of(len(now), 'customer')}. The largest "
+    said += f"accounts for {largest}" + (f", up from {earlier}" if rising else "")
+    said += f", compared with {earlier}" if earlier and not rising else ""
+    said += " a year earlier." if earlier else "."
     return Concentration(
         ticker=ticker,
         quarter_end=end,
@@ -390,7 +415,7 @@ def concentration(connection: Connection, ticker: str, filing_id: int) -> Concen
         customers=len(now),
         largest=largest,
         largest_before=earlier,
-        rising=now[0]["value"] > before[0]["value"] if before else None,
+        rising=rising,
         evidence=tuple(f"X{r['id']}" for r in (*now, *before[:1])),
     )
 
@@ -579,7 +604,7 @@ def _row(
     metric = next((m for m in config.metrics if m.key == key), None)
     concept = next((c for c in config.canonical_concepts if c.key == key), None)
     if metric is not None:
-        name, unit, applies_to = metric.name, str(metric.unit), metric.applies_to
+        name, unit, applies_to = metric.name, str(metric.shown_unit), metric.applies_to
     elif concept is not None:
         name, unit, applies_to = concept.name, _UNIT[concept.unit_kind], concept.applies_to
     else:
@@ -731,7 +756,7 @@ def _tension(tension: Tension, ticker: str, moves: Mapping[str, Move]) -> Tensio
     return TensionFound(
         key=tension.key,
         ticker=ticker,
-        text=f"{ticker}: {tension.statement}. {'. '.join(map(measured, parts))}.",
+        text=f"{tension.statement}. {'. '.join(map(measured, parts))}.",
         moves=parts,
     )
 
@@ -768,7 +793,7 @@ def _limitations(
     out: list[str] = []
     waiting = [m["name"] for m in members if not values.get(m["ticker"])]
     if waiting:
-        out.append(f"No filing has been read for {_joined(waiting)}, so nothing is said of them.")
+        out.append(f"No filing has been read for {joined(waiting)}, so nothing is said about them.")
     ends = {
         m["ticker"]: _period_end(values[m["ticker"]], q)
         for m in members
@@ -781,7 +806,3 @@ def _limitations(
         if set(ends) & set(limit.companies):
             out.append(limit.why)
     return tuple(dict.fromkeys(out))
-
-
-def _joined(names: Sequence[str]) -> str:
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"

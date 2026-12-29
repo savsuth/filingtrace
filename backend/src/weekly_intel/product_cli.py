@@ -44,6 +44,7 @@ from weekly_intel.pipeline import MixedDataError, Pipeline, last_full_week
 from weekly_intel.publish.briefing import Published
 from weekly_intel.publish.company import NotesError, company_report, load_notes
 from weekly_intel.publish.factsheet import build_fact_sheet
+from weekly_intel.publish.format import count_of
 from weekly_intel.reason.synthesis import BRIEFING, REPORT, question
 from weekly_intel.reports import coverage_report
 from weekly_intel.settings import Settings, load_settings
@@ -271,7 +272,7 @@ def cmd_ai_check(args: argparse.Namespace) -> int:
     found = has_credentials()
     print(f"model            {request.model}, effort {request.effort}")
     print(f"prompt           {BRIEFING.version} (briefing), {REPORT.version} (company report)")
-    print(f"week             {week}: {len(sheet['filings'])} filing(s)")
+    print(f"week             {week}: {count_of(len(sheet['filings']), 'filing')}")
     print(f"request          about {size // 4000 + 1} thousand tokens, one more if claims fail")
     print(f"answer           at most {request.max_tokens} tokens")
     print(f"credentials      {'found' if found else 'none found'}")

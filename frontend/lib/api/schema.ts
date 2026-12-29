@@ -978,7 +978,7 @@ export interface components {
              * Unit
              * @enum {string}
              */
-            unit: "ratio" | "multiple" | "USD";
+            unit: "ratio" | "points" | "multiple" | "USD";
         };
         /** MetricEvidence */
         MetricEvidence: {

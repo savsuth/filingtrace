@@ -20,9 +20,10 @@ from weekly_intel.llm.gateway import ModelGateway
 from weekly_intel.publish.basis import describe, warnings
 from weekly_intel.publish.claims import Statement, outline, write_statements
 from weekly_intel.publish.factsheet import build_fact_sheet
+from weekly_intel.publish.format import count_of
 from weekly_intel.reason.synthesis import synthesize
 
-BRIEFING_VERSION = "briefing/6"
+BRIEFING_VERSION = "briefing/8"
 BASIS_TITLE = "What this briefing rests on"
 _EVIDENCE = {"M": "metric_value_id", "F": "filing_id", "H": "hypothesis_event_id", "X": "fact_id"}
 
@@ -171,8 +172,8 @@ def render_markdown(
         ]
     if sheet["is_provisional"]:
         lines += [
-            "> **Provisional.** Some extraction rules are not yet confirmed against real "
-            "filings, or the build was not verified.",
+            "> **Provisional.** Some rules for reading filings are still under review, or the "
+            "software build is not a verified release.",
             "",
         ]
     for warning in warnings(sheet["basis"]):
@@ -196,18 +197,18 @@ def render_markdown(
         "---",
         "",
         f"Revision {revision}, knowledge point {known_seq}. "
-        f"{sheet['companies_with_data']} of {sheet['companies_covered']} companies have data.",
+        f"{count_of(sheet['companies_covered'], 'company')} covered.",
     ]
     if sheet["later_filings"]:
         lines.append(
-            f"Written after {sheet['later_filings']} later filing(s) were stored; a figure they "
-            "restated is shown as restated."
+            f"{count_of(sheet['later_filings'], 'later filing')} had been stored when this was "
+            "written. Nothing that only they state is used."
         )
     lines.append(
         f"Interpretations by {'a test double' if simulated else model}; "
-        f"{dropped} claim(s) dropped by the validator."
+        f"{count_of(dropped, 'claim')} dropped by the validator."
         if model is not None
-        else "Written by code from stored values. No language model was used."
+        else "Written from stored values by fixed rules. No language model was used."
     )
     lines.append("Not investment advice.")
     return "\n".join(lines) + "\n"

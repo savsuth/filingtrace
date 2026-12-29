@@ -33,10 +33,10 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import bindparam
 
-from weekly_intel.analyze.config import Key, MetricsConfig
+from weekly_intel.analyze.config import Key, Metric, MetricsConfig
 from weekly_intel.db.knowledge import knowledge_transaction
 from weekly_intel.db.vintage import published
-from weekly_intel.publish.format import format_value
+from weekly_intel.publish.format import count_of, format_value
 
 Judgment = Literal["supports", "contradicts", "neutral"]
 Confidence = Literal["low", "medium", "high"]
@@ -226,6 +226,14 @@ def _confidence(status: str, supporting: int, contradicting: int, conflicts: int
     return levels[max(0, level - (conflicts > 0))]
 
 
+def explained(explanation: str, metric: Metric | None) -> str:
+    """The stored sentence of an event. Those written before percentage points were named give
+    the difference of two percentages as a percentage."""
+    if metric is None or metric.shown_unit != "points":
+        return explanation
+    return explanation.replace("%", " percentage points")
+
+
 def bearing(
     events: Iterable[Mapping[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -258,8 +266,8 @@ def outlook(test: Mapping[str, Any], supporting: int, contradicting: int) -> tup
     more = max(1, resolution["confirm_after"] - supporting)
     fewer = max(1, resolution["reject_after"] - contradicting)
     return (
-        f"{_quarters(more)} more that meet the test would confirm it.",
-        f"{_quarters(fewer)} that miss the test would reject it.",
+        f"{count_of(more, 'more quarter')} meeting the test would confirm it.",
+        f"{count_of(fewer, 'more quarter')} missing the test would reject it.",
     )
 
 
@@ -417,8 +425,8 @@ def _evidence(
                     Observation(kind, judgment, end, f"{ticker}/{test.metric}"),
                     current,
                     f"{ticker} Q{quarter} FY{year}: {metric.name} "
-                    f"{format_value(value, metric.unit)}{restated}, test: {test.comparison} "
-                    f"{format_value(test.threshold, metric.unit)}.",
+                    f"{format_value(value, metric.shown_unit)}{restated}, test: {test.comparison} "
+                    f"{format_value(test.threshold, metric.shown_unit)}.",
                 )
             )
     return found
@@ -468,7 +476,12 @@ class _History:
 
     def has(self, evidence: _Evidence) -> bool:
         """Judged before. A value recomputed to the same figure is not new evidence."""
-        return evidence.metric_id in self._judged or evidence.explanation in self._explanations
+        said = evidence.explanation
+        # Events written before percentage points were named say "%" instead.
+        earlier = said.replace(" percentage points", "%")
+        return evidence.metric_id in self._judged or not self._explanations.isdisjoint(
+            (said, earlier)
+        )
 
     def agrees(self, state: Evaluation) -> bool:
         counts = (state.supporting, state.contradicting, state.neutral)

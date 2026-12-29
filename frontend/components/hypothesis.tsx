@@ -7,7 +7,7 @@ type Event = Schemas["HypothesisEvent"];
 const KINDS: Record<NonNullable<Event["kind"]>, string> = {
   opened: "written down",
   test: "test",
-  background: "known before",
+  background: "known beforehand",
   indicator: "indicator",
   withdrawn: "withdrawn",
   deadline: "deadline",
@@ -21,7 +21,7 @@ function Bearings({ items }: { items: Schemas["Bearing"][] }) {
         <li key={item.evidence} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span>
             {item.text}
-            {item.kind === "background" && " Known before it was written, so it does not count."}
+            {item.kind === "background" && " It was known before the hypothesis was written, so it does not count."}
           </span>
           <EvidenceLink id={item.evidence} />
         </li>
@@ -104,10 +104,15 @@ function Verdict({ event }: { event: Event }) {
   }
   return (
     <>
-      <Tag>{KINDS[event.kind]}</Tag>
-      {event.judgment && ` ${event.judgment}`}
+      <Tag>{event.judgment ?? KINDS[event.kind]}</Tag>
+      {event.judgment && <p className="pt-1 text-xs text-muted-foreground">{KINDS[event.kind]}</p>}
     </>
   );
+}
+
+/** Newest first. Background is often recorded after the hypothesis but was known before it. */
+function newestFirst(events: Event[]) {
+  return events.toReversed().toSorted((a, b) => (b.observed_at ?? "").localeCompare(a.observed_at ?? ""));
 }
 
 function History({ events }: { events: Event[] }) {
@@ -123,7 +128,7 @@ function History({ events }: { events: Event[] }) {
         </TableRow>
       </thead>
       <tbody>
-        {events.toReversed().map((event) => (
+        {newestFirst(events).map((event) => (
           <TableRow key={event.evidence_id} id={event.evidence_id} data-testid="hypothesis-event">
             <TableCell>{event.observed_at && formatDate(event.observed_at)}</TableCell>
             <TableCell className="whitespace-normal">{event.explanation}</TableCell>

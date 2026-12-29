@@ -19,6 +19,11 @@ const VERDICTS: Record<Development["verdict"], string> = {
   unmeasured: "Not measured",
 };
 
+/** The verdict of a theme, unless its measures disagree: then each finding states its own. */
+function agreed(findings: Development["findings"]) {
+  return new Set(findings.map((finding) => finding.verdict)).size < 2;
+}
+
 function Evidence({ moves }: { moves: Move[] }) {
   const ids = moves.flatMap((move) => [move.now, move.before]).flatMap((side) => side?.evidence ?? []);
   return [...new Set(ids)].map((id) => <EvidenceLink key={id} id={id} />);
@@ -43,12 +48,17 @@ export function Developments({ items }: { items: Development[] }) {
           >
             <div className="text-sm">
               <p className="font-medium">{item.name}</p>
-              <p className="text-xs text-muted-foreground">{VERDICTS[item.verdict]}</p>
+              <p className="text-xs text-muted-foreground">
+                {agreed(findings) ? VERDICTS[item.verdict] : "Measures differ"}
+              </p>
             </div>
             <div className="flex min-w-0 flex-col gap-3">
               {findings.map((finding) => (
                 <div key={finding.metric_key} className="flex flex-col gap-1.5">
-                  <p className="max-w-[72ch]">{finding.text}</p>
+                  <p className="max-w-[72ch]">
+                    {!agreed(findings) && <strong className="font-medium">{VERDICTS[finding.verdict]}. </strong>}
+                    {finding.text}
+                  </p>
                   <p className="flex flex-wrap gap-1.5">
                     <Evidence moves={finding.moves} />
                   </p>

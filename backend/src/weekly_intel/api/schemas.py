@@ -83,7 +83,7 @@ class MetricDefinition(BaseModel):
     key: str
     name: str
     category: str
-    unit: Literal["ratio", "multiple", "USD"]
+    unit: Literal["ratio", "points", "multiple", "USD"]
     formula: str
 
 

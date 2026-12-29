@@ -166,7 +166,7 @@ def test_segment_growth_compares_two_years_of_one_filing(computed: Pipeline) -> 
 
 @pytest.mark.parametrize(
     ("compute", "reason"),
-    [("6722000000", "this year's segments add up to"), ("7722000000", None)],
+    [("6722000000", "this year's segments, as tagged, add up to"), ("7722000000", None)],
 )
 def test_segments_that_do_not_add_up_are_withheld(
     fresh: Pipeline, compute: str, reason: str | None

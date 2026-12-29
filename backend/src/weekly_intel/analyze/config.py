@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -35,6 +36,10 @@ class CanonicalConcept(_Model):
     """An amount below zero is a sign or tagging error, not a figure to calculate with."""
 
 
+# "a / a[-4] - b / b[-4]": one ratio less another.
+_DIFFERENCE = re.compile(r"/ \w+(?:\[-\d\])? - \w+(?:\[-\d\])? /")
+
+
 class Metric(_Model):
     key: Key
     name: str = Field(min_length=1)
@@ -47,6 +52,11 @@ class Metric(_Model):
     @property
     def parsed(self) -> Formula:
         return parse_formula(self.formula)
+
+    @property
+    def shown_unit(self) -> Literal["ratio", "points", "multiple", "USD"]:
+        """The unit a reader sees. The difference of two ratios is in percentage points."""
+        return "points" if _DIFFERENCE.search(self.formula) else self.unit
 
     @property
     def sha256(self) -> str:
