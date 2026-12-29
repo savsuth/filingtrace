@@ -184,8 +184,8 @@ get there with a new company: [company-onboarding.md](company-onboarding.md).
 ## Hypotheses
 
 Add one to `config/hypotheses.yaml`, which explains the format. The ones there were written by an
-AI model from filed figures on 28 December 2026, and no person has reviewed them. One is tracked
-once its company has a value for its test, and appears in briefings from the week it was written.
+AI model from filed figures on 28 December 2026. The owner read the four on 29 December 2026 and
+left them unchanged; that is no review of the figures behind them. One is tracked once its company has a value for its test, and appears in briefings from the week it was written.
 
 Its test is code, on one metric, each quarter. A quarter counts only with its whole interval, so
 rounding never decides.

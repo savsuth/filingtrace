@@ -79,14 +79,13 @@ no test repeats this; the numbers are in [company-onboarding.md](company-onboard
 | R2 | Approval of each mapping. All are `proposed` | The user, after real values agree |
 | R3 | The review of that transcription | A second person |
 | R6 | The notes on NVIDIA in `config/notes/NVDA.yaml`, written by an AI model | A person, against the pages they name |
-| R7 | The hypotheses in `config/hypotheses.yaml`, written by an AI model from filed figures. They are tracked, and no person has judged whether they are worth it | The user |
 | R5 | The code. Its reviews so far were made by the assistant that wrote it | Somebody else |
 
 ## Blocked by external configuration
 
 | Id | What | Who |
 |---|---|---|
-| C1 | An authorization for each exact plan. The NVIDIA pilot's was given and used; those of the five companies and of the six were not | Only the user |
+| C1 | An authorization for each exact plan. Those of the NVIDIA pilot and of the five companies were given and used; the one of the six was not | Only the user |
 | C4 | 20 GiB of free disk during the run | The user |
 | C5 | An image from a trusted build. Local ones are never production-eligible, and there is no remote or CI run | The user |
 | C6 | An API key for interpretations. The briefing works without | The user |
