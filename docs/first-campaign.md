@@ -371,3 +371,14 @@ The database as one file:
 ```bash
 docker compose -p weekly-intel-real --env-file .env -f deploy/compose.yaml -f deploy/compose.dev.yaml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$WI_DATA/database.dump"
 ```
+
+To prove a backup, restore it on the development server (port 55432) under a name of its own, never
+over the real database. On 2026-12-29 all 40 tables came back with the same rows and contents:
+
+```bash
+docker exec weekly-intel-db-1 sh -c 'createdb -U "$POSTGRES_USER" wi_restore_check'
+```
+
+```bash
+docker exec -i weekly-intel-db-1 sh -c 'pg_restore -U "$POSTGRES_USER" -d wi_restore_check --no-owner --no-acl --exit-on-error' < "$WI_DATA/database.dump"
+```

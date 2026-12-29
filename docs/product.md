@@ -122,6 +122,8 @@ the titles it was written for.
   two thirds of them moving the same way. It names those that did not, and those without a value.
   Groups that cannot be compared are listed as waiting. A group of two never states a trend.
 - **A restatement** is reported in the week of the filing that makes it, with both amounts.
+- **A past week knows only what was filed by then.** A value that needs an amount first filed later
+  is left out of that week, with the reason "an input was first filed later".
 
 Every statement is labelled as a fact, a calculated value, an interpretation or a hypothesis. The
 last part, "What this briefing rests on", lists the reports that could not be read, were read
@@ -168,7 +170,9 @@ result is the page Intelligence, the page Peers and parts 4 to 6 of the briefing
   measures are not asked of the others, nor margins on sales of a bank.
 - **A development of an industry** needs three companies with a value and two thirds of them moving
   the same way. Otherwise the page says "one company only", "too few companies", "no common
-  direction" or "opposite moves". Changes in guidance are listed as not measured.
+  direction" or "opposite moves". Opposite moves need two companies on each side: one alone is an
+  exception, and the sentence names it. Where the measures of a theme disagree, each says its own
+  result. Changes in guidance are listed as not measured.
 - **Divergences** name a company on each side. **Risks in the figures** are pairs that pull against
   each other at one company, such as rising capital expenditure with slowing revenue.
 - **Business lines** that one company defines, such as NVIDIA's Data Center, are shown for that

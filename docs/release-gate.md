@@ -44,6 +44,8 @@ Works on invented documents, which were written by the same hand as the program.
 | S9 | The NVIDIA pilot: 30 requests, limits of 40 and 50 MB, and its figures over a split, a 14-week quarter and a restated comparative | `unit/test_spike_a_pilot.py`, `integration/test_nvda_pilot.py` |
 | S11 | Six companies side by side: one calendar quarter, limits, a bank never put through industrial formulas, opposite moves, developments | `integration/test_cross_company.py::test_a_bank_is_not_put_through_the_formulas_of_a_manufacturer` |
 | S12 | The Anthropic SDK against a server in memory: the request, refusals, errors, no credentials. No live call has been made | `unit/test_llm_gateway.py::test_without_credentials_nothing_is_sent` |
+| S15 | A past week uses no amount that was filed later | `integration/test_cross_company.py::test_a_value_waits_for_the_last_filing_it_needs` |
+| S16 | Many pages loaded at once are all answered | `integration/test_api_product.py::test_many_pages_at_once_all_get_an_answer` |
 | S13 | A wrong fiscal year on a cover page stops the report until the correction is written down in `config/fiscal_labels.yaml` | `integration/test_pipeline.py::test_a_wrong_fiscal_year_on_the_cover_is_refused_until_a_correction_is_written` |
 | S14 | A tag chosen for one company is never read for another | `integration/test_company_report.py::test_a_concept_chosen_for_one_company_is_not_read_for_another` |
 | S10 | The plan for five companies beside NVIDIA: 13 quarters each, at most 480 requests and 100 MB a file | `unit/test_spike_a_pilot.py::test_the_five_companies_are_the_approved_ones_beside_nvidia` |
