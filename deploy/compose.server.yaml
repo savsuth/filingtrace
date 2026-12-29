@@ -1,0 +1,27 @@
+# What a public server adds to compose.yaml: HTTPS, a password and the company reports.
+# deploy/send.sh writes the server's .env and starts this. The server only shows a copy of the
+# data: nothing is collected or calculated there, and it holds no SEC contact and no API key.
+services:
+  migrate:
+    image: weekly-intel-backend:server
+
+  api:
+    image: weekly-intel-backend:server
+    environment:
+      WI_DATA: /data
+    volumes:
+      - ../reports:/data/reports:ro
+
+  web:
+    image: weekly-intel-frontend:server
+
+  proxy:
+    ports:
+      - "${WI_HTTPS_PORT:-443}:443"
+    environment:
+      WI_SITE_ADDRESS: ${WI_SITE_ADDRESS:?set in .env}
+      WI_SITE_ACCESS: ${WI_SITE_ACCESS:?private or public}
+      WI_SITE_USER: ${WI_SITE_USER:-}
+      WI_SITE_PASSWORD_HASH: ${WI_SITE_PASSWORD_HASH:-}
+    volumes:
+      - ./Caddyfile.server:/etc/caddy/Caddyfile:ro

@@ -173,8 +173,9 @@ per-company code.
 
 ## Deployment
 
-The whole stack runs locally with Docker Compose, in the same shape as the
-future VPS deployment:
+`deploy/send.sh` puts the site on one server with HTTPS and a password
+([how](docs/hosting.md)). The whole stack also runs locally with Docker Compose, in the
+same shape:
 
 ```bash
 docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.dev.yaml up -d --build
@@ -192,8 +193,8 @@ docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.dev.yaml
 Example one-shot command: `docker compose --env-file .env -f deploy/compose.yaml --profile pipeline run --rm pipeline wi db check`.
 
 The weekly run is a systemd timer in `deploy/systemd` ([how to install
-it](docs/product.md#every-monday)). TLS, basic authentication and backups arrive with the
-VPS deployment in milestone M8.
+it](docs/product.md#every-monday)). It is for the computer that holds the real data, not for
+the server that shows a copy.
 
 ## Built Using
 
