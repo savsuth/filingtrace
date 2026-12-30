@@ -15,7 +15,7 @@ Severity scale:
 
 | Item | Value |
 |---|---|
-| Repository | `weekly-intel`, branch `master`, HEAD `00566fe8c040206970f0bb64b9050767788571df` |
+| Repository | `weekly-intel`, branch `master`, HEAD `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff` |
 | Starting manifest | `docs/review/release-manifest.sha256`, SHA-256 `641a6f0ada5b8e7e4c938a4f1ceb2de87985f13f2d36538a406edb2c0a256e0f`. All 143 hashes verified, and the file set equalled the uncommitted set, before any change |
 | Free disk | 15.23 GiB at the start (below the 20 GiB floor: no image built) |
 | In scope | The SEC path (`collect/`, `spike_a/`, `chained_log.py`, settings, Docker files), and the XBRL chain (`extract/`), read in code, not from the review documents |
@@ -236,7 +236,7 @@ Static checks, from `backend/`:
 From the repository root:
 
 ```bash
-git diff --check 00566fe && node ~/.claude/tools/floor-guard.mjs
+git diff --check 580d8b6 && node ~/.claude/tools/floor-guard.mjs
 ```
 
 Mutation, from the repository root:
@@ -299,7 +299,7 @@ should treat it accordingly.
 
 Checked before writing this section, against the checksum records in the session notes
 folder:
-- HEAD is `00566fe8c040206970f0bb64b9050767788571df` on `master`. Nothing is staged, there
+- HEAD is `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff` on `master`. Nothing is staged, there
   is no stash, and nothing was committed.
 - The uncommitted set is the release scope (132 entries) plus `docs/review/`, unchanged in
   membership except for the new `adversarial-audit.md`.
@@ -307,7 +307,7 @@ folder:
   are the intended F-1 to F-3 and A-1 changes:
   `backend/src/weekly_intel/cli.py`, `backend/src/weekly_intel/collect/campaign.py`, `backend/src/weekly_intel/spike_a/cli.py`, `backend/src/weekly_intel/spike_a/journal.py`, `backend/src/weekly_intel/spike_a/real_sec.py`, `backend/src/weekly_intel/spike_a/runner.py`, `backend/tests/integration/test_sec_ledger_lock.py`, `backend/tests/unit/test_sec_hardening.py`, `backend/tests/unit/test_spike_a_cli.py`, `docs/spikes/real-execution.md`.
   The other 122 are byte-identical.
-- `backend/pyproject.toml` and `backend/uv.lock` equal `00566fe`, and there is no migration
+- `backend/pyproject.toml` and `backend/uv.lock` equal `580d8b6`, and there is no migration
   0003.
 - The regenerated manifest was verified hash by hash, and against the exact file set,
   after this report was written. Its own SHA-256 is recorded in the handoff that

@@ -8,7 +8,7 @@ release.
 
 | Item | State |
 |---|---|
-| Base commit | `00566fe8c040206970f0bb64b9050767788571df`, branch `master` |
+| Base commit | `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff`, branch `master` |
 | Implementation | Uncommitted: 135 changed or new entries (`scope-and-inventory.md`) |
 | Classification | **CONDITIONALLY READY**, unchanged since the release review of 2026-12-21 |
 | SEC requests made | None |
@@ -24,12 +24,12 @@ release.
 
 ## Identifying the reviewed implementation
 
-The implementation is `00566fe` plus the files listed in `release-manifest.sha256`, with
+The implementation is `580d8b6` plus the files listed in `release-manifest.sha256`, with
 exactly those contents. The manifest's own SHA-256 is recorded outside it (in the handoff
 that accompanies this package), because a file cannot contain its own hash.
 
-Those contents are commit `8beea83`; check the manifest against that commit. It is deliberately
-not regenerated for later work, which this package does not cover. `git diff --stat 8beea83`
+Those contents are commit `f9ef12c`; check the manifest against that commit. It is deliberately
+not regenerated for later work, which this package does not cover. `git diff --stat f9ef12c`
 shows what changed since.
 
 Later states are recorded separately in `../review-2026-12-23/` and `../review-2026-12-23b/`.

@@ -6,10 +6,10 @@ implementing agent.
 
 | Item | State |
 |---|---|
-| Implementation commit | `e5ba6fa38d083f6e1a5011f3c7a5432c8d483ed7` |
+| Implementation commit | `13a07b76c724c6f27a8003f94dbb8ea091c35c44` |
 | Files | All 331 files tracked at that commit, in `manifest.sha256` |
 | Manifest's own SHA-256 | `6f5b38f9e78275e15cf6e6fffd69421fa8d2342d34c4dcef592a3e6a6edcfae5` |
-| Earlier package | `../review/`, whose manifest covers commit `8beea83` only and is unchanged |
+| Earlier package | `../review/`, whose manifest covers commit `f9ef12c` only and is unchanged |
 | SEC requests made | None |
 | Authorization, real ledger | None exists |
 | Real filings read | None. Every result below is from synthetic documents |
@@ -21,21 +21,21 @@ This directory was added by the next commit, because a commit cannot contain its
 From the repository root. It compares the commit, not the working tree:
 
 ```bash
-d=$(mktemp -d) && git archive e5ba6fa38d083f6e1a5011f3c7a5432c8d483ed7 | tar -x -C "$d" && m="$PWD/docs/review-2026-12-23/manifest.sha256" && (cd "$d" && shasum -a 256 -c --quiet "$m") && echo same
+d=$(mktemp -d) && git archive 13a07b76c724c6f27a8003f94dbb8ea091c35c44 | tar -x -C "$d" && m="$PWD/docs/review-2026-12-23/manifest.sha256" && (cd "$d" && shasum -a 256 -c --quiet "$m") && echo same
 ```
 
 ## What changed since the earlier package
 
-`git diff --stat 8beea83 e5ba6fa38d083f6e1a5011f3c7a5432c8d483ed7` lists everything. In order:
+`git diff --stat f9ef12c 13a07b76c724c6f27a8003f94dbb8ea091c35c44` lists everything. In order:
 
 | Commits | Subject |
 |---|---|
-| `cfb4a1c` | The product: ingest, facts, metrics, briefings, API, web app |
-| `9186d3b` to `b2806c5` | Taxonomy resolution, the bridge from a run to packages, validation, briefing basis |
-| `e5ba6fa38d083f6e1a5011f3c7a5432c8d483ed7` | The collection plan covers the definitions of every filing |
+| `5aac7fb` | The product: ingest, facts, metrics, briefings, API, web app |
+| `cc67725` to `955b9df` | Taxonomy resolution, the bridge from a run to packages, validation, briefing basis |
+| `13a07b76c724c6f27a8003f94dbb8ea091c35c44` | The collection plan covers the definitions of every filing |
 
 **Where the safeguards are touched.** `collect/` and `chained_log.py` are identical to
-`8beea83`. In `spike_a/` only the last commit changes anything:
+`f9ef12c`. In `spike_a/` only the last commit changes anything:
 
 | File | Change |
 |---|---|

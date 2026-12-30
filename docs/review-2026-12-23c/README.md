@@ -7,7 +7,7 @@ independently.** It was written and checked by the implementing agent.
 
 | Item | State |
 |---|---|
-| Implementation commit | `7e9b8cd30c2efcb5f29cf351e4991e5372225b1a` |
+| Implementation commit | `67aaa643a0418eaa363d47b0f47ec80749612a01` |
 | Files | All 359 files tracked at that commit, in `manifest.sha256` |
 | Manifest's own SHA-256 | `54efc8af603135275b78a4490979d4591605b059ecbd3b98339cfd483ffa44fc` |
 | SEC requests made, model requests made | None |
@@ -21,17 +21,17 @@ What is tested how, and what is open: [release-gate.md](../release-gate.md).
 From the repository root. It compares the commit, not the working tree:
 
 ```bash
-d=$(mktemp -d) && git archive 7e9b8cd30c2efcb5f29cf351e4991e5372225b1a | tar -x -C "$d" && m="$PWD/docs/review-2026-12-23c/manifest.sha256" && (cd "$d" && shasum -a 256 -c --quiet "$m") && echo same
+d=$(mktemp -d) && git archive 67aaa643a0418eaa363d47b0f47ec80749612a01 | tar -x -C "$d" && m="$PWD/docs/review-2026-12-23c/manifest.sha256" && (cd "$d" && shasum -a 256 -c --quiet "$m") && echo same
 ```
 
 ## What changed since the second baseline
 
 | Commit | Subject |
 |---|---|
-| `0646b58` | Collection: only a proved minimum stops a run (`spike-a-runner/6`); a closed run says so |
-| `01bbd90` | Seven faults found by an independent calculation (`metrics/3`, `coverage-rules/3`) |
-| `752915b` | Transcription and review in files of their own (`validation/3`) |
-| `7e9b8cd` | The runbook and the release gate |
+| `e72fe9d` | Collection: only a proved minimum stops a run (`spike-a-runner/6`); a closed run says so |
+| `39f0e4f` | Seven faults found by an independent calculation (`metrics/3`, `coverage-rules/3`) |
+| `3174ca5` | Transcription and review in files of their own (`validation/3`) |
+| `67aaa64` | The runbook and the release gate |
 
 `collect/`, `chained_log.py`, `extract/`, the migrations, the API contract and the web pages are
 identical to the second baseline. The plan hash is new; no authorization existed for an earlier one.

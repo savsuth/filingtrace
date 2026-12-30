@@ -73,7 +73,7 @@ directory is on a local filesystem where `flock` works (BC-3).
 
 | # | Blocker | Owner |
 |---|---|---|
-| BA-1 | Freeze the reviewed code: commit the files listed in `release-manifest.sha256`, or hand over a copy whose files match it. Today everything since `00566fe` is uncommitted | The user |
+| BA-1 | Freeze the reviewed code: commit the files listed in `release-manifest.sha256`, or hand over a copy whose files match it. Today everything since `580d8b6` is uncommitted | The user |
 | BA-2 | An independent review by someone other than the authoring sessions. Every review so far was done by the sessions that wrote the code. Minimum depth: the security-critical and execution-control files (tiers S1 and S2 in `scope-and-inventory.md`), with `reviewer-guide.md` | The user, plus a reviewer |
 | BA-3 | State the scope of any authorization as host-only. A container's view of the shared ledger was measured as stale (I-4), so the host-and-container setup is not supported, whatever the image | The user |
 | BA-4 | The reviewer checks the F-1 to F-3 fixes (section 1) as part of BA-2 | Reviewer |

@@ -24,8 +24,8 @@ From the repository root:
 git rev-parse HEAD
 ```
 
-The result must be `00566fe8c040206970f0bb64b9050767788571df`. If the user has since
-committed the reviewed files, check instead that the commit's parent is `00566fe`.
+The result must be `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff`. If the user has since
+committed the reviewed files, check instead that the commit's parent is `580d8b6`.
 
 Every file in scope has the recorded content:
 
@@ -42,7 +42,7 @@ manifest; there should be no output:
 diff <(git status --porcelain=v1 -uall | cut -c4- | grep -vx 'docs/review/release-manifest.sha256' | sort) <(awk '{print $2}' docs/review/release-manifest.sha256 | sort)
 ```
 
-After a commit, compare `git diff --name-only 00566fe HEAD` with the manifest instead.
+After a commit, compare `git diff --name-only 580d8b6 HEAD` with the manifest instead.
 
 The manifest's own SHA-256 is given outside the manifest, in the handoff that accompanies
 this package. Check it with:
@@ -136,7 +136,7 @@ uv run pyright && .venv312/bin/pyright --pythonversion 3.12
 From the repository root:
 
 ```bash
-git diff --check 00566fe
+git diff --check 580d8b6
 ```
 
 Recorded on 2026-12-22: all clean, with 0 Pyright errors on both versions.

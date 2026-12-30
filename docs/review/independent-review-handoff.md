@@ -7,10 +7,10 @@ or a real contact identity.
 
 ## 1. What is under review
 
-- `master` at `00566fe8c040206970f0bb64b9050767788571df`, plus the uncommitted files listed in
+- `master` at `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff`, plus the uncommitted files listed in
   `docs/review/release-manifest.sha256`, with exactly those contents. The manifest's own
   SHA-256 is given in the accompanying message.
-- Migrations: `0001` and `0002` only. No dependency changed since `00566fe`.
+- Migrations: `0001` and `0002` only. No dependency changed since `580d8b6`.
 - No SEC request has ever been made from this code. No authorization file exists. No real
   ledger exists. Neither collection stage has run.
 

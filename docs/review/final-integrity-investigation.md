@@ -10,7 +10,7 @@ PostgreSQL lock within one operation). The severity scale is the one in that rep
 
 | Item | Value |
 |---|---|
-| Repository | `weekly-intel`, branch `master`, HEAD `00566fe8c040206970f0bb64b9050767788571df`; nothing staged, no stash |
+| Repository | `weekly-intel`, branch `master`, HEAD `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff`; nothing staged, no stash |
 | Starting manifest | `docs/review/release-manifest.sha256`, SHA-256 `33f71edf4baab0bcebf9b6a354df8cf68ed1c4efbfc9b02187323417730cb6e7`, 144 files. All hashes verified, and the file was byte-identical to the saved copy `after-adversarial-audit.sha256` in the shared notes folder |
 | Free disk | 15 GiB at the start, 14.69 GiB later (below the 20 GiB floor: no image was built) |
 | Database | The local `weekly-intel-db-1` container. Destructive tests used temporary databases made by the test fixtures, or advisory locks only (which leave no state) |
@@ -329,7 +329,7 @@ covers: it is given in the handoff that accompanies this report, and saved as
 
 | Check | Result |
 |---|---|
-| HEAD | `00566fe8c040206970f0bb64b9050767788571df`, branch `master` |
+| HEAD | `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff`, branch `master` |
 | Staged, stashed, committed | Nothing |
 | Dependencies | `backend/pyproject.toml` and `backend/uv.lock` unchanged from HEAD |
 | Migrations | Only `0001_baseline_schema.py` and `0002_provenance_config_knowledge.py`; no 0003 |

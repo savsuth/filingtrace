@@ -1,6 +1,6 @@
 # SEC Spike A: release scope and change inventory
 
-Base commit: `00566fe8c040206970f0bb64b9050767788571df` (branch `master`). Everything below
+Base commit: `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff` (branch `master`). Everything below
 is uncommitted in the working tree. Nothing has been staged, committed or stashed.
 
 ## 1. What a release would contain
@@ -11,8 +11,8 @@ extraction modules. The release scope is therefore every changed and new file li
 section 3: 132 entries (12 modified, 120 new). The review package in `docs/review/` is
 listed apart. It is review material, not part of the release.
 
-Dependencies are unchanged: `backend/pyproject.toml` and `backend/uv.lock` equal `00566fe`.
-No migration was added. Alembic's head is `0002`, as at `00566fe`.
+Dependencies are unchanged: `backend/pyproject.toml` and `backend/uv.lock` equal `580d8b6`.
+No migration was added. Alembic's head is `0002`, as at `580d8b6`.
 
 ## 2. Review tiers
 
@@ -29,7 +29,7 @@ Size of S1 plus S2: 6,489 lines in 22 files. That includes the unchanged parts o
 
 ## 3. Complete inventory (135 entries)
 
-"Modified" shows lines added and removed against `00566fe`. "New" shows the file's line
+"Modified" shows lines added and removed against `580d8b6`. "New" shows the file's line
 count. Hashes are in `release-manifest.sha256`.
 
 | Tier | Path | Change | Size |

@@ -6,7 +6,7 @@ implementing agent.
 
 | Item | State |
 |---|---|
-| Implementation commit | `5916bf928618489be471787c28262df2013cf025` |
+| Implementation commit | `f91fe5e9977c1309149d5c08db4f8fc72fb0d801` |
 | Files | All 346 files tracked at that commit, in `manifest.sha256` |
 | Manifest's own SHA-256 | `cffce727b2b4fe599f7bdf38f39cfc2a7969275b890a0e735f2d4f87dd36c887` |
 | SEC requests made, model requests made | None |
@@ -20,16 +20,16 @@ This directory was added by the next commit, because a commit cannot contain its
 From the repository root. It compares the commit, not the working tree:
 
 ```bash
-d=$(mktemp -d) && git archive 5916bf928618489be471787c28262df2013cf025 | tar -x -C "$d" && m="$PWD/docs/review-2026-12-23b/manifest.sha256" && (cd "$d" && shasum -a 256 -c --quiet "$m") && echo same
+d=$(mktemp -d) && git archive f91fe5e9977c1309149d5c08db4f8fc72fb0d801 | tar -x -C "$d" && m="$PWD/docs/review-2026-12-23b/manifest.sha256" && (cd "$d" && shasum -a 256 -c --quiet "$m") && echo same
 ```
 
 ## What changed since the first baseline
 
 | Commit | Subject |
 |---|---|
-| `a504abb` | Collection: a few filings are looked at first, and the run stops early if the plan cannot fit |
-| `423289e` | Metrics, versions of restated amounts, segments, trends, hypothesis evaluations (migration 0007), reviewed validation, the universe report, the briefing and the API |
-| `5916bf9` | The web pages |
+| `6dbae42` | Collection: a few filings are looked at first, and the run stops early if the plan cannot fit |
+| `055aa41` | Metrics, versions of restated amounts, segments, trends, hypothesis evaluations (migration 0007), reviewed validation, the universe report, the briefing and the API |
+| `f91fe5e` | The web pages |
 
 **Where the safeguards are touched.** `collect/`, `chained_log.py` and `deploy/` are identical to
 the first baseline. In `spike_a/`:

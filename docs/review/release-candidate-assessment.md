@@ -108,7 +108,7 @@ six harnesses matches exactly once.
 
 ## 9. Preservation and Git state
 
-- `master` at `00566fe8c040206970f0bb64b9050767788571df`; nothing staged, stashed or committed.
+- `master` at `580d8b6c8c60c1214dbb3fc5beb8a969a6253fff`; nothing staged, stashed or committed.
 - Migrations 0001 and 0002 only; `pyproject.toml` and `uv.lock` unchanged from HEAD.
 - `release-manifest.sha256` regenerated: 152 files (the 135 release-scope entries and this
   package except the manifest itself). Every hash verifies, and the set equals the

@@ -1,7 +1,7 @@
 # ADR 0001: M1 data model (migrations 0002 to 0004)
 
 Status: Proposed, revision 9, 2026-12-18. Migration 0002 is implemented and committed
-(`00566fe`), including the revision 7 run-start linkage and the revision 8 remediation. 0003
+(`580d8b6`), including the revision 7 run-start linkage and the revision 8 remediation. 0003
 and 0004 are not implemented. Revision 9 adds the XBRL specification review that 0003 depends
 on (section 17); it changes no implemented schema. The three-layer architecture
 (reported fact, canonical concept, calculation) is approved in principle. Section 15 gives
