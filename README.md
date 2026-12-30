@@ -1,17 +1,21 @@
 <h1 align="center">FilingTrace</h1>
 
 <p align="center">
-Evidence-backed company and industry intelligence from public filings.
+Company and peer analysis from SEC filings, with every figure linked to its source.
 <br>
-Status: 70 real filings of six companies loaded. NVIDIA's figures match its printed statements; the other five are not checked against print. No figure is validated by people yet.
+<a href="https://35-227-71-242.sslip.io"><strong>Live demo</strong></a>
 </p>
+
+![The NVIDIA page: headline figures and quarterly charts](docs/images/company.png)
 
 ---
 
 ## Table of Contents
 
 - [About](#about)
-- [Getting Started](#getting-started)
+- [Scope and limits](#scope-and-limits)
+- [Try it on your computer](#try-it-on-your-computer)
+- [Development setup](#development-setup)
 - [Running the tests](#running-the-tests)
 - [Usage](#usage)
 - [Deployment](#deployment)
@@ -22,13 +26,28 @@ Status: 70 real filings of six companies loaded. NVIDIA's figures match its prin
 
 ## About
 
-FilingTrace works like a research analyst rather than a news summarizer. It
-collects public filings for a configured universe of companies (initially 20
-S&P 500 companies), computes financial metrics deterministically, and every
-Monday publishes a briefing in which each statement is labelled as a fact, a
-calculated metric, an interpretation or a hypothesis, and traced to its source
-filing and reporting period. Language models interpret evidence; they never
-compute financial figures.
+FilingTrace reads the quarterly and annual reports (Forms 10-Q and 10-K) that companies file with
+the U.S. Securities and Exchange Commission, calculates standard financial measures, and publishes
+company reports, peer comparisons and weekly briefings.
+
+- **Traceable figures.** Every figure leads to its formula, its inputs and the filing they come from.
+- **Calculated by code.** Python computes all measures with exact decimal arithmetic. The live demo uses
+  no language model.
+- **Labelled statements.** Each statement is marked as a fact, a calculated value, an interpretation
+  or a hypothesis.
+- **Missing data stays missing.** A figure that the filings do not support is withheld, with the reason, and
+  is never shown as zero.
+- **History is kept.** Restated amounts do not overwrite the original ones, and a past briefing shows what
+  was known at the time.
+- **Careful access to SEC.** Requests are spaced, limited by a budget, and recorded in a tamper-evident log.
+
+Every calculated figure opens a page like this one:
+
+![Evidence page: formula, inputs and links to the SEC filing](docs/images/evidence.png)
+
+Companies are compared for the same calendar period, although their fiscal years differ:
+
+![Peer comparison: revenue growth of six companies](docs/images/peers.png)
 
 The project was first called weekly-intel. The folder, the Python package, the containers
 and the older documents keep that name.
@@ -46,11 +65,61 @@ Repository layout:
 | `contracts/openapi.json` | The API contract; frontend types are generated from it |
 | `deploy/` | Docker Compose files, Caddy configuration, PostgreSQL role setup, weekly timer |
 
-## Getting Started
+## Scope and limits
+
+- The live demo covers six companies (NVIDIA, Microsoft, Amazon, Oracle, Caterpillar and JPMorgan Chase)
+  and 70 filings, up to December 2026.
+- New filings are not collected automatically yet.
+- **Adding your own company is not supported yet.** Real collection is limited to these six companies. It is
+  the next planned feature.
+- NVIDIA's figures were matched to its printed statements by automated comparison. Those of the other five
+  companies come from their tagged filing data and were not compared with print. No figure has been
+  reviewed by a person.
+- This project does not provide investment advice.
+
+## Try it on your computer
+
+The repository includes a generator for six invented companies with 40 invented filings, so the whole
+application runs without contacting SEC. It needs Git and Docker with Compose v2.
+
+1. Get the code and create the settings file. The example passwords are enough for a local trial:
+
+   ```bash
+   git clone https://github.com/savsuth/filingtrace.git
+   cd filingtrace
+   cp .env.example .env
+   ```
+
+2. Build the backend image and start the database:
+
+   ```bash
+   deploy/build.sh
+   docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml up -d db migrate
+   ```
+
+3. Create and load the invented filings:
+
+   ```bash
+   docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml --profile pipeline run --rm pipeline sh -c "wi synthetic write --out /tmp/data && WI_CONFIG_DIR=/tmp/data/config wi synthetic load --data /tmp/data"
+   ```
+
+4. Start the site and open http://localhost:18080:
+
+   ```bash
+   WI_HTTP_PORT=18080 docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml up -d
+   ```
+
+To remove the demo and its data:
+
+```bash
+docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml down -v
+```
+
+## Development setup
 
 ### Prerequisites
 
-| Tool | Version used in M0 |
+| Tool | Version |
 |---|---|
 | Docker with Compose v2 | Docker 28.3, Compose 2.38 |
 | uv | 0.13.1 |
@@ -171,12 +240,12 @@ uv run wi db check                               # database version and schema r
 uv run wi openapi --out ../contracts/openapi.json
 ```
 
-Companies are added or changed in `config/universe.yaml`; there is no
-per-company code.
+The companies and peer groups are listed in `config/universe.yaml`. Collecting real filings for a company
+beyond the first six also needs a collection plan ([company-onboarding.md](docs/company-onboarding.md)).
 
 ## Deployment
 
-`deploy/send.sh` puts the site on one server with HTTPS and a password
+`deploy/send.sh` puts the site on one server with HTTPS, with or without a password
 ([how](docs/hosting.md)). The whole stack also runs locally with Docker Compose, in the
 same shape:
 
@@ -229,12 +298,11 @@ above) or run `uv run pytest -m "not db"`.
 
 ## Authors
 
-weekly-intel contributors.
+[Aasav Suthar](https://github.com/savsuth)
 
 ## Acknowledgements
 
 - Financial data: U.S. Securities and Exchange Commission (EDGAR). Automated
   access follows the SEC's fair-access policy with a declared User-Agent.
-- Economic data: Federal Reserve Bank of St. Louis (FRED), from milestone M1.
 
 Licensed under the [MIT License](LICENSE).
