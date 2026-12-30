@@ -40,7 +40,7 @@ from weekly_intel.publish.trends import (
     shown,
 )
 from weekly_intel.publish.words import day, filed, in_prose
-from weekly_intel.reason.hypotheses import bearing, explained, limit
+from weekly_intel.reason.hypotheses import as_shown, bearing, explained, limit
 
 WEEK = timedelta(days=7)
 _AHEAD = timedelta(days=28)
@@ -482,7 +482,8 @@ def next_report(connection: Connection, ticker: str) -> tuple[str, str] | None:
     due: date = rows[0]["due"]
     return (
         f"{rows[0]['name']} is likely to file its next {filed(rows[0]['form'])} around "
-        f"{day(due)}, 52 weeks after last year's. This is an estimate, not an announced date.",
+        f"{day(due)}, 52 weeks after last year's filing. This date is an estimate and has "
+        "not been announced.",
         f"F{rows[0]['id']}",
     )
 
@@ -536,8 +537,8 @@ def hypothesis_states(
                 "status": now["to_status"],
                 "status_before": before["to_status"] if before else None,
                 "judgment": decided["judgment"],
-                "explanation": decided["explanation"],
-                "reason": now["reason"],
+                "explanation": as_shown(decided["explanation"]),
+                "reason": as_shown(now["reason"]),
                 "confidence": now["confidence"],
                 "supporting": now["supporting"],
                 "contradicting": now["contradicting"],
@@ -555,7 +556,7 @@ def hypothesis_states(
                         "evidence": f"H{e['id']}",
                         "kind": e["kind"],
                         "judgment": e["judgment"],
-                        "explanation": e["explanation"],
+                        "explanation": as_shown(e["explanation"]),
                     }
                     for e in week
                 ],

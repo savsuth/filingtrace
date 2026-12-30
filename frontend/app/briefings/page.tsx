@@ -9,9 +9,9 @@ export default async function Briefings() {
   const briefings = await apiGet("/api/v1/briefings");
   return (
     <>
-      <PageHeader title="Briefings">What the reports filed in each week changed, newest first.</PageHeader>
+      <PageHeader title="Briefings">Weekly summaries of new filings and the resulting changes, most recent first.</PageHeader>
       <Panel>
-        {briefings.length === 0 && <p>No briefing has been published yet.</p>}
+        {briefings.length === 0 && <p>No briefing has been published.</p>}
         <ul className="flex flex-col divide-y">
           {briefings.map((briefing) => (
             <li

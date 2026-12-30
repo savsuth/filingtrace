@@ -24,7 +24,7 @@ from weekly_intel.publish.factsheet import median, metric_values, next_report
 from weekly_intel.publish.format import format_value
 from weekly_intel.publish.segments import segment_growth
 from weekly_intel.publish.words import in_prose, possessive, sentence
-from weekly_intel.reason.hypotheses import bearing, explained, limit, outlook
+from weekly_intel.reason.hypotheses import as_shown, bearing, explained, limit, outlook
 from weekly_intel.validate.crosscheck import QUARTERS
 
 Row = Mapping[str, Any]
@@ -552,8 +552,8 @@ def _hypothesis(
                 from_status=e["from_status"],
                 status=e["to_status"],
                 judgment=e["judgment"],
-                explanation=e["explanation"],
-                reason=e["reason"],
+                explanation=as_shown(e["explanation"]),
+                reason=as_shown(e["reason"]),
                 confidence=e["confidence"],
                 supporting=e["supporting"],
                 contradicting=e["contradicting"],
@@ -882,7 +882,7 @@ def _limitations(
     """What a reader should know before relying on the value."""
     found: list[str] = []
     if not row["is_current"]:
-        found.append("Replaced since: an input was restated or its rule changed.")
+        found.append("Superseded: an input was restated or the calculation rule was revised.")
     if row["captive_finance"]:
         found.append(
             "The consolidated accounts include a financing business, which distorts comparisons "
@@ -902,11 +902,13 @@ def _limitations(
 
     if derived := [i for i in inputs if i["calculation_id"]]:
         found.append(
-            "Calculated as one reported period less another, because no filing states the quarter "
-            f"on its own: {named(derived)}."
+            "Calculated as the difference between two reported periods, because the quarter is not "
+            f"reported separately: {named(derived)}."
         )
     if restated := [i for i in inputs if any(f.original for f in sources[i["alias"]])]:
-        found.append(f"Uses restated amounts, not the ones first reported: {named(restated)}.")
+        found.append(
+            f"Based on restated amounts, which differ from those first reported: {named(restated)}."
+        )
     return found
 
 

@@ -356,8 +356,8 @@ def test_a_bank_s_report_has_banking_figures_and_says_what_is_missing(bench: Ben
         "Operating cash flow and capital expenditure are not meaningful measures for a bank.",
     )
     assert words.missing
-    assert "has not been read" in words.missing
-    assert any("not an announced date." in s.text for s in later.statements)
+    assert "has not been analyzed" in words.missing
+    assert any("is an estimate and has not been announced." in s.text for s in later.statements)
     said = [s for section in found.written.sections for s in section.statements]
     assert [p for s in said for p in style_problems(s.text, s.label)] == []
 

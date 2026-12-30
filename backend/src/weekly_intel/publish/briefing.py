@@ -24,7 +24,7 @@ from weekly_intel.publish.format import count_of
 from weekly_intel.publish.words import span
 from weekly_intel.reason.synthesis import synthesize
 
-BRIEFING_VERSION = "briefing/10"
+BRIEFING_VERSION = "briefing/11"
 BASIS_TITLE = "What this briefing is based on"
 _EVIDENCE = {"M": "metric_value_id", "F": "filing_id", "H": "hypothesis_event_id", "X": "fact_id"}
 
@@ -162,7 +162,7 @@ def render_markdown(
     lines = [f"# Weekly briefing, {span(sheet['week_start'], sheet['week_end'])}", ""]
     if sheet["is_synthetic"]:
         lines += [
-            "> **SYNTHETIC DATA.** Invented companies and invented numbers. Not research.",
+            "> **SYNTHETIC DATA.** All companies and figures are fictitious. Not research.",
             "",
         ]
     if simulated:
@@ -173,8 +173,8 @@ def render_markdown(
         ]
     if sheet["is_provisional"]:
         lines += [
-            "> **Provisional.** The rules for reading filings are still under review, or this "
-            "version of the software has not been formally released. Figures may change.",
+            "> **Provisional.** The rules for extracting figures are under review, or this "
+            "software version has not been formally released. Figures are subject to change.",
             "",
         ]
     for warning in warnings(sheet["basis"]):
@@ -192,10 +192,10 @@ def render_markdown(
     lines += [f"- {line}" for line in describe(sheet["basis"])]
     lines += [
         "",
-        "Labels: a fact is stated by a filing, a calculated value is computed by code from filed "
-        "values, and an interpretation or hypothesis is a reading that no filing states. A "
-        "period such as July to September 2026 stands for each company's fiscal quarter closest to "
-        "it.",
+        "Labels: a fact is stated directly in a filing, a calculated value is derived from "
+        "reported figures, and an interpretation or hypothesis is a conclusion that is not stated "
+        "in a filing. A period such as July to September 2026 denotes the fiscal quarter of each "
+        "company closest to it.",
         "",
         "---",
         "",
@@ -204,14 +204,15 @@ def render_markdown(
     ]
     if sheet["later_filings"]:
         lines.append(
-            f"{count_of(sheet['later_filings'], 'later filing')} had been stored when this was "
-            "written. Nothing that only they state is used."
+            f"{count_of(sheet['later_filings'], 'later filing')} "
+            f"{'was' if sheet['later_filings'] == 1 else 'were'} on record when this briefing was "
+            "generated. Information contained only in later filings is not used."
         )
     lines.append(
         f"Interpretations by {'a test double' if simulated else model}; "
-        f"{count_of(dropped, 'claim')} dropped by the validator."
+        f"{count_of(dropped, 'claim')} rejected by the validator."
         if model is not None
-        else "Written from stored values by fixed rules. No language model was used."
+        else "Generated from recorded figures under fixed rules. No language model was used."
     )
-    lines.append("Not investment advice.")
+    lines.append("This briefing does not provide investment advice.")
     return "\n".join(lines) + "\n"

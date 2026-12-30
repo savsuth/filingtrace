@@ -103,7 +103,7 @@ def segment_growth(connection: Connection, filing_id: int) -> dict[str, Any] | N
     for parts, total, when in ((now, total_now, "this"), (before, total_before, "last")):
         problem = _add_up(parts, total)
         if problem:
-            return {**result, "withheld": f"{when} year's segments, as tagged, {problem}"}
+            return {**result, "withheld": f"{when} year's reported segments {problem}"}
     result["segments"] = sorted(
         (_growth(name, now[name], before[name]) for name in now),
         key=lambda s: (-Decimal(s["revenue"]), s["segment"]),
@@ -173,13 +173,13 @@ def _side(
 
 def _add_up(parts: Mapping[str, _Amount], total: _Amount | None) -> str | None:
     if total is None:
-        return "have no consolidated amount to be checked against"
+        return "cannot be verified, because no consolidated amount is available"
     low, high = sum(p.low for p in parts.values()), sum(p.high for p in parts.values())
     if low <= total.high and total.low <= high:
         return None
     whole = sum((p.value for p in parts.values()), Decimal())
     return (
-        f"add up to {format_value(whole, 'USD')}, which does not match reported revenue of "
+        f"total {format_value(whole, 'USD')}, which does not match reported revenue of "
         f"{format_value(total.value, 'USD')}"
     )
 

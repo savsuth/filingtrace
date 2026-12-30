@@ -99,7 +99,7 @@ function MetricView({ evidence }: { evidence: Schemas["MetricEvidence"] }) {
       >
         <span className="flex flex-wrap gap-x-5 gap-y-1">
           <TextLink href={`/companies/${evidence.ticker}#${metric.key}`}>
-            {evidence.ticker} over time
+            {evidence.ticker} : quarterly history
           </TextLink>
           {evidence.peer_groups.map((group) => (
             <TextLink
@@ -191,15 +191,15 @@ function CalculationView({ evidence }: { evidence: Schemas["CalculationEvidence"
         title={`${evidence.name}, ${evidence.quarter}`}
         below={<Value>{evidence.shown}</Value>}
       >
-        <TextLink href={`/companies/${ticker}#history`}>{ticker} over time</TextLink>
+        <TextLink href={`/companies/${ticker}#history`}>{ticker} : quarterly history</TextLink>
       </PageHeader>
-      {!evidence.is_current && <Limitations items={["A later filing restated one of the amounts, so a newer value has replaced this one."]} />}
+      {!evidence.is_current && <Limitations items={["One of the amounts was restated in a later filing, and this value has been superseded."]} />}
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.5fr]">
         <Panel title="Calculation">
           <Details>
             <dt>Method</dt>
             <dd>
-              No filing states this quarter on its own. It is the first amount minus the second.
+              The quarter is not reported separately in any filing. It is calculated as the first amount minus the second.
             </dd>
             <dt>Period</dt>
             <dd>

@@ -31,7 +31,7 @@ async function Banner() {
   if (status === null) {
     return (
       <p role="alert" className="bg-destructive px-4 py-2 text-center text-sm text-white">
-        Data is unavailable. Check that the API and database are running.
+        Data is currently unavailable. Verify that the API and database are running.
       </p>
     );
   }
@@ -42,7 +42,7 @@ async function Banner() {
       data-testid="synthetic-banner"
       className="bg-amber-200 px-4 py-2 text-center text-sm text-amber-950"
     >
-      <strong>Synthetic data.</strong> Every company and number is invented.
+      <strong>Synthetic data.</strong> All companies and figures are fictitious.
     </p>
   );
 }
@@ -65,7 +65,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </div>
         <main className="page-grid flex-1 pb-16">{children}</main>
         <footer className="page-grid border-t py-5 text-xs text-muted-foreground">
-          <p>Figures come from SEC filings. Not investment advice.</p>
+          <p>Figures come from SEC filings. This site does not provide investment advice.</p>
         </footer>
       </body>
     </html>

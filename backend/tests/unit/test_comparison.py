@@ -152,7 +152,7 @@ def test_one_company_is_never_a_development_of_an_industry() -> None:
     assert verdict()[0] == "unknown"
     alone, text = verdict(NVDA="up")
     assert alone == "single"
-    assert "One company cannot show an industry trend." in text
+    assert "An industry trend cannot be established from one company." in text
     assert verdict(NVDA="up", MSFT="up")[0] == "too_few"
 
 
@@ -169,8 +169,9 @@ def test_one_exception_does_not_split_an_industry() -> None:
 
     assert one_each == "mixed"
     assert text.startswith(
-        "The five companies show no common direction. Operating margins are wider than a year ago "
-        "at Nvda, but narrower than a year ago at Msft. Change in operating margin over a year, "
+        "The five companies show no common direction. Operating margins are higher than a year "
+        "earlier at Nvda, but lower than a year earlier at Msft. Change in operating margin over a "
+        "year, "
     )
 
 
@@ -182,6 +183,6 @@ def test_a_divergence_needs_a_company_on_each_side() -> None:
     found = _divergence(rule, metric, [move("NVDA", "up"), move("MSFT", "down")], NAMES)
     assert found is not None
     assert found.text.startswith(
-        "Operating margins are wider than a year ago at Nvda, but narrower"
+        "Operating margins are higher than a year earlier at Nvda, but lower"
     )
     assert "in percentage points: Nvda +5.0, Msft -5.0." in found.text  # the unit is said once

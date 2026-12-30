@@ -6,7 +6,7 @@ export default function NotFound() {
       <PageHeader title="Page not found" />
       <Panel>
         <p>
-          Nothing is stored under this address. <TextLink href="/">Go to the overview</TextLink>
+          The requested page does not exist. <TextLink href="/">Go to the overview</TextLink>
         </p>
       </Panel>
     </>

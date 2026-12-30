@@ -122,14 +122,14 @@ _SPOKEN = {
 }
 # Why a section is short, for a company whose filings nobody has read in words.
 _UNREAD = {
-    6: "Management's commentary is not covered, because the text of these filings has not been "
-    "read.",
-    8: "The risk factors in the filings are not covered, because their text has not been read.",
+    6: "Management commentary is not covered, because the text of these filings has not been "
+    "analyzed.",
+    8: "The risk factors in the filings are not covered, because their text has not been analyzed.",
 }
 _EMPTY = {
     4: "Operating cash flow and capital expenditure are not meaningful measures for a bank.",
-    7: "No measure changed enough to count in the latest quarter.",
-    9: "No later filing changed an amount.",
+    7: "No change in a measure exceeded the threshold in the latest quarter.",
+    9: "No amount was restated in a later filing.",
 }
 _ANNUAL = (
     "revenue",
@@ -641,7 +641,7 @@ def _quarter_table(company: Company, keys: Sequence[str]) -> ReportTable:
 
 def compared(moves: Sequence[tuple[int, str]]) -> str:
     """ ", up 20.4% from the previous quarter ($96.2 billion) and 103.2% from ..."."""
-    verb = {1: "up ", -1: "down ", 0: "little changed from "}
+    verb = {1: "up ", -1: "down ", 0: "broadly unchanged from "}
     said = ""
     for i, (way, move) in enumerate(moves):
         same = i > 0 and moves[i - 1][0] == way
@@ -922,7 +922,7 @@ def _restated(changes: Sequence[_Changed], *, used: bool) -> list[Statement]:
                 9,
                 "fact",
                 f"{concept} {c.said}"
-                + (" The amount is the same and only its sign differs." if c.only_sign else ""),
+                + (" The amount is identical and only the sign differs." if c.only_sign else ""),
                 c.evidence,
             )
             for c in group
@@ -1019,9 +1019,9 @@ def _observed(
                 f"{h['statement']} The test is {h['test']} at "
                 f"{h['company']}. "
                 f"Status: {status(h['status'])}, with {counted or 'no'} "
-                f"{'quarter' if counted == 1 else 'quarters'} counted so far. "
+                f"{'quarter' if counted == 1 else 'quarters'} counted to date. "
                 f"{sentence(count_of(h['reject_after'] - h['contradicting'], 'more quarter'))} "
-                "that miss the test would disprove it."
+                "failing the test would disprove it."
             )
             found.append(Statement(10, "hypothesis", said, (h["evidence"],), None, h["confidence"]))
     if due := next_report(connection, company.ticker):
@@ -1116,7 +1116,9 @@ def company_report(
                 tables=tuple(tables),
                 statements=mine,
                 missing=" ".join(missing)
-                or (None if mine or tables else _EMPTY.get(section, "Nothing applies here.")),
+                or (
+                    None if mine or tables else _EMPTY.get(section, "This section does not apply.")
+                ),
             )
         )
     written = WrittenReport(
@@ -1202,12 +1204,13 @@ def _markdown(report: WrittenReport, company: Company, notes: CompanyNotes | Non
 
 
 _LABELS = (
-    "Each statement carries a label. A fact is stated by a filing. A calculated value is computed "
-    "by code from filed values. An interpretation is a conclusion drawn from the evidence that no "
+    "Each statement carries a label. A fact is stated directly in a filing. A calculated "
+    "value is derived "
+    "from reported figures. An interpretation is a conclusion drawn from the evidence that no "
     "filing states. A hypothesis is a proposition that later evidence may confirm or disprove. "
     "Evidence is given in parentheses: X is a filed fact, C a quarter calculated from two filed "
     "amounts and M a metric, all listed in evidence.md; the others are pages of the documents "
-    "listed at the end. A dash means that the filings read do not contain the value."
+    "listed at the end. A dash indicates that the filings on record do not contain the value."
 )
 
 
@@ -1237,7 +1240,7 @@ _TALLY = {
 def _rests_on(company: Company, notes: CompanyNotes | None) -> list[str]:
     lines = ["## Sources and coverage", ""]
     lines += _table(
-        ("filing", "form", "period", "facts used", "set aside", "taxonomy"),
+        ("filing", "form", "period", "facts used", "excluded", "taxonomy"),
         [
             (
                 f["accession_no"],
@@ -1255,7 +1258,7 @@ def _rests_on(company: Company, notes: CompanyNotes | None) -> list[str]:
         for status, group in groupby(sorted(c.status for c in company.checks))
     }
     lines += [
-        "Facts set aside have typed dimensions, which are not read. No figure, "
+        "Excluded facts have typed dimensions, which are not supported. No figure, "
         "calculation or statement in this report uses them.",
         "",
         "Margins, breakdowns and calculated quarters compared with printed tables: "
@@ -1275,7 +1278,7 @@ def _rests_on(company: Company, notes: CompanyNotes | None) -> list[str]:
             source = f"accession {d.accession_no}" if d.accession_no else f"{d.url or d.file}"
             lines.append(f"- {key}: {d.title} ({source})")
         lines.append("")
-    lines += ["Not investment advice."]
+    lines += ["This report does not provide investment advice."]
     return lines
 
 

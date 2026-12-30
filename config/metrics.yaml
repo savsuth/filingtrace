@@ -137,19 +137,19 @@ metrics:
 # metric that is itself a difference is held to zero. ``up`` and ``down`` say in words what a
 # move past the threshold means; they state the figure, never a cause.
 signals:
-  - {metric: revenue_growth_yoy, against: previous_quarter, threshold: "0.03", up: revenue growth is picking up, down: revenue growth is slowing}
-  - {metric: gross_margin, against: year_ago, threshold: "0.015", up: gross margins are wider than a year ago, down: gross margins are narrower than a year ago}
-  - {metric: operating_margin, against: year_ago, threshold: "0.02", up: operating margins are wider than a year ago, down: operating margins are narrower than a year ago}
-  - {metric: net_margin, against: year_ago, threshold: "0.03", up: net margins are wider than a year ago, down: net margins are narrower than a year ago}
-  - {metric: free_cash_flow_margin_ttm, against: year_ago, threshold: "0.03", up: free cash flow margins are wider than a year ago, down: free cash flow margins are narrower than a year ago}
-  - {metric: cash_conversion_ttm, against: year_ago, threshold: "0.15", up: operating cash flow is growing faster than net income, down: operating cash flow is falling behind net income}
+  - {metric: revenue_growth_yoy, against: previous_quarter, threshold: "0.03", up: revenue growth is accelerating, down: revenue growth is decelerating}
+  - {metric: gross_margin, against: year_ago, threshold: "0.015", up: gross margins are higher than a year earlier, down: gross margins are lower than a year earlier}
+  - {metric: operating_margin, against: year_ago, threshold: "0.02", up: operating margins are higher than a year earlier, down: operating margins are lower than a year earlier}
+  - {metric: net_margin, against: year_ago, threshold: "0.03", up: net margins are higher than a year earlier, down: net margins are lower than a year earlier}
+  - {metric: free_cash_flow_margin_ttm, against: year_ago, threshold: "0.03", up: free cash flow margins are higher than a year earlier, down: free cash flow margins are lower than a year earlier}
+  - {metric: cash_conversion_ttm, against: year_ago, threshold: "0.15", up: operating cash flow is growing faster than net income, down: operating cash flow is growing more slowly than net income}
   - {metric: capex_growth_gap_yoy, against: zero, threshold: "0.10", up: capital expenditure is growing faster than revenue, down: capital expenditure is growing more slowly than revenue}
-  - {metric: rnd_intensity, against: year_ago, threshold: "0.01", up: research and development takes a larger share of revenue, down: research and development takes a smaller share of revenue}
+  - {metric: rnd_intensity, against: year_ago, threshold: "0.01", up: research and development represents a larger share of revenue, down: research and development represents a smaller share of revenue}
   - {metric: receivables_growth_gap_yoy, against: zero, threshold: "0.10", up: receivables are growing faster than revenue, down: receivables are growing more slowly than revenue}
   - {metric: inventory_growth_gap_yoy, against: zero, threshold: "0.10", up: inventory is growing faster than revenue, down: inventory is growing more slowly than revenue}
-  - {metric: diluted_share_change_yoy, against: zero, threshold: "0.02", up: the share count is growing, down: the share count is shrinking}
-  - {metric: efficiency_ratio, against: year_ago, threshold: "0.01", up: costs take a larger share of revenue, down: costs take a smaller share of revenue}
-  - {metric: credit_cost_ratio, against: year_ago, threshold: "0.01", up: credit costs take a larger share of revenue, down: credit costs take a smaller share of revenue}
+  - {metric: diluted_share_change_yoy, against: zero, threshold: "0.02", up: the diluted share count is increasing, down: the diluted share count is decreasing}
+  - {metric: efficiency_ratio, against: year_ago, threshold: "0.01", up: operating costs represent a larger share of revenue, down: operating costs represent a smaller share of revenue}
+  - {metric: credit_cost_ratio, against: year_ago, threshold: "0.01", up: credit loss provisions represent a larger share of revenue, down: credit loss provisions represent a smaller share of revenue}
 
 # Peer tables show these, for companies of one group in the same calendar quarter.
 comparisons: [revenue_growth_yoy, gross_margin, operating_margin, net_margin, free_cash_flow_margin_ttm, capex_intensity, rnd_intensity, efficiency_ratio]

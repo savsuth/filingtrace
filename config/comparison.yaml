@@ -28,11 +28,11 @@ limits:
   - companies: [JPM]
     measures: [revenue, revenue_growth_yoy, revenue_growth_qoq, revenue_growth_2y, revenue_growth_3y]
     use: limited
-    why: A bank's revenue is net of its interest expense, so it does not compare directly with other companies' sales.
+    why: A bank's revenue is net of its interest expense, and is therefore not directly comparable with the sales of other companies.
   - companies: [JPM]
     measures: [net_margin]
     use: excluded
-    why: Net income over a bank's net revenue is not a margin on sales.
+    why: A bank's net income as a share of net revenue is not equivalent to a margin on sales.
   - companies: [AMZN]
     measures: [gross_margin]
     use: limited
@@ -44,27 +44,27 @@ limits:
   - companies: [AMZN]
     measures: [capital_expenditure, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
     use: limited
-    why: Purchases of property and equipment are taken before proceeds from sales and incentives, and equipment under finance leases is left out.
+    why: Purchases of property and equipment are stated before proceeds from sales and incentives, and exclude equipment under finance leases.
   - companies: [NVDA, MSFT, AMZN, ORCL]
     measures: [cash_and_equivalents, net_debt]
     use: limited
-    why: Cash and equivalents leave out marketable securities, so liquidity is higher and net debt lower than shown.
+    why: Cash and equivalents exclude marketable securities. Actual liquidity is therefore higher, and net debt lower, than shown.
   - companies: [MSFT, ORCL]
     measures: [capital_expenditure, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
     use: limited
-    why: Capital expenditure is cash paid. Equipment under finance leases is left out.
+    why: Capital expenditure represents cash paid and excludes equipment under finance leases.
   - companies: [AMZN]
     measures: [receivables]
     use: limited
-    why: Amazon's line is accounts receivable, net and other.
+    why: Amazon reports accounts receivable, net and other, as a single line.
   - companies: [CAT]
     measures: [long_term_debt, total_debt, net_debt, debt_to_equity, receivables]
     use: excluded
-    why: Caterpillar's balance sheet includes its lending business, which borrows in order to lend.
+    why: Caterpillar's balance sheet includes its financing business, which borrows to fund customer loans.
   - companies: [CAT]
     measures: [revenue, gross_margin, operating_margin, capital_expenditure, capex_intensity, capex_growth_yoy, capex_growth_gap_yoy, free_cash_flow, free_cash_flow_margin, free_cash_flow_margin_ttm]
     use: limited
-    why: Consolidated figures include Caterpillar's lending business, and equipment bought to lease to others is a separate line.
+    why: Consolidated figures include Caterpillar's financing business, and equipment purchased for lease to customers is reported on a separate line.
 
 # Revenue of a business line that a company reports on another axis than its segments. Shown for
 # that company alone. Segments need no entry: they are read from each filing.
@@ -77,18 +77,18 @@ themes:
     name: Cloud infrastructure investment
     companies: [MSFT, AMZN, ORCL]
     signals: [capex_growth_gap_yoy]
-    limit: Capital expenditure covers each whole company. None of the three reports it for cloud alone in tagged data.
+    limit: Capital expenditure is reported for the company as a whole. None of the three companies reports it separately for cloud services in tagged data.
   - key: ai_capital_spending
     name: AI capital spending
     companies: [NVDA, MSFT, AMZN, ORCL]
     signals: [capex_growth_gap_yoy, free_cash_flow_margin_ttm]
-    limit: No company tags spending on AI. Capital expenditure is the nearest filed measure, and equipment under leases is left out.
+    limit: No company reports AI spending in tagged data. Capital expenditure is the closest available measure and excludes leased equipment.
   - key: semiconductor_demand
     name: Semiconductor demand
     companies: [NVDA, AMD, AVGO, QCOM, TXN, INTC]
     signals: [revenue_growth_yoy, inventory_growth_gap_yoy]
   - key: margin_pressure
-    name: Margin pressure or relief
+    name: Margin trends
     companies: [NVDA, MSFT, AMZN, ORCL, CAT]
     signals: [gross_margin, operating_margin]
   - key: cash_conversion
@@ -99,23 +99,23 @@ themes:
     name: Customer concentration
     companies: [NVDA, MSFT, AMZN, ORCL, CAT]
     concentration: true
-    limit: Companies name only customers above a threshold, usually 10% of revenue. No entry means that none was tagged.
+    limit: Companies disclose only customers above a threshold, usually 10% of revenue. The absence of an entry indicates that none was tagged.
   - key: supply_chain_exposure
     name: Supply-chain exposure
     companies: [NVDA, AMZN, CAT]
     signals: [inventory_growth_gap_yoy]
-    limit: Inventory is the only measure all three file. Supplier commitments are described in text and are not compared.
+    limit: Inventory is the only relevant measure reported by all three companies. Supplier commitments are disclosed in text and are not compared.
   - key: guidance_changes
     name: Guidance changes
     companies: [NVDA, MSFT, AMZN, ORCL, CAT, JPM]
-    limit: Guidance is given in earnings releases and calls. The platform collects 10-K and 10-Q filings, so it cannot compare guidance.
+    limit: Guidance is provided in earnings releases and conference calls. This platform covers only Forms 10-K and 10-Q, and guidance is therefore not compared.
 
 # Figures of one company that pull against each other. Each names the way a signal must move.
 tensions:
-  - {key: investment_without_growth, statement: "Capital expenditure is outgrowing revenue while revenue growth is slowing", when: {capex_growth_gap_yoy: up, revenue_growth_yoy: down}}
-  - {key: investment_ahead_of_cash, statement: "Capital expenditure is outgrowing revenue while the free cash flow margin is narrowing", when: {capex_growth_gap_yoy: up, free_cash_flow_margin_ttm: down}}
-  - {key: profit_ahead_of_cash, statement: "Net margin is wider than a year ago while operating cash flow is falling behind net income", when: {net_margin: up, cash_conversion_ttm: down}}
-  - {key: sales_ahead_of_collection, statement: "Receivables are outgrowing revenue while operating cash flow is falling behind net income", when: {receivables_growth_gap_yoy: up, cash_conversion_ttm: down}}
-  - {key: stock_ahead_of_sales, statement: "Inventory is outgrowing revenue while revenue growth is slowing", when: {inventory_growth_gap_yoy: up, revenue_growth_yoy: down}}
-  - {key: growth_at_lower_margin, statement: "Revenue growth is picking up while gross margin is narrowing", when: {revenue_growth_yoy: up, gross_margin: down}}
-  - {key: credit_costs_against_margin, statement: "Credit costs are taking more of revenue while net margin is narrowing", when: {credit_cost_ratio: up, net_margin: down}}
+  - {key: investment_without_growth, statement: "Capital expenditure is growing faster than revenue while revenue growth is decelerating", when: {capex_growth_gap_yoy: up, revenue_growth_yoy: down}}
+  - {key: investment_ahead_of_cash, statement: "Capital expenditure is growing faster than revenue while the free cash flow margin is declining", when: {capex_growth_gap_yoy: up, free_cash_flow_margin_ttm: down}}
+  - {key: profit_ahead_of_cash, statement: "Net margin is higher than a year earlier while operating cash flow is growing more slowly than net income", when: {net_margin: up, cash_conversion_ttm: down}}
+  - {key: sales_ahead_of_collection, statement: "Receivables are growing faster than revenue while operating cash flow is growing more slowly than net income", when: {receivables_growth_gap_yoy: up, cash_conversion_ttm: down}}
+  - {key: stock_ahead_of_sales, statement: "Inventory is growing faster than revenue while revenue growth is decelerating", when: {inventory_growth_gap_yoy: up, revenue_growth_yoy: down}}
+  - {key: growth_at_lower_margin, statement: "Revenue growth is accelerating while gross margin is declining", when: {revenue_growth_yoy: up, gross_margin: down}}
+  - {key: credit_costs_against_margin, statement: "Credit loss provisions represent a larger share of revenue while net margin is declining", when: {credit_cost_ratio: up, net_margin: down}}

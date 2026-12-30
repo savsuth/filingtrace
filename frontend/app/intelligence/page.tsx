@@ -19,7 +19,7 @@ export default async function Intelligence() {
       <>
         <PageHeader title="Intelligence" />
         <Panel>
-          <p>Nothing to compare yet. Figures appear once a filing is processed.</p>
+          <p>No comparison is available. Figures are shown after a filing has been processed.</p>
         </Panel>
       </>
     );
@@ -30,12 +30,11 @@ export default async function Intelligence() {
   return (
     <>
       <PageHeader title="Intelligence">
-        What the companies have in common, where they part ways, and which figures deserve a second
-        look.{" "}
+        Shared trends, differences between companies and potential risks.{" "}
         <span data-testid="consolidated-status">
-          {known.length} of {comparison.members.length} companies have data.
+          {known.length} of {comparison.members.length} companies have data on record.
           {comparison.calendar_quarter &&
-            ` Compared on ${monthsOf(comparison.calendar_quarter)}, the latest period most have reported.`}
+            ` Comparison period: ${monthsOf(comparison.calendar_quarter)}, the latest period reported by most companies.`}
         </span>{" "}
         {week && (
           <TextLink href={`/briefings/${week}`}>Read the briefing for the week of {formatDate(week)}</TextLink>
@@ -55,14 +54,14 @@ export default async function Intelligence() {
       <Panel
         title="Shared developments"
         id="developments"
-        note="A move counts as shared only if at least three companies can be compared and two thirds of them made it."
-        actions={<TextLink href="/peers#measures">See all figures</TextLink>}
+        note="A trend is described as shared only if at least three companies are comparable and at least two thirds of them moved in the same direction."
+        actions={<TextLink href="/peers#measures">View all figures</TextLink>}
       >
         <Developments items={comparison.developments} />
       </Panel>
       <Panel title="Differences between companies"
         id="differences"
-        note="Measures that rose clearly at one company and fell clearly at another.">
+        note="Measures that increased materially at one company and decreased materially at another.">
         {comparison.divergences.length > 0 ? (
           <Divergences items={comparison.divergences} />
         ) : (
@@ -76,19 +75,19 @@ export default async function Intelligence() {
       <Panel
         title="Risks in the figures"
         id="risks"
-        note="Figures of one company that pull against each other. These use the company's newest quarter, which can be later than the one compared above."
+        note="Adverse combinations of measures at individual companies, based on the most recent quarter of each company. That quarter may be later than the comparison period."
       >
         {risks.length > 0 ? (
           <Risks items={risks} />
         ) : (
-          <p>No company shows figures that pull against each other.</p>
+          <p>No adverse combination of measures was identified.</p>
         )}
       </Panel>
       <Panel
         title="Hypotheses"
         id="hypotheses"
-        note="Predictions that the next reports will test."
-        actions={<TextLink href="/hypotheses">See the evidence</TextLink>}
+        note="Predictions to be tested against upcoming filings."
+        actions={<TextLink href="/hypotheses">View evidence</TextLink>}
       >
         {hypotheses.length === 0 ? (
           <p>No hypothesis is being tracked.</p>

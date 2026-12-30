@@ -128,7 +128,7 @@ export function FinancialHistory({ figures }: { figures: Figures }) {
   return (
     <Panel
       title="Quarterly history"
-      note="U.S. dollars, newest quarter first: B for billions, M for millions. Select any figure to see its source. A dash means no value is on record."
+      note="U.S. dollars in millions (M) and billions (B), most recent quarter first. Select a figure to view its source. A dash indicates that no value is on record."
       id="history"
       data-testid="history"
     >

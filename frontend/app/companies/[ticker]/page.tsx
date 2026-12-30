@@ -159,7 +159,7 @@ function Segments({ reports }: { reports: Schemas["SegmentReport"][] }) {
       title="Segments"
       id="segments"
       data-testid="segments"
-      note="Parts of the business, as the company defines them. A dash means the filing does not give the figure."
+      note="Business segments as defined by the company. A dash indicates that the filing does not report the figure."
     >
       <p className="text-sm">
         <SegmentPeriod report={latest} />
@@ -215,10 +215,10 @@ function Validation({ report, names }: { report: Schemas["ValidationReport"]; na
     [figure.applies, figure.check, figure.compared === 0 || !figure.applies ? figure.reason : ""].join("/"),
   );
   return (
-    <Panel title="How far the figures were checked"
-      note="The stored figures are compared with the numbers printed in the filings." id="validation" data-testid="validation">
+    <Panel title="Verification of figures"
+      note="Recorded figures are compared with the financial statements printed in the filings." id="validation" data-testid="validation">
       {report.figures.length === 0 ? (
-        <p>No figures have been compared with printed statements yet.</p>
+        <p>No figure has been compared with a printed statement.</p>
       ) : (
         <details>
           <summary className="cursor-pointer pb-3">
@@ -287,7 +287,7 @@ export default async function Company({ params }: Props) {
               href={`/companies/${company.ticker}/report`}
               className="group flex items-center gap-2 rounded-lg bg-ink-foreground px-4 py-2.5 font-medium text-ink transition-colors hover:bg-ink-muted"
             >
-              Read the report
+              View report
               <ArrowRight
                 aria-hidden
                 className="size-4 transition-transform duration-200 group-hover:translate-x-1"
@@ -300,8 +300,8 @@ export default async function Company({ params }: Props) {
       >
         {company.latest_quarter
           ? `Latest quarter: ${company.latest_quarter}`
-          : "Not covered: no filing of this company is stored"}
-        {company.peer_groups.length > 0 && ". Compared with: "}
+          : "Not covered: no filings are on record for this company"}
+        {company.peer_groups.length > 0 && ". Peer groups:  "}
         {company.peer_groups.map((group, index) => (
           <span key={group}>
             {index > 0 && ", "}
@@ -345,7 +345,7 @@ export default async function Company({ params }: Props) {
         );
       })}
       {risks.length > 0 && (
-        <Panel title="Risks in the figures" id="risks" note="Figures that pull against each other in the newest quarter.">
+        <Panel title="Potential risks" id="risks" note="Adverse combinations of measures in the most recent quarter.">
           <Risks items={risks} />
         </Panel>
       )}
@@ -358,7 +358,7 @@ export default async function Company({ params }: Props) {
       )}
       <Panel title="Filings" id="filings">
         {company.filing_list.length === 0 ? (
-          <p>No filings have been collected, so there are no figures to show.</p>
+          <p>No filings have been collected, and no figures are available.</p>
         ) : (
           <Table>
             <thead>

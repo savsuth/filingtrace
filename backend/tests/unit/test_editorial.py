@@ -50,8 +50,8 @@ def test_what_the_standard_excludes_is_named(text: str, label: str, problem: str
     [
         ([(1, "2% from A"), (1, "3% from B")], ", up 2% from A and 3% from B"),
         ([(-1, "2% from A"), (1, "3% from B")], ", down 2% from A but up 3% from B"),
-        ([(0, "A"), (1, "3% from B")], ", little changed from A and up 3% from B"),
-        ([(0, "A"), (0, "B")], ", little changed from A and B"),
+        ([(0, "A"), (1, "3% from B")], ", broadly unchanged from A and up 3% from B"),
+        ([(0, "A"), (0, "B")], ", broadly unchanged from A and B"),
         ([(-1, "2% from A")], ", down 2% from A"),
         ([], ""),
     ],

@@ -86,7 +86,7 @@ def in_prose(name: str) -> str:
 
 
 def earlier(move: Mapping[str, Any]) -> str:
-    since = "the quarter before" if move["against"] == "previous_quarter" else "a year earlier"
+    since = "in the previous quarter" if move["against"] == "previous_quarter" else "a year earlier"
     return f"{move['before']['shown']} {since}"
 
 

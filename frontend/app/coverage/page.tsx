@@ -9,8 +9,8 @@ export const metadata: Metadata = { title: "Coverage" };
 const STATES = [
   ["present", "On record"],
   ["needs_review", "Under review"],
-  ["pending", "Not read yet"],
-  ["failed", "Could not be read"],
+  ["pending", "Not yet processed"],
+  ["failed", "Processing failed"],
   ["not_reported", "Not reported"],
   ["not_applicable", "Not applicable"],
 ] as const;
@@ -22,11 +22,11 @@ export default async function Coverage() {
   return (
     <>
       <PageHeader title="Coverage">
-        Which figures are on record for each company, why the rest are missing, and how far they were checked.
+        Availability and verification status of the figures for each company.
       </PageHeader>
       <Panel
         title="Quarterly figures by company"
-        note="How many of the figures the calculations need are on record. A missing figure is never treated as zero."
+        note="Number of required figures by status. Missing figures are not treated as zero."
       >
         {rows.length === 0 && <p>No companies are loaded.</p>}
         {covered.length > 0 && (
@@ -69,15 +69,15 @@ export default async function Coverage() {
       </Panel>
       {covered.length > 0 && (
         <>
-          <Panel title="Quarters and amounts read">
+          <Panel title="Quarters and amounts processed">
             <Table>
               <thead>
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="pl-0">Company</TableHead>
                   <TableHead>Quarters with figures</TableHead>
                   <TableHead>Missing quarters</TableHead>
-                  <TableHead className="text-right">Amounts read</TableHead>
-                  <TableHead className="text-right">Amounts set aside</TableHead>
+                  <TableHead className="text-right">Amounts processed</TableHead>
+                  <TableHead className="text-right">Amounts excluded</TableHead>
                 </TableRow>
               </thead>
               <tbody>
@@ -99,14 +99,13 @@ export default async function Coverage() {
               </tbody>
             </Table>
             <p className="max-w-[75ch] text-sm text-muted-foreground">
-              Some amounts are tagged in a way that is not supported yet. They are set aside and never
-              used.
+              Amounts with an unsupported tagging structure are excluded from all calculations.
             </p>
           </Panel>
           <Panel
-            title="How far figures were checked"
+            title="Verification of figures"
             id="checks"
-            note="Programmatically matched means that a program found the same number in the printed filing. Only a person's review counts as human reviewed."
+            note="Programmatically matched figures were found in the printed filing by automated comparison. Human reviewed figures were verified by a person."
           >
             <Table data-testid="checks">
               <thead>
@@ -127,7 +126,7 @@ export default async function Coverage() {
                     </TableCell>
                     {Object.keys(row.checks).length === 0 ? (
                       <TableCell colSpan={5} className="text-right">
-                        No figure has been checked
+                        No figure has been verified
                       </TableCell>
                     ) : (
                       Object.keys(CHECKS).map((key) => (
@@ -146,7 +145,7 @@ export default async function Coverage() {
       {awaiting.length > 0 && (
         <Panel
           title={`Peers not covered (${awaiting.length})`}
-          note="Peer groups name these companies, but no filing of theirs is stored. No comparison includes them."
+          note="These companies belong to a peer group but have no filings on record. They are excluded from all comparisons."
         >
           <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             {awaiting.map((row) => (

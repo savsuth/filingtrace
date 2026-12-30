@@ -149,7 +149,7 @@ def evaluate(
     """Where a hypothesis stands on this evidence. The same evidence gives the same answer in
     any order; the quarters decide the sequence."""
     ordered = sorted(observations, key=lambda o: o.quarter_end)
-    status, reason = "emerging", "No quarter has been reported since it was written."
+    status, reason = "emerging", "No quarter has been reported since the hypothesis was recorded."
     judgments: list[Judgment] = []
     for observation in ordered:
         if observation.kind != "test":
@@ -162,14 +162,15 @@ def evaluate(
     if past_deadline and status not in RESOLVED:
         status = "inconclusive"
         reason = (
-            f"The horizon passed with {_quarters(supporting)} for it and {contradicting} against; "
-            f"{resolution.confirm_after} for or {resolution.reject_after} against were needed."
+            f"The time limit passed with {_quarters(supporting)} supporting and {contradicting} "
+            f"contradicting the hypothesis. {resolution.confirm_after} supporting or "
+            f"{resolution.reject_after} contradicting were required."
         )
     latest = {o.source: o.judgment for o in ordered if o.kind == "indicator"}
     against = "contradicts" if status in _FAVOURABLE else "supports"
     conflicts = sum(1 for judgment in latest.values() if judgment == against)
     if conflicts and status not in ("emerging", "inconclusive"):
-        reason += f" Indicators that point the other way: {conflicts}."
+        reason += f" Secondary indicators in conflict with the status: {conflicts}."
     return Evaluation(
         status,
         _confidence(status, supporting, contradicting, conflicts),
@@ -180,25 +181,42 @@ def evaluate(
     )
 
 
+# The history is never edited, so texts stored under an earlier wording are reworded when shown.
+_REWORDED = {
+    "Written down.": "Recorded.",
+    "No quarter has been reported since it was written.": (
+        "No quarter has been reported since the hypothesis was recorded."
+    ),
+}
+
+
+def as_shown(stored: str) -> str:
+    """A stored explanation or reason in the wording used today."""
+    return _REWORDED.get(stored, stored)
+
+
 def _after(status: str, judgments: Sequence[Judgment], resolution: Resolution) -> tuple[str, str]:
     """The status after the last of ``judgments`` (one per quarter, in order), and why."""
     supporting, contradicting = judgments.count("supports"), judgments.count("contradicts")
     if judgments[-1] == "neutral":
-        return status, "Rounding leaves the latest quarter open, so the status stands."
+        return (
+            status,
+            "The latest quarter is inconclusive because of rounding. The status is unchanged.",
+        )
     streak = _run_length(judgments)
     if judgments[-1] == "supports":
         if supporting >= resolution.confirm_after:
-            return "confirmed", f"{supporting} quarters for it, the number set in advance."
-        reason = f"{_quarters(streak)} in a row for it."
+            return "confirmed", f"{supporting} supporting quarters, the number set in advance."
+        reason = f"{count_of(streak, 'consecutive quarter')} supporting the hypothesis."
         return ("supported" if streak >= SUPPORTED_AFTER else "strengthening"), reason
     if contradicting >= resolution.reject_after:
-        return "rejected", f"{contradicting} quarters against it, the number set in advance."
-    reason = f"{_quarters(streak)} in a row against it."
+        return "rejected", f"{contradicting} contradicting quarters, the number set in advance."
+    reason = f"{count_of(streak, 'consecutive quarter')} contradicting the hypothesis."
     if streak < UNSUPPORTED_AFTER:
         return "weakening", reason
     before = judgments[:-streak]
     if before and before[-1] == "supports" and _run_length(before) >= SUPPORTED_AFTER:
-        return "reversed", f"{reason[:-1]}, after it had been supported."
+        return "reversed", f"{reason[:-1]}, which was previously supported."
     return ("reversed" if status == "reversed" else "unsupported"), reason
 
 
@@ -301,7 +319,7 @@ def outlook(test: Mapping[str, Any], supporting: int, contradicting: int) -> tup
     fewer = max(1, resolution["reject_after"] - contradicting)
     return (
         f"{count_of(more, 'more quarter')} meeting the test would confirm it.",
-        f"{count_of(fewer, 'more quarter')} missing the test would reject it.",
+        f"{count_of(fewer, 'more quarter')} failing the test would reject it.",
     )
 
 
@@ -334,7 +352,7 @@ def review_hypotheses(
             resolution = hypothesis.resolution
             if is_new:
                 opened = datetime.combine(hypothesis.identified_on, time(), UTC)
-                history.add("opened", evaluate((), resolution), opened, "Written down.")
+                history.add("opened", evaluate((), resolution), opened, "Recorded.")
             known = [e for e in evidence if history.has(e)]
             new = [e for e in evidence if not history.has(e)]
             new.sort(key=lambda e: (e.observed_at, e.observation.quarter_end, e.metric_id))
@@ -364,7 +382,7 @@ def review_hypotheses(
             passed = _passed(connection, hypothesis)
             if passed is not None and history.status not in RESOLVED:
                 state = evaluate((e.observation for e in known), resolution, past_deadline=True)
-                history.add("deadline", state, passed, f"Horizon: {resolution.by}.")
+                history.add("deadline", state, passed, f"Time limit: {resolution.by}.")
             added += history.added
     return added
 

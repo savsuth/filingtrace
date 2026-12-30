@@ -21,23 +21,23 @@ export function statusInWords(status: string) {
 }
 
 const KINDS: Record<NonNullable<Event["kind"]>, string> = {
-  opened: "written down",
+  opened: "recorded",
   test: "test",
-  background: "known beforehand",
+  background: "background",
   indicator: "indicator",
   withdrawn: "withdrawn",
   deadline: "deadline",
 };
 
 function Bearings({ items }: { items: Schemas["Bearing"][] }) {
-  if (items.length === 0) return "None yet";
+  if (items.length === 0) return "None";
   return (
     <ul className="flex flex-col gap-1.5">
       {items.map((item) => (
         <li key={item.evidence} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span>
             {item.text}
-            {item.kind === "background" && " It was known before the hypothesis was written, so it does not count."}
+            {item.kind === "background" && " This figure was reported before the hypothesis was recorded and is not counted."}
           </span>
           <EvidenceLink id={item.evidence} />
         </li>
@@ -60,11 +60,11 @@ function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
       <dd>{hypothesis.test}</dd>
       {hypothesis.confirm_after !== null && last.supporting !== null && (
         <>
-          <dt>Evidence so far</dt>
+          <dt>Evidence to date</dt>
           <dd>
-            {last.supporting} of {hypothesis.confirm_after} quarters that would confirm it,{" "}
-            {last.contradicting} of {hypothesis.reject_after} that would reject it, {last.neutral}{" "}
-            undecided
+            {last.supporting} of {hypothesis.confirm_after} quarters required to confirm,{" "}
+            {last.contradicting} of {hypothesis.reject_after} required to reject, {last.neutral}{" "}
+            neutral
           </dd>
         </>
       )}
@@ -78,13 +78,13 @@ function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
       </dd>
       {hypothesis.strengthened_by && (
         <>
-          <dt>What would confirm it</dt>
+          <dt>Condition for confirmation</dt>
           <dd>{hypothesis.strengthened_by}</dd>
         </>
       )}
       {hypothesis.invalidated_by && (
         <>
-          <dt>What would reject it</dt>
+          <dt>Condition for rejection</dt>
           <dd>{hypothesis.invalidated_by}</dd>
         </>
       )}
@@ -98,15 +98,15 @@ function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
         <>
           <dt>Time limit</dt>
           <dd>
-            Written {formatDate(hypothesis.identified_on)}. Only quarters that end by{" "}
-            {formatDate(hypothesis.resolve_by)} count.
+            Recorded {formatDate(hypothesis.identified_on)}. Only quarters ending by{" "}
+            {formatDate(hypothesis.resolve_by)} are counted.
           </dd>
         </>
       )}
       {hypothesis.indicators.map((indicator) => (
         <div key={indicator} className="contents">
-          <dt>Also watched</dt>
-          <dd>{indicator}. It affects confidence, never the status.</dd>
+          <dt>Secondary indicator</dt>
+          <dd>{indicator}. It affects the confidence level but not the status.</dd>
         </div>
       ))}
     </Details>
@@ -136,10 +136,10 @@ function History({ events }: { events: Event[] }) {
     <Table>
       <thead>
         <TableRow>
-          <TableHead>Known since</TableHead>
+          <TableHead>Date reported</TableHead>
           <TableHead>Observation</TableHead>
           <TableHead>Verdict</TableHead>
-          <TableHead>Status after it</TableHead>
+          <TableHead>Resulting status</TableHead>
           <TableHead>Evidence</TableHead>
         </TableRow>
       </thead>
@@ -190,7 +190,7 @@ export function HypothesisCard({
           <>
             <strong className="font-medium text-foreground">Prediction</strong> about{" "}
             <TextLink href={`/companies/${hypothesis.ticker}`}>{hypothesis.ticker}</TextLink>.{" "}
-            {hypothesis.mechanism} <TextLink href={metric}>See the measure</TextLink>.
+            {hypothesis.mechanism} <TextLink href={metric}>View the measure</TextLink>.
           </>
         }
       >

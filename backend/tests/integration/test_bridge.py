@@ -668,7 +668,10 @@ def test_six_companies_from_one_collection_to_validated_figures(
 
     briefing = transcribed.briefing(last_full_week(TODAY))
     basis = briefing.markdown.partition("## What this briefing is based on")[2]
-    assert f"hold no amounts were left unread in {3 * len(CAST)} reports" in basis
+    assert (
+        f"contain descriptions and no amounts were not processed in {3 * len(CAST)} reports"
+        in basis
+    )
     assert "not read" not in basis
     assert "unresolved" not in basis
 

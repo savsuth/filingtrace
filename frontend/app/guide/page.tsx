@@ -57,15 +57,15 @@ export default async function Guide() {
   return (
     <>
       <PageHeader title="Guide">
-        What this site shows, how to read it, and what its words mean.
+        Definitions, methods and labels used in the reports.
       </PageHeader>
       <div className="bleed page-grid sticky top-0 z-10 -mt-6 border-b bg-card">
         <SectionNav
           label="On this page"
           sections={[
-            ["pages", "The pages"],
+            ["pages", "Overview"],
             ["statements", "Statements and evidence"],
-            ["moves", "What counts as a move"],
+            ["moves", "Significance of changes"],
             ["terms", "Terms"],
             ["figures", "Reported figures"],
             ["measures", "Measures"],
@@ -73,60 +73,61 @@ export default async function Guide() {
           ]}
         />
       </div>
-      <Panel title="The pages" id="pages">
+      <Panel title="Overview" id="pages">
         <p className="max-w-[72ch]">
-          Weekly Intel reads the quarterly and annual reports that companies file with the SEC. It
-          takes the figures from them, calculates the same measures for every company, and says what
-          changed. Every number links to the filing it came from.
+          Weekly Intel analyzes the quarterly and annual reports that companies file with the U.S. Securities and
+          Exchange Commission (SEC). Financial figures are extracted from each filing, standard measures are
+          calculated on the same basis for all companies, and material changes are reported. Each figure is linked
+          to its source filing.
         </p>
         <ul className="flex max-w-[75ch] list-disc flex-col gap-1.5 pl-5 text-sm">
-          <li><TextLink href="/briefings">Briefings</TextLink>: what the reports filed in one week changed.</li>
-          <li><TextLink href="/intelligence">Intelligence</TextLink>: what the companies have in common, where they differ, and which figures deserve a second look.</li>
-          <li><TextLink href="/peers">Peers</TextLink>: the figures side by side, one measure at a time or all at once.</li>
-          <li><TextLink href="/hypotheses">Hypotheses</TextLink>: predictions written down in advance and tested each quarter.</li>
-          <li><TextLink href="/coverage">Coverage</TextLink>: which figures are on record, which are missing, and how far they were checked.</li>
-          <li><TextLink href="/#companies">Company pages</TextLink>: charts, history, segments and a written report for each company.</li>
+          <li><TextLink href="/briefings">Briefings</TextLink>: a weekly summary of new filings and the resulting changes.</li>
+          <li><TextLink href="/intelligence">Intelligence</TextLink>: shared trends, differences between companies and potential risks.</li>
+          <li><TextLink href="/peers">Peers</TextLink>: a comparison of financial measures across companies.</li>
+          <li><TextLink href="/hypotheses">Hypotheses</TextLink>: predictions recorded in advance and tested against each new quarter.</li>
+          <li><TextLink href="/coverage">Coverage</TextLink>: the availability and verification status of the figures.</li>
+          <li><TextLink href="/#companies">Company pages</TextLink>: charts, quarterly history, segment results and a written report for each company.</li>
         </ul>
       </Panel>
       <Panel title="Statements and evidence" id="statements">
         <Terms
           items={[
-            ["Fact", "A filing states it."],
-            ["Calculated", "Worked out from figures in the filings with a fixed formula."],
-            ["Interpretation", "A reading of the figures that no filing states. It can be wrong."],
-            ["Hypothesis", "A prediction that later reports will confirm or reject."],
-            ["Written by AI", "The sentence was written by an AI model. It cites the pages it is based on."],
-            ["Evidence links", "The small codes lead to the source. F is a filing, X an amount in a filing, C a quarter worked out from two filed amounts, M a calculated measure, and H a step in the history of a hypothesis."],
+            ["Fact", "Stated directly in a filing."],
+            ["Calculated", "Derived from reported figures using a fixed formula."],
+            ["Interpretation", "A conclusion drawn from the evidence that is not stated in a filing. It may prove incorrect."],
+            ["Hypothesis", "A prediction to be confirmed or rejected by later filings."],
+            ["Written by AI", "The statement was written by an AI model and cites the pages on which it is based."],
+            ["Evidence links", "Each code links to its source: F denotes a filing, X a reported amount, C a quarterly amount derived from two reported amounts, M a calculated measure and H an entry in the history of a hypothesis."],
           ]}
         />
       </Panel>
-      <Panel title="What counts as a move" id="moves">
+      <Panel title="Significance of changes" id="moves">
         <ul className="flex max-w-[75ch] list-disc flex-col gap-1.5 pl-5 text-sm">
-          <li>Each measure has a fixed limit. Smaller changes are not mentioned.</li>
-          <li>A move counts as shared only if at least three companies can be compared and two thirds of them made it.</li>
-          <li>Changes are calculated before rounding, so they can differ by 0.1 from the rounded figures beside them.</li>
-          <li>Comparisons use the latest period that most companies have reported. Risks use the newest quarter of the company itself.</li>
+          <li>Each measure has a fixed threshold. Changes below the threshold are not reported as findings.</li>
+          <li>A trend is described as shared only if at least three companies are comparable and at least two thirds of them moved in the same direction.</li>
+          <li>Changes are calculated from unrounded figures and may differ by 0.1 from the rounded figures shown.</li>
+          <li>Comparisons use the latest period reported by most companies. Risks are based on the most recent quarter of each company.</li>
         </ul>
       </Panel>
       <Panel title="Terms" id="terms">
         <Terms items={TERMS} />
       </Panel>
-      <Panel title="Reported figures" id="figures" note="Taken from the filings.">
+      <Panel title="Reported figures" id="figures" note="Taken directly from the filings.">
         <Groups groups={figures} />
       </Panel>
       <Panel
         title="Measures"
         id="measures"
-        note="Calculated from the reported figures, the same way for every company. Negative growth is a fall."
+        note="Calculated from the reported figures on the same basis for all companies. A negative growth rate represents a decrease."
       >
         <Groups groups={measures} />
       </Panel>
       <Panel title="Status labels" id="labels">
         <Groups
           groups={[
-            ["When a value is missing", VALUE_STATES],
-            ["How far a figure was checked", CHECK_MEANINGS],
-            ["Where a hypothesis stands", STATUS_MEANINGS],
+            ["Missing values", VALUE_STATES],
+            ["Verification of figures", CHECK_MEANINGS],
+            ["Hypothesis status", STATUS_MEANINGS],
           ]}
         />
       </Panel>

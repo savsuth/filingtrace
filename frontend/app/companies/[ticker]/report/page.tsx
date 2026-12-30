@@ -173,7 +173,7 @@ export default async function CompanyReport({ params }: Props) {
       {!is_current && (
         <Notice warn>
           <p>
-            <strong>Out of date.</strong> The filings on record have changed since this was written.
+            <strong>Out of date.</strong> The filings on record have changed since this report was generated.
           </p>
         </Notice>
       )}
@@ -248,9 +248,9 @@ export default async function CompanyReport({ params }: Props) {
                 </p>
               ))}
               <p>
-                Tables and calculated statements come from stored figures. Statements marked Written
-                by AI cite the pages they are based on. The <TextLink href="/guide">guide</TextLink>{" "}
-                explains the terms.
+                Tables and calculated statements are based on recorded figures. Statements marked Written by AI cite the
+                pages on which they are based. The <TextLink href="/guide">guide</TextLink>{" "}
+                defines the terms used.
               </p>
             </div>
           </Panel>

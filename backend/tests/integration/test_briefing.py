@@ -72,10 +72,10 @@ def test_a_week_without_filings_says_so(computed: Pipeline) -> None:
     briefing = computed.briefing(date(2026, 7, 6))
 
     assert "None of the companies covered filed a report this week" in briefing.markdown
-    assert briefing.markdown.count("Nothing new this week.") >= 5
+    assert briefing.markdown.count("No new information this week.") >= 5
     assert "] " in briefing.markdown.split("## 9. What to monitor next week")[1]
     # Nothing is retold: no figure of an earlier quarter comes back as news.
-    assert "## 3. Company-by-company changes\n\nNothing new this week." in briefing.markdown
+    assert "## 3. Company-by-company changes\n\nNo new information this week." in briefing.markdown
 
 
 def test_a_busy_week_covers_the_nine_parts_in_order(computed: Pipeline) -> None:
@@ -113,7 +113,7 @@ def test_an_unreadable_filing_is_reported_as_missing(computed: Pipeline) -> None
         ).scalar_one()
     monday = date.fromordinal(accepted.toordinal() - accepted.weekday())
 
-    assert "missing, not zero" in computed.briefing(monday).markdown
+    assert "missing and are not treated as zero" in computed.briefing(monday).markdown
 
 
 def test_the_briefing_says_what_it_rests_on(computed: Pipeline) -> None:
@@ -121,16 +121,20 @@ def test_the_briefing_says_what_it_rests_on(computed: Pipeline) -> None:
     computed.validate(computed.config_dir.parent / "filings")
     after = computed.briefing(WEEK)
 
-    assert "and Fir Bank (synthetic): no figure was checked" in before.markdown
+    assert (
+        "and Fir Bank (synthetic): no figure has been compared with a printed statement"
+        in before.markdown
+    )
     assert after.revision == before.revision + 1  # a new conclusion is new content
     top, _, rest = after.markdown.partition("## 1.")
     assert "Incomplete evidence" in top
     assert "1 stored report could not be used (Elm Systems (synthetic))" in top
     basis = rest.partition("## What this briefing is based on")[2]
     assert (
-        "Elm Systems (synthetic): the 10-Q for the period ended July 31, 2026 is not read" in basis
+        "Elm Systems (synthetic): the 10-Q for the period ended July 31, 2026 is not processed"
+        in basis
     )
-    assert "were left unread in 1 report: Birch Silicon (synthetic) 1." in basis
+    assert "were not processed in 1 report: Birch Silicon (synthetic) 1." in basis
     assert "23 figures matched to invented statements" in basis
     assert "validated against" not in basis
 
@@ -147,15 +151,15 @@ def test_quarters_companies_and_contradictions_are_disclosed() -> None:
         ],
     }
     assert [w.split(".")[0] for w in warnings(basis)] == [
-        "Reports are missing between others already stored (Birch)",
+        "Reports are missing between others on record (Birch)",
         "Printed statements contradict these figures: Birch net income",
     ]
     assert describe(basis) == [
-        "Birch: no report is stored for Q2 FY2026.",
+        "Birch: no report is on record for Q2 FY2026.",
         "Birch: 1 figure unresolved, because the printed statement differs (net income); "
         "1 figure human reviewed.",
-        "The peer groups also name 1 company without stored reports (AAA). "
-        "No comparison includes them.",
+        "The peer groups also name 1 company without reports on record (AAA). "
+        "They are excluded from all comparisons.",
     ]
 
 
@@ -171,11 +175,11 @@ def test_a_quarter_nobody_filed_is_named(fresh: Pipeline) -> None:
     fresh.compute()
 
     markdown = fresh.briefing(WEEK).markdown
-    assert (
-        "Reports are missing between others already stored (Alder Devices (synthetic))" in markdown
-    )
-    assert "Alder Devices (synthetic): no report is stored for Q2 FY2025." in markdown
-    left_out = markdown.partition("without stored reports (")[2].partition("No comparison")[0]
+    assert "Reports are missing between others on record (Alder Devices (synthetic))" in markdown
+    assert "Alder Devices (synthetic): no report is on record for Q2 FY2025." in markdown
+    left_out = markdown.partition("without reports on record (")[2].partition("They are excluded")[
+        0
+    ]
     for name in ("Birch Silicon", "Cedar", "Dogwood Software", "Elm Systems", "Fir Bank"):
         assert name in left_out
 
@@ -251,7 +255,7 @@ def test_supported_claims_are_stored_and_the_rest_dropped(computed: Pipeline) ->
     assert "99.9%" not in briefing.markdown
     assert "Repaired: " in briefing.markdown
     assert "SIMULATED MODEL OUTPUT" in briefing.markdown
-    assert "1 claim dropped" in briefing.markdown
+    assert "1 claim rejected" in briefing.markdown
     with computed.engine.connect() as connection:
         call = connection.execute(
             text(
@@ -318,7 +322,7 @@ def test_a_failed_repair_keeps_the_claims_that_passed(computed: Pipeline) -> Non
     )
 
     assert "demand may be changing" in briefing.markdown
-    assert "1 claim dropped" in briefing.markdown
+    assert "1 claim rejected" in briefing.markdown
 
 
 def test_the_database_refuses_a_fact_written_by_a_model(computed: Pipeline) -> None:

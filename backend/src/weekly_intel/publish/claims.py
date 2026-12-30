@@ -43,19 +43,19 @@ EMPTY = {
     1: "No company filed a report this week.",
     2: "No company filed a report this week.",
     3: "No company filed a report with readable figures this week.",
-    4: "No two companies have comparable figures for the quarter reported this week.",
-    5: "No change was shared by at least two thirds of the companies that can be compared.",
-    6: "Every report of the week was read, no figure is missing or in doubt, and no figures of a "
-    "company that reported pull against each other.",
-    7: "No hypothesis had been written by the end of this week. Any written since are on the "
-    "Hypotheses page.",
-    8: "Nothing reported this week contradicts the statements above.",
-    9: "No report is expected in the next four weeks, judging by last year's dates, and no "
+    4: "Fewer than two companies have comparable figures for the quarter reported this week.",
+    5: "No change was shared by at least two thirds of the comparable companies.",
+    6: "All reports of the week were processed, no figure is missing or under review, and no "
+    "adverse combination of measures was identified.",
+    7: "No hypothesis had been recorded by the end of this week. Hypotheses recorded since "
+    "then are listed on the Hypotheses page.",
+    8: "No figure reported this week contradicts the statements above.",
+    9: "No report is expected in the next four weeks, based on last year's filing dates, and no "
     "hypothesis was open at the end of this week.",
 }
 # A week without filings changes nothing, and says so once.
 EMPTY_IN_A_QUIET_WEEK = {
-    **dict.fromkeys(range(1, 9), "Nothing new this week."),
+    **dict.fromkeys(range(1, 9), "No new information this week."),
     7: EMPTY[7],
     9: EMPTY[9],
 }
@@ -117,7 +117,7 @@ class Statement:
     author: Literal["code", "model"] = "code"
 
 
-_TOO_FEW = " Too few of its peers have reported to say whether they moved the same way."
+_TOO_FEW = " Too few peers have reported to determine whether they moved in the same direction."
 
 
 def _breadth(signal: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
@@ -130,14 +130,14 @@ def _breadth(signal: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
     found = known[0]
     same, observed = len(found["same"]), found["observed"]
     if observed == 1:
-        peers = f"the one comparable peer {'moved' if same else 'did not move'}"
+        peers = f"the only comparable peer {'moved' if same else 'did not move'}"
     elif observed == 2 and same != 1:
         peers = f"{'both' if same else 'neither of the two'} comparable peers moved"
     else:
         some = "all" if same == observed else f"{number(same) if same else 'none'} of the"
         peers = f"{some} {number(observed)} comparable peers moved"
     return (
-        f" In {found['group_name']}, {peers} the same way.",
+        f" In the {found['group_name']} group, {peers} in the same direction.",
         tuple(found["evidence"]),
     )
 
@@ -175,8 +175,8 @@ def _quiet_week(sheet: Mapping[str, Any]) -> list[Statement]:
             Statement(
                 1,
                 "fact",
-                "None of the companies covered filed a report this week, so no figure and no "
-                f"comparison changed. {last['name']} filed the most recent report, a "
+                "None of the companies covered filed a report this week. All figures and "
+                f"comparisons are unchanged. {last['name']} filed the most recent report, a "
                 f"{filed(last['form'])}, on {day(last['accepted_at'][:10])}.",
                 (last["evidence"],),
             )
@@ -244,7 +244,9 @@ def _summary(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Stateme
     ]
     if sum(silent) > 1:
         last = len(out) - len(moves) + max(i for i, s in enumerate(silent) if s)
-        several = " Too few peers have reported to say whether others moved the same way."
+        several = (
+            " Too few peers have reported to determine whether others moved in the same direction."
+        )
         out[last] = replace(out[last], text=out[last].text.removesuffix(_TOO_FEW) + several)
     if companies and not signals:
         out.append(
@@ -291,7 +293,7 @@ def _developments(sheet: Mapping[str, Any], said: set[tuple[str, ...]]) -> list[
     for filing in sheet["filings"]:
         read = {
             "succeeded": "",
-            "failed": " It could not be read, so none of its figures are used.",
+            "failed": " It could not be processed, and none of its figures are used.",
         }.get(filing["extraction"], " Its figures have not been extracted.")
         out.append(
             Statement(
@@ -372,7 +374,7 @@ def _trend_statement(section: int, trend: Mapping[str, Any], names: Mapping[str,
     text = (
         f"{trend['group_name']}, {months(trend['calendar_quarter'])}: "
         f"{sentence(trend['statement'])} at "
-        f"{where} companies that can be compared. {listed}."
+        f"{where} comparable companies. {listed}."
     )
     if trend["without_value"]:
         text += f" No data for {_named(trend['without_value'], names)}."
@@ -403,8 +405,8 @@ def _waiting(sheet: Mapping[str, Any]) -> list[Statement]:
             Statement(
                 5,
                 "fact",
-                f"Too few companies have figures for {months(quarter)} to look for a shared trend "
-                f"in {listed}. At least {number(groups[0]['needed'])} are needed.",
+                f"Too few companies have reported for {months(quarter)} to identify a shared trend "
+                f"in {listed}. At least {number(groups[0]['needed'])} are required.",
                 tuple(dict.fromkeys(filing_of[t] for g in groups for t in g["reported_this_week"])),
             )
         )
@@ -416,8 +418,8 @@ def _risks(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Statement
         Statement(
             6,
             "fact",
-            f"{possessive(filing['name'])} {filed(filing['form'])} could not be read. Its figures "
-            "are missing, not zero.",
+            f"{possessive(filing['name'])} {filed(filing['form'])} could not be processed. "
+            "Its figures are missing and are not treated as zero.",
             (filing["evidence"],),
             filing["ticker"],
         )
@@ -469,8 +471,12 @@ def _expected(sheet: Mapping[str, Any]) -> list[Statement]:
                 "calculated",
                 f"{'Next week: ' if soon else ''}{event['name']} is likely to file its next "
                 f"{filed(event['form'])} around {day(event['estimated_date'])}, 52 weeks after "
-                "last year's. This is an estimate, not an announced date."
-                + (f" It would test this expectation: {'; '.join(tests)}." if tests else ""),
+                "last year's filing. This date is an estimate and has not been announced."
+                + (
+                    f" The report would test the following hypothesis: {'; '.join(tests)}."
+                    if tests
+                    else ""
+                ),
                 (event["evidence"],),
                 event["ticker"],
             )
@@ -489,9 +495,10 @@ def _to_monitor(sheet: Mapping[str, Any]) -> list[Statement]:
             9,
             "calculated",
             f"{h['statement']} The test is {h['test']}. "
-            f"{sentence(count_of(h['confirm_after'] - h['supporting'], 'more quarter'))} that meet "
-            f"it would confirm the hypothesis, and {h['reject_after'] - h['contradicting']} that "
-            f"miss it would reject it. Only quarters that end by {day(h['resolve_by'])} count.",
+            f"{sentence(count_of(h['confirm_after'] - h['supporting'], 'more quarter'))} meeting "
+            f"the test would confirm the hypothesis, and {h['reject_after'] - h['contradicting']} "
+            f"failing it would reject it. Only quarters ending by {day(h['resolve_by'])} "
+            "are counted.",
             (h["evidence"],),
             h["ticker"],
         )
@@ -507,16 +514,16 @@ def _hypothesis_statement(h: Mapping[str, Any]) -> Statement:
         else ""
     )
     counted = (
-        f"{h['supporting']} for, {h['contradicting']} against, {h['neutral']} undecided"
+        f"{h['supporting']} supporting, {h['contradicting']} contradicting, {h['neutral']} neutral"
         if h["supporting"] or h["contradicting"] or h["neutral"]
-        else "none yet"
+        else "none"
     )
     return Statement(
         7,
         "calculated",
         f"{h['statement']} Status: {status(h['status'])}{moved}, "
         f"with {h['confidence']} confidence. "
-        f"{h['reason']} Quarters counted since it was written on {day(h['identified_on'])}: "
+        f"{h['reason']} Quarters counted since it was recorded on {day(h['identified_on'])}: "
         f"{counted}. Latest figure: {h['explanation']}",
         (h["evidence"],),
         h["ticker"],
@@ -565,7 +572,7 @@ def _industry(sheet: Mapping[str, Any]) -> list[Statement]:
             Statement(
                 5,
                 "fact",
-                "There is no common direction, or too few companies to tell, in "
+                "No shared trend was identified, or the data are insufficient, for "
                 f"{joined([*dict.fromkeys(undecided)])}.",
                 tuple(filings[t] for t in sorted(reported & set(filings))),
             )
@@ -626,8 +633,8 @@ def _contradictions(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[
                     "calculated",
                     f"{trend['group_name']}: {sentence(trend['statement'])} at most "
                     "companies, with "
-                    f"{'an exception that' if len(against) == 1 else 'exceptions that'} moved the "
-                    "other way or by too little to count. "
+                    f"{'an exception that' if len(against) == 1 else 'exceptions that'} "
+                    "moved in the opposite direction or by less than the threshold. "
                     f"{in_a_row(basis(trend['name'], trend['against']), exceptions)}.",
                     _sides(against),
                 )
@@ -721,7 +728,7 @@ def _signed_growth(shown: str | None) -> str:
 
 def _filings_summary(filings: list[Mapping[str, Any]], names: Sequence[str], covered: int) -> str:
     unread = sum(1 for f in filings if f["extraction"] != "succeeded")
-    tail = f" {sentence(number(unread))} could not be used." if unread else ""
+    tail = f" {sentence(number(unread))} could not be processed." if unread else ""
     filed_what = (
         "a report" if len(filings) == len(names) else f"{number(len(filings))} reports in all"
     )

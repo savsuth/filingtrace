@@ -60,7 +60,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
       <>
         <PageHeader title="Peers" />
         <Panel>
-          <p>Nothing to compare yet. Figures appear once a filing is processed.</p>
+          <p>No comparison is available. Figures are shown after a filing has been processed.</p>
         </Panel>
       </>
     );
@@ -84,7 +84,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
   return (
     <>
       <PageHeader title="Peers">
-        The companies side by side: one measure across a group, or every measure at once.
+        Comparison of financial measures across companies, by individual measure or in full.
       </PageHeader>
       {all && (
         <div className="bleed page-grid sticky top-0 z-10 -mt-6 border-b bg-card">
@@ -131,14 +131,14 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
         )}
         {quarter && (
           <p className="text-sm text-muted-foreground">
-            Showing an earlier quarter.{" "}
-            <TextLink href={`/peers?group=${slug}&metric=${metric}`}>Show the latest</TextLink>
+            An earlier quarter is shown.{" "}
+            <TextLink href={`/peers?group=${slug}&metric=${metric}`}>View the latest quarter</TextLink>
           </p>
         )}
         {known.length > 1 && <PeerBarChart comparison={comparison} />}
         {known.length === 1 && (
           <p className="rounded-lg bg-muted px-4 py-3 text-sm">
-            Only {known[0].name} has this measure so far. A comparison needs at least two companies.
+            Only {known[0].name} has reported this measure. At least two companies are required for a comparison.
           </p>
         )}
         <Table>
@@ -184,7 +184,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
         )}
       </Panel>
       {known.length > 0 && comparison.history_quarters.length > 1 && (
-        <Panel title={`${comparison.metric.name} over time`} note="Each column shows the fiscal quarter closest to those months. A dash means no value is on record.">
+        <Panel title={`${comparison.metric.name} : quarterly history`} note="Each column shows the fiscal quarter closest to the calendar period. A dash indicates that no value is on record.">
           <Table data-testid="peer-history">
             <thead>
               <TableRow className="hover:bg-transparent">
@@ -220,10 +220,9 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
             id="measures"
             note={
               <>
-                {all.name}. Every figure links to its evidence. An asterisk marks a figure with
-                limited comparability, n/a a measure that does not apply to the company, and a dash
-                a value that is not on record. The <TextLink href="/guide#measures">guide</TextLink>{" "}
-                explains each measure.
+                {all.name}. Each figure is linked to its evidence. An asterisk indicates limited comparability, n/a a measure
+                that does not apply to the company, and a dash a value that is not on record. The <TextLink href="/guide#measures">guide</TextLink>{" "}
+                defines each measure.
               </>
             }
           >
@@ -233,12 +232,12 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
             <Panel
               title="Business lines"
               id="business"
-              note="Each company defines its own segments, so these figures are not ranked against each other. A dash means the company does not report the figure."
+              note="Each company defines its own segments, and the figures are therefore not ranked. A dash indicates that the company does not report the figure."
             >
               <BusinessLines items={lines} members={all.members} />
             </Panel>
           )}
-          <Panel title="What cannot be compared" id="limits">
+          <Panel title="Limits of the comparison" id="limits">
             <ComparisonLimits items={all.limitations} />
           </Panel>
         </>

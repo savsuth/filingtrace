@@ -135,8 +135,8 @@ export function Fold({ label, children }: { label: React.ReactNode; children: Re
 
 export const EXTRACTION: Record<Schemas["Filing"]["extraction"], string> = {
   succeeded: "Yes",
-  failed: "No, the file could not be read",
-  "not extracted": "Not yet",
+  failed: "No, processing failed",
+  "not extracted": "Not processed",
 };
 
 const STATES: Record<string, string> = {
@@ -182,13 +182,14 @@ export const CHECKS: Record<Check, string> = {
 };
 
 export function validationReason({ check, compared, matched, origin, reason, applies }: Schemas["FigureValidation"]) {
-  if (!applies || compared === 0) return reason;
-  const values = origin === "synthetic" ? "invented values" : "printed values";
+  if (reason === "no printed value has been transcribed") return "No printed value has been recorded for comparison.";
+  if (!applies || compared === 0) return reasonInWords(reason);
+  const values = origin === "synthetic" ? "fictitious values" : "printed values";
   if (check === "programmatically_matched") {
-    return `A program found all ${compared} ${values} it compared.`;
+    return `Automated comparison matched all ${compared} ${values}.`;
   }
   if (check === "partially_matched") {
-    return `A program found ${matched} of the ${compared} ${values} it compared.`;
+    return `Automated comparison matched ${matched} of ${compared} ${values}.`;
   }
   return reason;
 }
@@ -348,8 +349,8 @@ const INPUTS: Record<string, string> = {
   not_reported: "not reported",
   not_applicable: "not applicable",
   needs_review: "under review",
-  failed: "could not be read",
-  pending: "not read yet",
+  failed: "processing failed",
+  pending: "not yet processed",
 };
 
 /** Why a measure has no value: "missing: revenue[-4] (no filing)" in words. */

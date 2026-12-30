@@ -198,10 +198,7 @@ def test_amounts_on_typed_axes_do_not_cost_the_rest_of_the_report(
         said = " ".join(describe(evidence_basis(connection, datetime.now(UTC))))
         assert stored == 0
         assert [sum("1 fact was not read" in c for c in row) for row in checks] == [1] * 5
-    assert (
-        "Detailed breakdowns of a kind that is not supported yet were left unread in 5 reports"
-        in said
-    )
+    assert "Detailed breakdowns in an unsupported format were not processed in 5 reports" in said
     assert "us-gaap:" not in said
 
 

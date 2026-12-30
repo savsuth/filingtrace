@@ -291,24 +291,29 @@ def _finding(
     count = number(len(seen))
     verdict: Verdict
     if not seen:
-        verdict, said = "unknown", f"No company has reported {in_prose(metric.name)} yet."
+        verdict, said = "unknown", f"No company has reported {in_prose(metric.name)}."
     elif len(seen) == 1:
         verdict = "single"
-        what = words if larger else "no change large enough to count"
+        what = words if larger else "no change above the threshold"
         said = (
-            f"{names[seen[0].ticker]} is the only company with data so far: {what}. {detail} One "
-            "company cannot show an industry trend."
+            f"{names[seen[0].ticker]} is the only company with data: {what}. {detail} An "
+            "industry trend cannot be established from one company."
         )
     elif len(seen) < MIN_OBSERVED:
         verdict = "too_few"
-        said = f"Only {count} companies can be compared, too few to call a trend. {detail}"
+        said = (
+            f"Only {count} companies are comparable, which is insufficient to establish a trend. "
+            f"{detail}"
+        )
     elif len(larger) * 3 >= len(seen) * 2:
         verdict = "shared"
         where = f"all {count}" if len(larger) == len(seen) else f"{number(len(larger))} of {count}"
         said = f"{sentence(words)} at {where} companies. {detail}"
     elif min(len(up), len(down)) >= _SPLIT:
         verdict = "opposite"
-        said = f"The {count} companies are split. {_against(rule, up, down, names)}. {detail}"
+        said = (
+            f"The {count} companies show mixed results. {_against(rule, up, down, names)}. {detail}"
+        )
     else:
         verdict = "mixed"
         if smaller:
@@ -317,7 +322,7 @@ def _finding(
         elif larger:
             said = f"{sentence(words)} at only {number(len(larger))} of {count} companies. {detail}"
         else:
-            said = f"None of the {count} companies changed enough to count. {detail}"
+            said = f"No change at the {count} companies exceeded the threshold. {detail}"
     return Finding(
         metric_key=metric.key,
         name=metric.name,
@@ -520,8 +525,8 @@ def _levels(connection: Connection, company_id: int) -> dict[tuple[Quarter, str]
 
 
 _STATES = {
-    "missing_input": "The filings read do not contain a figure this needs.",
-    "needs_review": "Withheld until it is reviewed.",
+    "missing_input": "A required figure is not contained in the filings on record.",
+    "needs_review": "Withheld pending review.",
     "not_meaningful": "Not meaningful for this quarter.",
 }
 
@@ -554,7 +559,7 @@ def _cell(
     elif level is not None:
         value, evidence = level
     else:
-        why = "The filings read do not contain this figure in a form this site can use."
+        why = "The filings on record do not contain this figure in a supported format."
         return Cell(ticker=ticker, use="missing", why=why, quarter=label), None
     limit = comparison.limit(ticker, key)
     cell = Cell(
@@ -775,7 +780,10 @@ def _limitations(
     out: list[str] = []
     waiting = [m["name"] for m in members if not values.get(m["ticker"])]
     if waiting:
-        out.append(f"No filing has been read for {joined(waiting)}, so nothing is said about them.")
+        out.append(
+            f"No filings are on record for {joined(waiting)}. They are excluded from the "
+            "comparison."
+        )
     named = {m["ticker"]: m["name"] for m in members}
     ends = {
         m["ticker"]: _period_end(values[m["ticker"]], q)
@@ -784,7 +792,7 @@ def _limitations(
     }
     if len(set(ends.values())) > 1:
         listed = "; ".join(f"{named[t]}, {day(d)}" for t, d in ends.items())
-        out.append(f"The fiscal quarters compared here end on different days: {listed}.")
+        out.append(f"The fiscal quarters compared end on different dates: {listed}.")
     ahead = [
         f"{named[t]} ({quarter_label(max(values[t]))})"
         for t, end in ends.items()
@@ -792,8 +800,8 @@ def _limitations(
     ]
     if ahead:
         out.append(
-            f"A newer quarter has been reported by {joined(ahead)}. It is left out here, so that "
-            "the companies are compared over about the same months."
+            f"A more recent quarter has been reported by {joined(ahead)}. It is excluded so that "
+            "the comparison covers approximately the same period for all companies."
         )
     for limit in comparison.limits:
         if set(ends) & set(limit.companies):

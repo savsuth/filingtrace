@@ -89,8 +89,8 @@ export default async function Overview() {
     <>
       <PageHeader title={week ? `Week of ${formatDate(week)}` : "Overview"}>
         <span className="mb-2 block">
-          What companies reported to the SEC, how it compares with a year ago and with their peers,
-          and what to watch next. Every number links to its filing. New here? Start with the{" "}
+          Analysis of quarterly and annual SEC filings, with comparisons over time and against peers. Each figure
+          is linked to its source filing. Definitions are provided in the{" "}
           <TextLink href="/guide">guide</TextLink>.
         </span>
         <span data-testid="data-status">
@@ -114,24 +114,24 @@ export default async function Overview() {
             title="Across the companies"
             note={
               comparison.calendar_quarter
-                ? `${monthsOf(comparison.calendar_quarter)}, the latest period most companies have reported.`
+                ? `${monthsOf(comparison.calendar_quarter)}, the latest period reported by most companies.`
                 : undefined
             }
-            actions={<TextLink href="/intelligence">See all findings</TextLink>}
+            actions={<TextLink href="/intelligence">View all findings</TextLink>}
           >
             {developments.length > 0 ? (
               <Developments items={developments} />
             ) : (
               <p>
                 {known} of {comparison.members.length} core companies {known === 1 ? "has" : "have"}{" "}
-                data. {known < 3 ? "A shared direction needs at least three." : "They share no direction this quarter."}
+                data. {known < 3 ? "At least three are required to identify a shared trend." : "No shared trend was identified for this quarter."}
               </p>
             )}
           </Panel>
           <Panel
             title="Open hypotheses"
-            note="Predictions that the next reports will test."
-            actions={<TextLink href="/hypotheses">See the evidence</TextLink>}
+            note="Predictions to be tested against upcoming filings."
+            actions={<TextLink href="/hypotheses">View evidence</TextLink>}
           >
             {open.length === 0 ? (
               <p>No open hypothesis is being tracked.</p>
@@ -152,7 +152,7 @@ export default async function Overview() {
         </div>
       )}
       <Panel title="Companies" id="companies">
-        {covered.length === 0 && <p>No company has figures yet.</p>}
+        {covered.length === 0 && <p>No company figures are available.</p>}
         {covered.length > 0 && (
           <Table>
             <thead>

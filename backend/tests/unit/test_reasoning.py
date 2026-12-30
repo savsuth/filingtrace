@@ -97,7 +97,7 @@ def test_an_undecided_hypothesis_ends_with_its_horizon() -> None:
     settled = evaluate(quarters([S, S, S]), NEAR, past_deadline=True)
 
     assert (open_one.status, open_one.confidence) == ("inconclusive", "low")
-    assert "1 quarter for it and 1 against" in open_one.reason
+    assert "1 quarter supporting and 1 contradicting" in open_one.reason
     assert settled.status == "confirmed"
 
 
@@ -127,7 +127,7 @@ def test_an_indicator_lowers_confidence_and_never_the_status() -> None:
     alone, doubted = evaluate(tests, FAR), evaluate([*tests, against], FAR)
     assert (alone.status, alone.confidence) == ("supported", "high")
     assert (doubted.status, doubted.confidence) == ("supported", "medium")
-    assert "point the other way: 1" in doubted.reason
+    assert "in conflict with the status: 1" in doubted.reason
     assert evaluate([*tests, against, since], FAR).confidence == "high"  # its latest word counts
 
 

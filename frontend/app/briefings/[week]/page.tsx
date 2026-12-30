@@ -31,7 +31,7 @@ export default async function Briefing({ params }: Props) {
       >
         {briefing.is_provisional && "Provisional. "}
         {call === null
-          ? "Written from stored figures by fixed rules, without AI."
+          ? "Generated from recorded figures under fixed rules, without the use of AI."
           : `Interpretations by ${call.model_returned} (prompt ${call.prompt_version}). ` +
             `The validator dropped ${briefing.dropped_claims} ${briefing.dropped_claims === 1 ? "claim" : "claims"}.`}
       </PageHeader>
@@ -62,7 +62,7 @@ export default async function Briefing({ params }: Props) {
         </Panel>
       ))}
       {quiet.length > 0 && (
-        <Panel title="Nothing to report">
+        <Panel title="No findings">
           <dl className="grid gap-x-8 text-sm @2xl:grid-cols-[17rem_1fr]">
             {quiet.map((section) => (
               <div key={section.number} id={`section-${section.number}`} className="contents">
@@ -79,9 +79,9 @@ export default async function Briefing({ params }: Props) {
         title="What this briefing is based on"
         note={
           <>
-            A fact is stated by a filing. A calculated value is worked out from filed values. An
-            interpretation or hypothesis is a reading that no filing states. The{" "}
-            <TextLink href="/guide#statements">guide</TextLink> explains the labels and links.
+            A fact is stated directly in a filing. A calculated value is derived from reported figures. An
+            interpretation or hypothesis is a conclusion that is not stated in a filing. The{" "}
+            <TextLink href="/guide#statements">guide</TextLink> defines the labels and evidence links.
           </>
         }
       >
@@ -91,8 +91,8 @@ export default async function Briefing({ params }: Props) {
           </li>
           {briefing.is_provisional && (
             <li>
-              <strong>Provisional.</strong> The rules for reading filings are still under review, or
-              this version of the software has not been formally released. Figures may change.
+              <strong>Provisional.</strong> The rules for extracting figures are under review, or this software version has not been
+              formally released. Figures are subject to change.
             </li>
           )}
           {briefing.basis.map((line) => (

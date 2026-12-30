@@ -24,7 +24,7 @@ STATUSES = {
     "validated": "human reviewed",
     "reconciled_synthetic": "matched to invented statements",
     "provisional": "programmatically matched to printed statements",
-    "awaiting_evidence": "not checked against printed statements",
+    "awaiting_evidence": "not compared with printed statements",
 }
 
 _FILINGS = """
@@ -94,7 +94,7 @@ def _problem(row: Mapping[str, Any]) -> str:
         return f"not collected: {row['collection_error']}"
     if row["extraction"] is None:
         return "not extracted yet"
-    return f"not read: {row['error']}"
+    return f"not processed: {row['error']}"
 
 
 def missing_quarters(connection: Connection, filings: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -142,26 +142,26 @@ def warnings(basis: Mapping[str, Any]) -> list[str]:
         found.append(
             f"{count_of(len(basis['unread']), 'stored report')} could not be used ({who}). "
             "Growth, trends "
-            "and comparisons that need them are left out, and conclusions may change."
+            "and comparisons that require them are excluded, and conclusions may change."
         )
     if basis["missing_quarters"]:
         who = joined([names.get(i["ticker"], i["ticker"]) for i in basis["missing_quarters"]])
-        found.append(f"Reports are missing between others already stored ({who}).")
+        found.append(f"Reports are missing between others on record ({who}).")
     if wrong := [
         f"{names.get(item['ticker'], item['ticker'])} {', '.join(item['figures']['contradicted'])}"
         for item in basis["validation"]
         if "contradicted" in item["figures"]
     ]:
         found.append(
-            f"Printed statements contradict these figures: {'; '.join(wrong)}. Do not rely on "
-            "them, or on anything calculated from them."
+            f"Printed statements contradict these figures: {'; '.join(wrong)}. These "
+            "figures, and any measure calculated from them, should not be relied upon."
         )
     return found
 
 
 _LEFT_OUT = {
-    "Detailed breakdowns of a kind that is not supported yet": ("typed dimension",),
-    "Supporting files that describe the facts and hold no amounts": ("linkbase", "roleRef"),
+    "Detailed breakdowns in an unsupported format": ("typed dimension",),
+    "Supporting files that contain descriptions and no amounts": ("linkbase", "roleRef"),
 }
 """What a reader is told, by words of the stored finding."""
 
@@ -176,9 +176,9 @@ def _partial(filings: Sequence[Mapping[str, Any]]) -> list[str]:
             names = reports.setdefault(kind, {})
             names[filing["name"]] = names.get(filing["name"], 0) + 1
     return [
-        f"{kind} were left unread in {count_of(sum(names.values()), 'report')}: "
+        f"{kind} were not processed in {count_of(sum(names.values()), 'report')}: "
         f"{', '.join(f'{name} {number}' for name, number in names.items())}. "
-        "No figure here uses them."
+        "They are not used in any figure."
         for kind, names in sorted(reports.items())
     ]
 
@@ -197,7 +197,7 @@ def describe(basis: Mapping[str, Any]) -> list[str]:
     ]
     lines += _partial(basis["partial"])
     lines += [
-        f"{names.get(item['ticker'], item['ticker'])}: no report is stored for "
+        f"{names.get(item['ticker'], item['ticker'])}: no report is on record for "
         f"{', '.join(item['quarters'])}."
         for item in basis["missing_quarters"]
     ]
@@ -209,15 +209,15 @@ def describe(basis: Mapping[str, Any]) -> list[str]:
             for status, words in STATUSES.items()
             if status in item["figures"]
         ]
-        said = "; ".join(parts) or "no figure was checked against a printed statement"
+        said = "; ".join(parts) or "no figure has been compared with a printed statement"
         checked.setdefault(said, []).append(names.get(item["ticker"], item["ticker"]))
     lines += [
-        f"{joined(companies)}: {said}{' at each' if len(companies) > 1 else ''}."
+        f"{joined(companies)}: {said}{' at each company' if len(companies) > 1 else ''}."
         for said, companies in checked.items()
     ]
     if left := basis["without_filings"]:
         lines.append(
-            f"The peer groups also name {count_of(len(left), 'company')} without stored reports "
-            f"({joined([names.get(t, t) for t in left])}). No comparison includes them."
+            f"The peer groups also name {count_of(len(left), 'company')} without reports on record "
+            f"({joined([names.get(t, t) for t in left])}). They are excluded from all comparisons."
         )
     return lines

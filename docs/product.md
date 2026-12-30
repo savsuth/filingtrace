@@ -117,9 +117,9 @@ the titles it was written for.
   in the week in which a filing covers its latest quarter; an old amendment is not. In a week
   without filings nothing is presented as new.
 - **A notable change** passes a threshold in `config/metrics.yaml` (`signals`), against the
-  previous quarter, the year before or zero. It says how many comparable peers moved the same way.
+  previous quarter, the year before or zero. It says how many comparable peers moved in the same direction.
 - **A trend** needs three members of a peer group with a value for the same calendar quarter, and
-  two thirds of them moving the same way. It names those that did not, and those without a value.
+  two thirds of them moving in the same direction. It names those that did not, and those without a value.
   Groups that cannot be compared are listed as waiting. A group of two never states a trend.
 - **A restatement** is reported in the week of the filing that makes it, with both amounts.
 - **A past week knows only what was filed by then.** A value that needs an amount first filed later
@@ -169,7 +169,7 @@ result is the page Intelligence, the page Peers and parts 4 to 6 of the briefing
   carries a mark. An excluded one is shown and never ranked, for example a bank's net margin. Bank
   measures are not asked of the others, nor margins on sales of a bank.
 - **A development of an industry** needs three companies with a value and two thirds of them moving
-  the same way. Otherwise the page says "one company only", "too few companies", "no common
+  in the same direction. Otherwise the page says "single company", "insufficient data", "no common
   direction" or "opposite moves". Opposite moves need two companies on each side: one alone is an
   exception, and the sentence names it. Where the measures of a theme disagree, each says its own
   result. Changes in guidance are listed as not measured.

@@ -294,7 +294,7 @@ def test_an_open_hypothesis_says_what_would_settle_it(client: TestClient) -> Non
     assert growth["supporting"]
     assert "would confirm it" in growth["strengthened_by"]
     assert "would reject it" in growth["invalidated_by"]
-    assert "not an announced date." in growth["next_observation"]
+    assert "is an estimate and has not been announced." in growth["next_observation"]
     settled = next(h for h in found.values() if h["status"] in ("confirmed", "rejected"))
     assert settled["next_observation"] is None
 

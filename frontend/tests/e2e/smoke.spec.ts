@@ -151,12 +151,12 @@ test("peers are compared on the chosen metric", async ({ page }) => {
 test("the six companies are read side by side, with what cannot be compared", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("development").first()).toBeVisible();
-  await page.getByRole("link", { name: "See all findings" }).click();
+  await page.getByRole("link", { name: "View all findings" }).click();
 
   await expect(page.getByTestId("consolidated-status")).toContainText("6 of 6 companies have data");
-  await expect(page.getByText("Measures differ").first()).toBeVisible();
+  await expect(page.getByText("Mixed results").first()).toBeVisible();
   await expect(page.getByText("Not measured").first()).toBeVisible();
-  await page.getByRole("link", { name: "See all figures" }).click();
+  await page.getByRole("link", { name: "View all figures" }).click();
   await expect(page).toHaveURL(/peers#measures/);
   const table = page.getByTestId("comparison-table");
   const grossMargin = table.getByRole("row", { name: /^Gross margin / });
@@ -181,7 +181,7 @@ test("a hypothesis shows both sides and what would settle it", async ({ page }) 
   await expect(open).toContainText("Supporting evidence");
   await expect(open).toContainText("Contradicting evidence");
   await expect(open).toContainText("would reject it");
-  await expect(open).toContainText("not an announced date.");
+  await expect(open).toContainText("is an estimate and has not been announced.");
 });
 
 test("hypotheses and coverage come from the database", async ({ page }) => {
@@ -221,6 +221,6 @@ test("an unknown address is a 404 page", async ({ page }) => {
   for (const path of ["/companies/NOPE", "/companies/ZALDR/report", "/evidence/zz", "/briefings/2020-01-06"]) {
     const response = await page.goto(path);
     expect(response?.status()).toBe(404);
-    await expect(page.getByText("Nothing is stored under this address.")).toBeVisible();
+    await expect(page.getByText("The requested page does not exist.")).toBeVisible();
   }
 });

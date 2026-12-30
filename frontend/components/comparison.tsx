@@ -13,9 +13,9 @@ const VERDICTS: Record<Development["verdict"], string> = {
   shared: "Shared",
   opposite: "Opposite moves",
   mixed: "No common direction",
-  single: "One company only",
-  too_few: "Too few companies",
-  unknown: "No data yet",
+  single: "Single company",
+  too_few: "Insufficient data",
+  unknown: "No data",
   unmeasured: "Not measured",
 };
 
@@ -49,7 +49,7 @@ export function Developments({ items }: { items: Development[] }) {
             <div className="text-sm">
               <p className="font-medium">{item.name}</p>
               <p className="text-xs text-muted-foreground">
-                {agreed(findings) ? VERDICTS[item.verdict] : "Measures differ"}
+                {agreed(findings) ? VERDICTS[item.verdict] : "Mixed results"}
               </p>
             </div>
             <div className="flex min-w-0 flex-col gap-3">
@@ -76,7 +76,7 @@ export function Developments({ items }: { items: Development[] }) {
               ))}
               {findings.length + item.concentration.length === 0 && (
                 <p className="text-muted-foreground">
-                  {item.limit ?? "No company has reported the figures this needs."}
+                  {item.limit ?? "No company has reported the required figures."}
                 </p>
               )}
               {findings.length + item.concentration.length > 0 && item.limit && (
