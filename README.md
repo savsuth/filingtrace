@@ -1,7 +1,7 @@
-<h1 align="center">weekly-intel</h1>
+<h1 align="center">FilingTrace</h1>
 
 <p align="center">
-Evidence-backed weekly company and industry intelligence from public filings.
+Evidence-backed company and industry intelligence from public filings.
 <br>
 Status: 70 real filings of six companies loaded. NVIDIA's figures match its printed statements; the other five are not checked against print. No figure is validated by people yet.
 </p>
@@ -22,13 +22,16 @@ Status: 70 real filings of six companies loaded. NVIDIA's figures match its prin
 
 ## About
 
-weekly-intel works like a research analyst rather than a news summarizer. It
+FilingTrace works like a research analyst rather than a news summarizer. It
 collects public filings for a configured universe of companies (initially 20
 S&P 500 companies), computes financial metrics deterministically, and every
 Monday publishes a briefing in which each statement is labelled as a fact, a
 calculated metric, an interpretation or a hypothesis, and traced to its source
 filing and reporting period. Language models interpret evidence; they never
 compute financial figures.
+
+The project was first called weekly-intel. The folder, the Python package, the containers
+and the older documents keep that name.
 
 The full design, decisions and roadmap are in [PLAN.md](PLAN.md); diagrams are
 in [docs/diagrams](docs/diagrams) (open the HTML files in a browser).

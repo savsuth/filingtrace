@@ -19,8 +19,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Weekly Intel", template: "%s | Weekly Intel" },
-  description: "Evidence-backed weekly company and industry intelligence.",
+  title: { default: "FilingTrace", template: "%s | FilingTrace" },
+  description: "Analysis of quarterly and annual SEC filings. Each figure is linked to its source filing.",
 };
 
 // Every page shows what the database holds now.
@@ -58,7 +58,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <div className="page-grid bg-ink text-ink-foreground">
           <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 py-3">
             <Link href="/" className="type-wide text-base font-bold">
-              Weekly Intel
+              FilingTrace
             </Link>
             <MainNav />
           </div>

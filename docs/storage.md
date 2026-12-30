@@ -1,6 +1,6 @@
 # Storage
 
-What Weekly Intel keeps on disk, how to see it, and how it grows. Measured 2026-12-28 on the five
+What FilingTrace keeps on disk, how to see it, and how it grows. Measured 2026-12-28 on the five
 reports of the NVIDIA pilot unless marked as an estimate.
 
 ## See it

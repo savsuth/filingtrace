@@ -75,7 +75,7 @@ export default async function Guide() {
       </div>
       <Panel title="Overview" id="pages">
         <p className="max-w-[72ch]">
-          Weekly Intel analyzes the quarterly and annual reports that companies file with the U.S. Securities and
+          FilingTrace analyzes the quarterly and annual reports that companies file with the U.S. Securities and
           Exchange Commission (SEC). Financial figures are extracted from each filing, standard measures are
           calculated on the same basis for all companies, and material changes are reported. Each figure is linked
           to its source filing.

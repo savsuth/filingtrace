@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 test("overview shows persisted data and says it is synthetic", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page).toHaveTitle("Weekly Intel");
+  await expect(page).toHaveTitle("FilingTrace");
   await expect(page.getByTestId("synthetic-banner")).toBeVisible();
   await expect(page.getByTestId("data-status")).toHaveText(
     "6 companies covered, from 40 filings.",
