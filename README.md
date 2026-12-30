@@ -90,10 +90,11 @@ application runs without contacting SEC. It needs Git and Docker with Compose v2
    cp .env.example .env
    ```
 
-2. Build the backend image and start the database:
+2. Build the two images and start the database:
 
    ```bash
    deploy/build.sh
+   docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml build web
    docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml up -d db migrate
    ```
 
