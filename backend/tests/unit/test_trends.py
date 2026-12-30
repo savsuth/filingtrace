@@ -199,7 +199,9 @@ def test_contradicting_evidence_cites_every_figure_it_states() -> None:
             "name": name,
             "tone": tone,
             "against": "year_ago",
-            "now": {"evidence": f"{now}-id", "shown": now},
+            "direction": "fell" if tone == "negative" else "rose",
+            "shown_change": "4.1 percentage points",
+            "now": {"evidence": f"{now}-id", "shown": now, "quarter": "Q3 FY2026"},
             "before": {"evidence": f"{before}-id", "shown": before},
         }
 
@@ -210,7 +212,8 @@ def test_contradicting_evidence_cites_every_figure_it_states() -> None:
     found = _contradictions({"signals": signals, "trends": [], "hypotheses": []}, {"A": "Alder"})
 
     assert [s.text for s in found] == [
-        "Alder: Free cash flow margin moved to -5.5%. Pointing the other way: "
-        "Operating margin 33.6%, from 29.5% a year earlier."
+        "Alder's free cash flow margin fell 4.1 percentage points to -5.5% in Q3 FY2026, from 2.1% "
+        "a year earlier. By contrast, this measure improved: operating margin (33.6%, from 29.5% "
+        "a year earlier)."
     ]
     assert {"-5.5%-id", "33.6%-id", "29.5%-id"} <= set(found[0].evidence)

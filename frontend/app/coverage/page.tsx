@@ -7,10 +7,10 @@ import { apiGet } from "@/lib/api/client";
 export const metadata: Metadata = { title: "Coverage" };
 
 const STATES = [
-  ["present", "Present"],
-  ["needs_review", "Needs review"],
-  ["pending", "Pending"],
-  ["failed", "Failed"],
+  ["present", "On record"],
+  ["needs_review", "Under review"],
+  ["pending", "Not read yet"],
+  ["failed", "Could not be read"],
   ["not_reported", "Not reported"],
   ["not_applicable", "Not applicable"],
 ] as const;
@@ -22,11 +22,11 @@ export default async function Coverage() {
   return (
     <>
       <PageHeader title="Coverage">
-        Which quarterly inputs are on record for each company, and why the rest are missing.
+        Which figures are on record for each company, why the rest are missing, and how far they were checked.
       </PageHeader>
       <Panel
-        title="Inputs by company"
-        note="A missing input is never treated as zero."
+        title="Quarterly figures by company"
+        note="How many of the figures the calculations need are on record. A missing figure is never treated as zero."
       >
         {rows.length === 0 && <p>No companies are loaded.</p>}
         {covered.length > 0 && (
@@ -69,15 +69,15 @@ export default async function Coverage() {
       </Panel>
       {covered.length > 0 && (
         <>
-          <Panel title="Quarters and facts">
+          <Panel title="Quarters and amounts read">
             <Table>
               <thead>
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="pl-0">Company</TableHead>
                   <TableHead>Quarters with figures</TableHead>
                   <TableHead>Missing quarters</TableHead>
-                  <TableHead className="text-right">Facts read</TableHead>
-                  <TableHead className="text-right">Unsupported facts</TableHead>
+                  <TableHead className="text-right">Amounts read</TableHead>
+                  <TableHead className="text-right">Amounts set aside</TableHead>
                 </TableRow>
               </thead>
               <tbody>
@@ -99,8 +99,8 @@ export default async function Coverage() {
               </tbody>
             </Table>
             <p className="max-w-[75ch] text-sm text-muted-foreground">
-              Unsupported facts are tagged in a way the reader does not support. They are set aside
-              and never used.
+              Some amounts are tagged in a way that is not supported yet. They are set aside and never
+              used.
             </p>
           </Panel>
           <Panel

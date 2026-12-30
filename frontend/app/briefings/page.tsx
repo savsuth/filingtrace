@@ -9,7 +9,7 @@ export default async function Briefings() {
   const briefings = await apiGet("/api/v1/briefings");
   return (
     <>
-      <PageHeader title="Briefings">What the latest filings changed, week by week.</PageHeader>
+      <PageHeader title="Briefings">What the reports filed in each week changed, newest first.</PageHeader>
       <Panel>
         {briefings.length === 0 && <p>No briefing has been published yet.</p>}
         <ul className="flex flex-col divide-y">
@@ -24,7 +24,7 @@ export default async function Briefings() {
                 </TextLink>
               </span>
               <span className="text-sm text-muted-foreground">
-                {briefing.claims} {briefing.claims === 1 ? "claim" : "claims"}
+                {briefing.claims} {briefing.claims === 1 ? "statement" : "statements"}
               </span>
               <span className="flex flex-wrap gap-1.5">
                 {briefing.revision > 1 && <Tag>Revision {briefing.revision}</Tag>}

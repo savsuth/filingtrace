@@ -23,7 +23,8 @@ from weekly_intel.publish.crosscompany import CrossCompany, cross_company
 from weekly_intel.publish.factsheet import median, metric_values, next_report
 from weekly_intel.publish.format import format_value
 from weekly_intel.publish.segments import segment_growth
-from weekly_intel.reason.hypotheses import bearing, explained, outlook
+from weekly_intel.publish.words import in_prose, possessive, sentence
+from weekly_intel.reason.hypotheses import bearing, explained, limit, outlook
 from weekly_intel.validate.crosscheck import QUARTERS
 
 Row = Mapping[str, Any]
@@ -474,7 +475,8 @@ def hypotheses(connection: Connection, event_id: int | None = None) -> list[sche
         "SELECT h.id, h.slug, c.ticker, h.statement, h.mechanism, h.test, h.identified_on, "
         "h.resolve_by, e.id AS event_id, e.kind, e.from_status, e.to_status, e.judgment, "
         "e.explanation, e.reason, e.confidence, e.supporting, e.contradicting, e.neutral, "
-        "e.observed_at, e.metric_value_id, m.metric_key, o.ticker AS metric_ticker, "
+        "e.observed_at, e.metric_value_id, m.metric_key, m.value, o.ticker AS metric_ticker, "
+        "o.name AS metric_company, c.name, p.fiscal_year, p.fiscal_quarter, "
         "ARRAY(SELECT DISTINCT f.filing_id FROM metric_input i LEFT JOIN calculation_input ci "
         "  ON ci.calculation_id = i.calculation_id JOIN fact f "
         "  ON f.id = coalesce(i.fact_id, ci.fact_id) "
@@ -482,6 +484,7 @@ def hypotheses(connection: Connection, event_id: int | None = None) -> list[sche
         "FROM hypothesis h "
         "JOIN company c ON c.id = h.company_id JOIN hypothesis_event e ON e.hypothesis_id = h.id "
         "LEFT JOIN metric_value m ON m.id = e.metric_value_id "
+        "LEFT JOIN fiscal_period p ON p.id = m.period_id "
         "LEFT JOIN company o ON o.id = m.company_id "
         "WHERE CAST(:e AS bigint) IS NULL OR h.id = "
         "  (SELECT hypothesis_id FROM hypothesis_event WHERE id = :e) ORDER BY h.id, e.id",
@@ -491,7 +494,7 @@ def hypotheses(connection: Connection, event_id: int | None = None) -> list[sche
     measures = {m.key: m for m in config.metrics} if config else {}
     grouped: dict[int, list[Row]] = {}
     for row in rows:
-        said = explained(row["explanation"], measures.get(row["metric_key"]))
+        said = explained(row, measures.get(row["metric_key"]))
         grouped.setdefault(row["id"], []).append({**row, "explanation": said})
     return [_hypothesis(connection, config, events) for events in grouped.values()]
 
@@ -506,12 +509,10 @@ def _hypothesis(
     def words(rule: Mapping[str, Any]) -> str:
         known = config.metrics if config else ()
         metric = next((m for m in known if m.key == rule["metric"]), None)
-        limit = (
-            format_value(Decimal(rule["threshold"]), metric.shown_unit)
-            if metric
-            else rule["threshold"]
-        )
-        return f"{metric.name if metric else rule['metric']} {rule['comparison']} {limit}"
+        if metric is None:
+            return f"{rule['metric']} {rule['comparison']} {rule['threshold']}"
+        held = limit(Decimal(rule["threshold"]), metric.shown_unit)
+        return f"{in_prose(metric.name)} {rule['comparison']} {held}"
 
     supporting, contradicting = bearing(events)
     is_open = last["to_status"] not in ("confirmed", "rejected", "inconclusive")
@@ -521,6 +522,7 @@ def _hypothesis(
         else (None, None)
     )
     report = next_report(connection, first["ticker"])
+    names = {r["ticker"]: r["name"] for r in _rows(connection, "SELECT ticker, name FROM company")}
     return schemas.Hypothesis(
         supporting=[schemas.Bearing.model_validate(b) for b in supporting],
         contradicting=[schemas.Bearing.model_validate(b) for b in contradicting],
@@ -536,11 +538,11 @@ def _hypothesis(
         identified_on=first["identified_on"],
         resolve_by=first["resolve_by"],
         metric_key=test["metric"],
-        test=words(test),
+        test=sentence(words(test)),
         confirm_after=resolution.get("confirm_after"),
         reject_after=resolution.get("reject_after"),
         indicators=[
-            f"{i['ticker'] or first['ticker']}: {words(i)} {i['bearing']} it"
+            f"{possessive(names.get(i['ticker'], first['name']))} {words(i)} {i['bearing']} it"
             for i in test.get("indicators", ())
         ],
         events=[

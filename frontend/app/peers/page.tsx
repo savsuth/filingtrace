@@ -1,11 +1,22 @@
 import type { Metadata } from "next";
 
-import { ComparisonLimits, ComparisonTable, withData } from "@/components/comparison";
+import { BusinessLines, ComparisonLimits, ComparisonTable, withData } from "@/components/comparison";
 import { PeerBarChart } from "@/components/charts/peer-bar-chart";
-import { PageHeader, Panel, PointValue, TextLink, formulaInWords } from "@/components/page";
+import { SectionNav } from "@/components/nav";
+import {
+  PageHeader,
+  Panel,
+  PointValue,
+  TextLink,
+  formulaInWords,
+  monthsInShort,
+  monthsOf,
+  reasonInWords,
+} from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { apiGet, apiGetOr404 } from "@/lib/api/client";
+import { MEASURES } from "@/lib/glossary";
 
 export const metadata: Metadata = { title: "Peers" };
 
@@ -49,7 +60,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
       <>
         <PageHeader title="Peers" />
         <Panel>
-          <p>Nothing to compare yet. Metrics appear once a filing is processed.</p>
+          <p>Nothing to compare yet. Figures appear once a filing is processed.</p>
         </Panel>
       </>
     );
@@ -67,17 +78,36 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
   ]);
   const limits = comparison.rows.filter((row) => row.limit);
   const known = comparison.rows.filter((row) => row.point?.value);
+  const all = core && withData(core).length > 0 ? core : null;
+  const lines = all?.specific.filter((company) => company.lines.length > 0) ?? [];
+  const names = new Map(comparison.rows.map((row) => [row.ticker, row.name]));
   return (
     <>
-      <PageHeader title="Peers">{comparison.group.description}</PageHeader>
+      <PageHeader title="Peers">
+        The companies side by side: one measure across a group, or every measure at once.
+      </PageHeader>
+      {all && (
+        <div className="bleed page-grid sticky top-0 z-10 -mt-6 border-b bg-card">
+          <SectionNav
+            label="On this page"
+            sections={[
+              ["one", "One measure"],
+              ["measures", "All measures"],
+              ...(lines.length > 0 ? ([["business", "Business lines"]] as [string, string][]) : []),
+              ["limits", "Limits"],
+            ]}
+          />
+        </div>
+      )}
       <Panel
+        id="one"
         title={
           comparison.metric.name +
           (comparison.calendar_quarter
-            ? `, quarters nearest ${comparison.calendar_quarter}`
+            ? `, ${monthsOf(comparison.calendar_quarter)}`
             : "")
         }
-        note={`Formula: ${formulaInWords(comparison.metric.formula)}`}
+        note={`${MEASURES[metric] ? `${MEASURES[metric]} ` : ""}Formula: ${formulaInWords(comparison.metric.formula)}.`}
       >
         <form className="flex flex-wrap items-end gap-3" key={`${slug}/${metric}`}>
           <Choice
@@ -87,7 +117,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
             options={groups.map((g) => [g.slug, g.name])}
           />
           <Choice
-            label="Metric"
+            label="Measure"
             name="metric"
             value={metric}
             options={metrics.map((m) => [m.key, m.name])}
@@ -96,6 +126,9 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
             Compare
           </Button>
         </form>
+        {comparison.group.description && (
+          <p className="max-w-[75ch] text-sm text-muted-foreground">{comparison.group.description}</p>
+        )}
         {quarter && (
           <p className="text-sm text-muted-foreground">
             Showing an earlier quarter.{" "}
@@ -105,7 +138,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
         {known.length > 1 && <PeerBarChart comparison={comparison} />}
         {known.length === 1 && (
           <p className="rounded-lg bg-muted px-4 py-3 text-sm">
-            Only {known[0].name} has this metric so far. A comparison needs at least two companies.
+            Only {known[0].name} has this measure so far. A comparison needs at least two companies.
           </p>
         )}
         <Table>
@@ -128,7 +161,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
                   {row.limit && row.point?.value && <sup aria-label="limited comparability">*</sup>}
                   {row.point?.reason && (
                     <p className="text-xs text-muted-foreground">
-                      {formulaInWords(row.point.reason)}
+                      {reasonInWords(row.point.reason)}
                     </p>
                   )}
                 </TableCell>
@@ -142,7 +175,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
             <ul className="flex max-w-[80ch] list-disc flex-col gap-1 pt-1.5 pl-5">
               {limits.map((row) => (
                 <li key={row.ticker}>
-                  {row.ticker}: {row.limit}
+                  {row.name}: {row.limit}
                   {!row.ranked && " Left out of the chart and the median."}
                 </li>
               ))}
@@ -151,14 +184,14 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
         )}
       </Panel>
       {known.length > 0 && comparison.history_quarters.length > 1 && (
-        <Panel title={`${comparison.metric.name} over time`} note="By the calendar quarter nearest each fiscal quarter.">
+        <Panel title={`${comparison.metric.name} over time`} note="Each column shows the fiscal quarter closest to those months. A dash means no value is on record.">
           <Table data-testid="peer-history">
             <thead>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-0">Company</TableHead>
                 {comparison.history_quarters.map((name) => (
                   <TableHead key={name} className="text-right">
-                    {name}
+                    {monthsInShort(name)}
                   </TableHead>
                 ))}
               </TableRow>
@@ -168,7 +201,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
                 .filter((row) => row.points.some((point) => point?.value))
                 .map((row) => (
                   <TableRow key={row.ticker}>
-                    <TableCell className="pl-0 font-medium">{row.ticker}</TableCell>
+                    <TableCell className="pl-0 font-medium">{names.get(row.ticker) ?? row.ticker}</TableCell>
                     {row.points.map((point, index) => (
                       <TableCell key={comparison.history_quarters[index]} className="text-right whitespace-nowrap">
                         <PointValue point={point} />
@@ -180,16 +213,33 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
           </Table>
         </Panel>
       )}
-      {core && slug === core.slug && withData(core).length > 0 && (
+      {all && (
         <>
           <Panel
-            title={`All measures${core.calendar_quarter ? `, quarters nearest ${core.calendar_quarter}` : ""}`}
-            note="Every figure links to its evidence. An asterisk marks a figure with limited comparability."
+            title={`All measures${all.calendar_quarter ? `, ${monthsOf(all.calendar_quarter)}` : ""}`}
+            id="measures"
+            note={
+              <>
+                {all.name}. Every figure links to its evidence. An asterisk marks a figure with
+                limited comparability, n/a a measure that does not apply to the company, and a dash
+                a value that is not on record. The <TextLink href="/guide#measures">guide</TextLink>{" "}
+                explains each measure.
+              </>
+            }
           >
-            <ComparisonTable comparison={core} />
+            <ComparisonTable comparison={all} />
           </Panel>
-          <Panel title="What cannot be compared">
-            <ComparisonLimits items={core.limitations} />
+          {lines.length > 0 && (
+            <Panel
+              title="Business lines"
+              id="business"
+              note="Each company defines its own segments, so these figures are not ranked against each other. A dash means the company does not report the figure."
+            >
+              <BusinessLines items={lines} members={all.members} />
+            </Panel>
+          )}
+          <Panel title="What cannot be compared" id="limits">
+            <ComparisonLimits items={all.limitations} />
           </Panel>
         </>
       )}

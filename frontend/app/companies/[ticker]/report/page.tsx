@@ -5,6 +5,7 @@ import { SectionNav } from "@/components/nav";
 import {
   CHIP,
   EvidenceLink,
+  Fold,
   Notice,
   PageHeader,
   Panel,
@@ -82,6 +83,62 @@ function Source({ id, places }: { id: string; places: Map<string, string> }) {
   );
 }
 
+type Written = Schemas["ReportStatement"];
+
+/** Statements in order. Who wrote them is said once for those that follow each other, and what
+ * comes after the first few waits behind one click. */
+function Statements({
+  items,
+  places,
+  first = 4,
+}: {
+  items: Written[];
+  places: Map<string, string>;
+  first?: number;
+}) {
+  if (items.length > first + 1) {
+    return (
+      <>
+        <Statements items={items.slice(0, first)} places={places} />
+        <Fold label={`Show ${items.length - first} more`}>
+          <div className="flex flex-col gap-4">
+            <Statements items={items.slice(first)} places={places} first={items.length} />
+          </div>
+        </Fold>
+      </>
+    );
+  }
+  const runs: Written[][] = [];
+  for (const item of items) {
+    const last = runs.at(-1);
+    if (last?.[0].author === item.author) last.push(item);
+    else runs.push([item]);
+  }
+  return runs.map((run) => (
+    <div key={run[0].text} className="flex flex-col items-start gap-3">
+      {run[0].author === "model" && (
+        <p className="rounded-md bg-ai-soft px-1.5 py-0.5 text-xs font-medium text-ai">Written by AI</p>
+      )}
+      <ul className="flex w-full flex-col">
+        {run.map((statement) => (
+          <Statement
+            key={statement.text}
+            data-testid="statement"
+            text={datesInWords(statement.text)}
+            label={statement.label}
+            confidence={statement.confidence}
+            byModel={false}
+          >
+            {[...new Set(statement.evidence)].map((id) => (
+              <Source key={id} id={id} places={places} />
+            ))}
+          </Statement>
+        ))}
+      </ul>
+    </div>
+  ));
+}
+
 export default async function CompanyReport({ params }: Props) {
   const { ticker } = await params;
   const [{ report, is_current }, company] = await Promise.all([
@@ -143,8 +200,9 @@ export default async function CompanyReport({ params }: Props) {
               <span className="rounded-md bg-ai-soft px-1.5 py-0.5 text-xs font-medium text-ai">
                 Written by AI
               </span>{" "}
-              cite the page they rest on. A fact is stated by a filing. An interpretation is a
-              reading no filing states. A hypothesis may prove wrong.
+              cite the page they are based on. A fact is stated by a filing. An interpretation is a
+              reading that no filing states. A hypothesis is a prediction and can prove wrong. The{" "}
+              <TextLink href="/guide">guide</TextLink> explains the terms.
             </p>
           </Notice>
           {report.sections.map((section) => (
@@ -162,22 +220,9 @@ export default async function CompanyReport({ params }: Props) {
                 </div>
               )}
               {section.statements.length > 0 && (
-                <ul className={cn("flex flex-col", section.tables.length > 0 && "border-t pt-5")}>
-                  {section.statements.map((statement) => (
-                    <Statement
-                      key={statement.text}
-                      data-testid="statement"
-                      text={datesInWords(statement.text)}
-                      label={statement.label}
-                      confidence={statement.confidence}
-                      byModel={statement.author === "model"}
-                    >
-                      {[...new Set(statement.evidence)].map((id) => (
-                        <Source key={id} id={id} places={places} />
-                      ))}
-                    </Statement>
-                  ))}
-                </ul>
+                <div className={cn("flex flex-col gap-4", section.tables.length > 0 && "border-t pt-5")}>
+                  <Statements items={section.statements} places={places} />
+                </div>
               )}
               {section.missing && (
                 <p className="text-muted-foreground">{datesInWords(section.missing)}</p>

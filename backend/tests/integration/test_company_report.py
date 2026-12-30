@@ -289,12 +289,14 @@ def test_a_contradicted_figure_is_withheld_with_all_that_uses_it(
 
     monkeypatch.setattr(report_module, "read_company", contradicted)
     text = bench.report(bench.evidence()).markdown
-    for name in ("Revenue", "Revenue growth (YoY)", "Gross margin", "Net margin"):
+    for name in ("Revenue", "Revenue growth, year over year", "Gross margin", "Net margin"):
         rows = [x for x in text.splitlines() if x.startswith(f"| {name} | ")]
         assert rows
         for row in rows:
             shown = [c.strip() for c in row.strip("|").split("|")][1:]
-            assert set(shown) - {"n/a"} <= {"REQUIRES REVIEW"} | {c for c in shown if c[0] == "X"}
+            assert set(shown) - {"\u2013"} <= {"REQUIRES REVIEW"} | {
+                c for c in shown if c[0] == "X"
+            }
     assert "Revenue was $" not in text
 
 

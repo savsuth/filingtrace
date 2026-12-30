@@ -10,17 +10,26 @@ test("overview shows persisted data and says it is synthetic", async ({ page }) 
   await expect(page.getByTestId("data-status")).toHaveText(
     "6 companies covered, from 40 filings.",
   );
-  await expect(page.getByText("2 filings from 2 of the 6 companies covered.")).toBeVisible();
+  await expect(page.getByText(/^Two of the six companies covered filed a report this week: /)).toBeVisible();
   // Guards the Tailwind CSS pipeline: `page-grid` must compile to a real style.
   await expect(page.locator("main")).toHaveCSS("display", "grid");
 });
 
+test("the latest filer's chart keeps its height in a quiet week", async ({ page }) => {
+  await page.goto("/");
+  // A week without reports leaves the summary beside the chart almost empty.
+  await page.getByTestId("claim").evaluateAll((claims) => claims.forEach((claim) => claim.remove()));
+
+  const chart = await page.getByLabel("Revenue by quarter").boundingBox();
+  expect(chart?.height).toBeGreaterThan(150);
+});
+
 test("a claim leads through its evidence to the filed facts", async ({ page }) => {
   await page.goto("/briefings");
-  await page.getByRole("link", { name: "Week of 14 Dec 2026" }).click();
+  await page.getByRole("link", { name: "Week of Dec 14, 2026" }).click();
   const claim = page
     .getByTestId("claim")
-    .filter({ hasText: "Operating margin fell 3.2 percentage points to 24.0%" })
+    .filter({ hasText: "operating margin fell 3.2 percentage points to 24.0%" })
     .first();
   await claim.getByRole("link").first().click();
 
@@ -33,9 +42,9 @@ test("a claim leads through its evidence to the filed facts", async ({ page }) =
   // And onwards: to the peers in the same quarter, and back to the sentence.
   await page.getByRole("link", { name: "compare with synthetic chips" }).click();
   await expect(page).toHaveURL(/metric=operating_margin&quarter=2026Q3/);
-  await expect(page.getByRole("heading", { name: /Operating margin, quarters nearest 2026Q3/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Operating margin, July to September 2026/ })).toBeVisible();
   await page.getByRole("link", { name: "24.0%" }).first().click();
-  await page.getByRole("link", { name: /Week of 14 Dec 2026, section 3/ }).first().click();
+  await page.getByRole("link", { name: /Week of Dec 14, 2026, section 3/ }).first().click();
   await expect(page).toHaveURL(/briefings\/2026-12-14#section-3/);
 });
 
@@ -87,9 +96,9 @@ test("simulated interpretations are labelled as such", async ({ page }) => {
 test("a briefing says what it rests on and what could change it", async ({ page }) => {
   await page.goto("/briefings/2026-12-14");
   await expect(page.getByRole("note").filter({ hasText: "Incomplete evidence." })).toContainText(
-    "1 stored report could not be used (ZELMS)",
+    "1 stored report could not be used (Elm Systems (synthetic))",
   );
-  await expect(page.getByRole("heading", { name: "What this briefing rests on" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What this briefing is based on" })).toBeVisible();
   await expect(page.getByText("matched to invented statements").first()).toBeVisible();
 });
 
@@ -107,7 +116,7 @@ test("a company page charts its metrics and names what is missing", async ({ pag
   await expect(growth.locator("svg path.recharts-line-curve")).toBeVisible();
   await growth.getByText("Values and evidence").click();
   await expect(growth.getByRole("table").getByRole("link", { name: "12.1%" })).toBeVisible();
-  await expect(growth.getByRole("link", { name: "input missing" }).first()).toBeVisible();
+  await expect(growth.getByTestId("missing").getByRole("link", { name: /^Q\d FY\d{4}$/ }).first()).toBeVisible();
 });
 
 test("the axis of a multiple is not in dollars", async ({ page }) => {
@@ -122,7 +131,7 @@ test("the quarterly history leads from a dollar figure to its filings", async ({
   await expect(page.getByTestId("performance").locator(".recharts-bar-rectangle").first()).toBeVisible();
 
   const flow = page.getByTestId("history").getByRole("row", { name: /^Operating cash flow/ });
-  await flow.getByRole("link").last().click();
+  await flow.getByRole("link").first().click(); // the newest quarter comes first
   await expect(page).toHaveURL(/evidence\/C\d+/); // a quarter that no filing states alone
   await expect(page.getByTestId("source-fact")).toHaveCount(2);
 });
@@ -130,11 +139,11 @@ test("the quarterly history leads from a dollar figure to its filings", async ({
 test("peers are compared on the chosen metric", async ({ page }) => {
   await page.goto("/peers");
   await page.getByLabel("Group").selectOption({ label: "Synthetic chips" });
-  await page.getByLabel("Metric").selectOption({ label: "Gross margin" });
+  await page.getByLabel("Measure").selectOption({ label: "Gross margin" });
   await page.getByRole("button", { name: "Compare" }).click();
 
   await expect(page).toHaveURL(/metric=gross_margin/);
-  await expect(page.getByRole("heading", { name: /Gross margin, quarters nearest 2026Q3/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Gross margin, July to September 2026/ })).toBeVisible();
   await expect(page.getByText("median 50.0%")).toBeVisible();
   await expect(page.locator(".recharts-bar-rectangle")).toHaveCount(3);
 });
@@ -142,11 +151,13 @@ test("peers are compared on the chosen metric", async ({ page }) => {
 test("the six companies are read side by side, with what cannot be compared", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("development").first()).toBeVisible();
-  await page.getByRole("link", { name: "Read the comparison" }).click();
+  await page.getByRole("link", { name: "See all findings" }).click();
 
   await expect(page.getByTestId("consolidated-status")).toContainText("6 of 6 companies have data");
   await expect(page.getByText("Measures differ").first()).toBeVisible();
   await expect(page.getByText("Not measured").first()).toBeVisible();
+  await page.getByRole("link", { name: "See all figures" }).click();
+  await expect(page).toHaveURL(/peers#measures/);
   const table = page.getByTestId("comparison-table");
   const grossMargin = table.getByRole("row", { name: /^Gross margin / });
   await expect(grossMargin.getByRole("cell", { name: "n/a" })).toHaveCount(1); // the bank
@@ -158,7 +169,7 @@ test("the six companies are read side by side, with what cannot be compared", as
 test("a bank's margin is shown with its limit and never ranked", async ({ page }) => {
   await page.goto("/peers?metric=net_margin");
 
-  await expect(page.getByText(/ZFIRB: .* Left out of the chart and the median\./)).toBeVisible();
+  await expect(page.getByText(/Fir Bank \(synthetic\): .* Left out of the chart and the median\./)).toBeVisible();
   await expect(page.locator(".recharts-yAxis")).not.toContainText("ZFIRB");
   await expect(page.getByTestId("peer-history").getByRole("row")).toHaveCount(7);
 });
@@ -177,13 +188,24 @@ test("hypotheses and coverage come from the database", async ({ page }) => {
   await page.goto("/hypotheses");
   await expect(page.getByTestId("hypothesis")).toHaveCount(6);
   const confirmed = page.getByTestId("hypothesis").filter({ hasText: "ZDOGW" });
-  await expect(confirmed.getByTestId("status")).toHaveText("confirmed");
+  await expect(confirmed.getByTestId("status")).toHaveText("Confirmed");
   await confirmed.getByText(/History, newest first/).click();
-  await expect(confirmed.getByTestId("hypothesis-event").first()).toContainText("confirmed");
+  await expect(confirmed.getByTestId("hypothesis-event").first()).toContainText("Confirmed");
   await expect(confirmed.getByRole("link", { name: /Evidence F/ }).first()).toBeVisible();
 
   await page.goto("/coverage");
   await expect(page.getByRole("row", { name: /Elm Systems/ }).first()).toContainText("11");
+});
+
+test("the guide explains every measure that the site shows", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "guide", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Guide", level: 1 })).toBeVisible();
+
+  const explained = await page.locator("#measures dt").allTextContents();
+  await page.goto("/peers");
+  const offered = await page.getByLabel("Measure").locator("option").allTextContents();
+  expect(explained.toSorted()).toEqual(offered.map((name) => name.trim()).toSorted());
 });
 
 test("an unknown address is a 404 page", async ({ page }) => {

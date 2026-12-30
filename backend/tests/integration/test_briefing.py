@@ -71,7 +71,7 @@ def test_the_same_week_and_content_is_published_once(computed: Pipeline) -> None
 def test_a_week_without_filings_says_so(computed: Pipeline) -> None:
     briefing = computed.briefing(date(2026, 7, 6))
 
-    assert "A quiet week: no covered company filed a report" in briefing.markdown
+    assert "None of the companies covered filed a report this week" in briefing.markdown
     assert briefing.markdown.count("Nothing new this week.") >= 5
     assert "] " in briefing.markdown.split("## 9. What to monitor next week")[1]
     # Nothing is retold: no figure of an earlier quarter comes back as news.
@@ -121,13 +121,15 @@ def test_the_briefing_says_what_it_rests_on(computed: Pipeline) -> None:
     computed.validate(computed.config_dir.parent / "filings")
     after = computed.briefing(WEEK)
 
-    assert "ZALDR, ZBRCH, ZCEDR, ZDOGW, ZELMS and ZFIRB: no figure was checked" in before.markdown
+    assert "and Fir Bank (synthetic): no figure was checked" in before.markdown
     assert after.revision == before.revision + 1  # a new conclusion is new content
     top, _, rest = after.markdown.partition("## 1.")
     assert "Incomplete evidence" in top
-    assert "1 stored report could not be used (ZELMS)" in top
-    basis = rest.partition("## What this briefing rests on")[2]
-    assert "Elm Systems (synthetic): the 10-Q for the period ended 2026-07-31 is not read" in basis
+    assert "1 stored report could not be used (Elm Systems (synthetic))" in top
+    basis = rest.partition("## What this briefing is based on")[2]
+    assert (
+        "Elm Systems (synthetic): the 10-Q for the period ended July 31, 2026 is not read" in basis
+    )
     assert "were left unread in 1 report: Birch Silicon (synthetic) 1." in basis
     assert "23 figures matched to invented statements" in basis
     assert "validated against" not in basis
@@ -135,6 +137,7 @@ def test_the_briefing_says_what_it_rests_on(computed: Pipeline) -> None:
 
 def test_quarters_companies_and_contradictions_are_disclosed() -> None:
     basis: dict[str, Any] = {
+        "names": {"BBB": "Birch"},
         "without_filings": ["AAA"],
         "unread": [],
         "partial": [],
@@ -144,12 +147,12 @@ def test_quarters_companies_and_contradictions_are_disclosed() -> None:
         ],
     }
     assert [w.split(".")[0] for w in warnings(basis)] == [
-        "Reports are missing between others already stored (BBB)",
-        "Printed statements contradict these figures: BBB net income",
+        "Reports are missing between others already stored (Birch)",
+        "Printed statements contradict these figures: Birch net income",
     ]
     assert describe(basis) == [
-        "BBB: no report is stored for Q2 FY2026.",
-        "BBB: 1 figure unresolved, because the printed statement differs (net income); "
+        "Birch: no report is stored for Q2 FY2026.",
+        "Birch: 1 figure unresolved, because the printed statement differs (net income); "
         "1 figure human reviewed.",
         "The peer groups also name 1 company without stored reports (AAA). "
         "No comparison includes them.",
@@ -168,9 +171,13 @@ def test_a_quarter_nobody_filed_is_named(fresh: Pipeline) -> None:
     fresh.compute()
 
     markdown = fresh.briefing(WEEK).markdown
-    assert "Reports are missing between others already stored (ZALDR)" in markdown
-    assert "ZALDR: no report is stored for Q2 FY2025." in markdown
-    assert "without stored reports (ZBRCH, ZCEDR, ZDOGW, ZELMS, ZFIRB)." in markdown
+    assert (
+        "Reports are missing between others already stored (Alder Devices (synthetic))" in markdown
+    )
+    assert "Alder Devices (synthetic): no report is stored for Q2 FY2025." in markdown
+    left_out = markdown.partition("without stored reports (")[2].partition("No comparison")[0]
+    for name in ("Birch Silicon", "Cedar", "Dogwood Software", "Elm Systems", "Fir Bank"):
+        assert name in left_out
 
 
 def test_a_week_starts_on_a_monday(computed: Pipeline) -> None:

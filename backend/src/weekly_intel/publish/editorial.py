@@ -46,7 +46,7 @@ _RULES = tuple(
             "promotional or dramatic",
         ),
         (r"\bin (?:thousands|millions|billions) of dollars\b", "put the unit with the amount"),
-        (rf"\b(?:{_MONTHS}) \d{{1,2}}, \d{{4}}|\b\d{{4}}-\d{{2}}-\d{{2}}\b", "write 5 March 2026"),
+        (rf"\b\d{{1,2}} (?:{_MONTHS}) \d{{4}}|\b\d{{4}}-\d{{2}}-\d{{2}}\b", "write March 5, 2026"),
         (r"\b(?:first|second|third|fourth) quarter of (?:the )?fiscal\b", "write Q3 FY2026"),
         (r"\bfiscal (?:year )?\d{4}\b", "write FY2026"),
     )

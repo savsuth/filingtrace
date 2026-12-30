@@ -2,7 +2,7 @@
 import Link from "next/link";
 
 import { QuarterBarChart } from "@/components/charts/quarter-bar-chart";
-import { Panel, shortAmount } from "@/components/page";
+import { Panel, shortAmount, withSign } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import type { Schemas } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
@@ -99,8 +99,7 @@ export function Snapshot({ figures, metrics }: { figures: Figures; metrics: Metr
             <dd className="text-xs text-ink-muted">
               {moved ? (
                 <>
-                  {moved.shown?.startsWith("-") ? "" : "+"}
-                  <Value point={moved} /> {note}
+                  <Value point={{ ...moved, shown: moved.shown && withSign(moved.shown) }} /> {note}
                 </>
               ) : (
                 !change && note
@@ -156,15 +155,14 @@ export function FinancialCharts({ figures }: { figures: Figures }) {
 }
 
 export function FinancialHistory({ figures }: { figures: Figures }) {
-  // The quarters of the income statement: a balance can also be known for an earlier day.
-  const quarters = figures.find((f) => f.key === "revenue")?.points.map((p) => p.quarter) ?? [];
+  // Newest first. The quarters of the income statement: a balance can also be known for an earlier day.
+  const quarters = figures.find((f) => f.key === "revenue")?.points.map((p) => p.quarter).toReversed() ?? [];
   if (quarters.length === 0) return null;
-  const latest = quarters.length - 1;
-  const cell = (index: number) => cn("text-right", index === latest && "bg-accent font-semibold");
+  const cell = (index: number) => cn("text-right", index === 0 && "bg-accent font-semibold");
   return (
     <Panel
       title="Quarterly history"
-      note="US dollars: B for billions, M for millions. Select any figure to see its source. A dash means no value is on record."
+      note="U.S. dollars, newest quarter first: B for billions, M for millions. Select any figure to see its source. A dash means no value is on record."
       id="history"
       data-testid="history"
     >
@@ -177,7 +175,7 @@ export function FinancialHistory({ figures }: { figures: Figures }) {
             {quarters.map((quarter, index) => (
               <TableHead
                 key={quarter}
-                className={cn(cell(index), "pt-2", index === latest && "rounded-t-md text-foreground")}
+                className={cn(cell(index), "pt-2", index === 0 && "rounded-t-md text-foreground")}
               >
                 {quarter}
               </TableHead>
@@ -208,7 +206,7 @@ export function FinancialHistory({ figures }: { figures: Figures }) {
                           <Value point={point} />
                         ) : (
                           <span aria-label="Not reported" className="text-muted-foreground">
-                            -
+                            {"\u2013"}
                           </span>
                         )}
                       </TableCell>

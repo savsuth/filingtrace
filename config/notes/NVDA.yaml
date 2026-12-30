@@ -87,7 +87,7 @@ notes:
   confidence: medium
 - section: 1
   label: fact
-  text: NVIDIA concluded that its disclosure controls were not effective at 25 October 2026 because of
+  text: NVIDIA concluded that its disclosure controls were not effective at October 25, 2026, because of
     material weaknesses in internal control over financial reporting. It states that these weaknesses
     did not cause a misstatement in its earlier financial statements or in those for Q3 FY2027.
   cites:
@@ -263,8 +263,8 @@ notes:
   confidence: high
 - section: 3
   label: fact
-  text: Diluted earnings per share were $1.76 for the quarter ended 25 January 2026, according to the
-    comparison printed in the following quarterly report. The table shows n/a for that quarter because
+  text: Diluted earnings per share were $1.76 for the quarter ended January 25, 2026, according to the
+    comparison printed in the following quarterly report. The table shows a dash for that quarter because
     the filed data contains no such fact, and quarterly earnings per share cannot be derived by subtraction.
   cites:
   - document: 10-Q Q1 FY2027
@@ -399,7 +399,7 @@ notes:
 - section: 5
   label: fact
   text: Non-marketable securities, which are mainly stakes in private companies, stood at $65.5 billion
-    at 25 October 2026, compared with $22.3 billion at 25 January 2026.
+    at October 25, 2026, compared with $22.3 billion at January 25, 2026.
   cites:
   - document: 10-Q Q3 FY2027
     page: 6
@@ -521,9 +521,9 @@ notes:
   confidence: high
 - section: 7
   label: fact
-  text: 'Supply and capacity commitments increased in every report: $50.3 billion at 26 October 2025,
-    $95.2 billion at 25 January 2026, $119 billion at 26 April 2026, $279 billion at 26 July 2026 and
-    $390 billion at 25 October 2026. The reports describe this item in different words, so the earlier
+  text: 'Supply and capacity commitments increased in every report: $50.3 billion at October 26, 2025;
+    $95.2 billion at January 25, 2026; $119 billion at April 26, 2026; $279 billion at July 26, 2026; and
+    $390 billion at October 25, 2026. The reports describe this item in different words, so the earlier
     amounts may not be fully comparable.'
   cites:
   - document: 10-Q Q3 FY2026
@@ -584,7 +584,7 @@ notes:
   label: fact
   text: In November 2026, the board of directors opened an independent investigation into Jen-Hsun Huang's
     relationship with a former executive of Megaspeed. After considering Huang's lack of candor, it accepted
-    Huang's resignation as Chief Executive Officer on 11 November and reinstated Huang on 22 November.
+    Huang's resignation as Chief Executive Officer on November 11 and reinstated Huang on November 22.
     The investigation is ongoing.
   cites:
   - document: 10-Q Q3 FY2027
@@ -598,7 +598,7 @@ notes:
   text: In December 2026, NVIDIA disclosed material weaknesses in internal control over financial reporting.
     It stated that management's conclusion in the FY2026 10-K that this control was effective, and the
     auditor's report on that control, should no longer be relied upon. The same applies to its conclusions
-    on disclosure controls in the 10-Qs for 26 April 2026 and 26 July 2026. The disclosure concerns the
+    on disclosure controls in the 10-Qs for April 26, 2026, and July 26, 2026. The disclosure concerns the
     controls, not the financial statements.
   cites:
   - document: 10-Q Q3 FY2027
@@ -634,7 +634,7 @@ notes:
     find: three direct customers represented 14%, 11%, and 11% of total revenue
 - section: 8
   label: fact
-  text: New U.S. export controls took effect on 19 November 2026. They add licensing requirements for
+  text: New U.S. export controls took effect on November 19, 2026. They add licensing requirements for
     certain transactions with overseas data centers that give specified foreign entities access to significant
     computing capacity.
   cites:
@@ -689,7 +689,7 @@ notes:
   label: interpretation
   lead: true
   text: The change in other non-operating income is one of classification, not of profit. The 10-Q for
-    25 October 2026 shows gains from equity securities on a separate line, so the remaining line is smaller.
+    October 25, 2026, shows gains from equity securities on a separate line, so the remaining line is smaller.
     Total other income for the first nine months of FY2026 is $4,964 million in both reports.
   cites:
   - document: 10-Q Q3 FY2026
@@ -704,7 +704,7 @@ notes:
   confidence: high
 - section: 9
   label: interpretation
-  text: The change in other noncurrent assets at 26 January 2025 also appears to be one of classification.
+  text: The change in other noncurrent assets at January 26, 2025, also appears to be one of classification.
     The FY2026 annual report lists $3,387 million of non-marketable equity securities on a separate line
     and $3,038 million of other assets, whereas the earlier quarterly report shows $6,425 million of other
     assets in total.
@@ -720,7 +720,7 @@ notes:
   label: fact
   text: NVIDIA changed how it reports revenue by market. In Q1 FY2027, it replaced the earlier end markets
     with Hyperscale, AI Clouds, Industrial, & Enterprise, and Edge Computing. In Q2 FY2027, it moved one
-    company to Hyperscale, which raised Hyperscale revenue for the quarter ended 26 April 2026 from $37.87
+    company to Hyperscale, which raised Hyperscale revenue for the quarter ended April 26, 2026, from $37.87
     billion to $43.05 billion.
   cites:
   - document: 10-Q Q1 FY2027

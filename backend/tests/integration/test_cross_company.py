@@ -124,12 +124,13 @@ def test_a_value_waits_for_the_last_filing_it_needs(computed: Pipeline) -> None:
 
 def test_the_companies_part_ways_and_every_side_is_named(computed: Pipeline) -> None:
     found = compared(computed)
+    names = {m.ticker: m.name for m in found.members}
 
     assert found.divergences
     for item in found.divergences:
         assert item.up
         assert item.down
-        assert all(m.ticker in item.text for m in (*item.up, *item.down))
+        assert all(names[m.ticker] in item.text for m in (*item.up, *item.down))
 
 
 def test_segments_carry_growth_but_no_profit_that_is_not_filed(computed: Pipeline) -> None:

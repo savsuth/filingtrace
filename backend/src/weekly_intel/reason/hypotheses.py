@@ -36,7 +36,8 @@ from sqlalchemy.sql import bindparam
 from weekly_intel.analyze.config import Key, Metric, MetricsConfig
 from weekly_intel.db.knowledge import knowledge_transaction
 from weekly_intel.db.vintage import published
-from weekly_intel.publish.format import count_of, format_value
+from weekly_intel.publish.format import count_of, format_beside, format_value
+from weekly_intel.publish.words import in_prose, possessive
 
 Judgment = Literal["supports", "contradicts", "neutral"]
 Confidence = Literal["low", "medium", "high"]
@@ -226,12 +227,45 @@ def _confidence(status: str, supporting: int, contradicting: int, conflicts: int
     return levels[max(0, level - (conflicts > 0))]
 
 
-def explained(explanation: str, metric: Metric | None) -> str:
-    """The stored sentence of an event. Those written before percentage points were named give
-    the difference of two percentages as a percentage."""
-    if metric is None or metric.shown_unit != "points":
-        return explanation
-    return explanation.replace("%", " percentage points")
+def limit(threshold: Decimal, unit: str) -> str:
+    return "zero" if threshold == 0 else format_value(threshold, unit)
+
+
+def _observed(
+    company: str, quarter: str, metric: Metric, value: Decimal, comparison: str, threshold: Decimal
+) -> str:
+    """One value beside its test, with enough digits to tell them apart."""
+    shown, held = format_beside(value, threshold, metric.shown_unit)
+    return (
+        f"{possessive(company)} {in_prose(metric.name)} was {shown} in {quarter}. The test is "
+        f"{comparison} {'zero' if threshold == 0 else held}."
+    )
+
+
+def explained(event: Mapping[str, Any], metric: Metric | None) -> str:
+    """What an event observed, worded from the value it judged. The stored sentence is kept as
+    it was written; where an event judged no value, it is all there is."""
+    if metric is None or event["value"] is None:
+        return event["explanation"]
+    test: Mapping[str, Any] = event["test"]
+    key = (event["metric_ticker"], event["metric_key"])
+    rule = next(
+        (
+            i
+            for i in test.get("indicators", ())
+            if event["kind"] == "indicator" and (i["ticker"] or event["ticker"], i["metric"]) == key
+        ),
+        test,
+    )
+    restated = " (restated)" if "(restated)" in event["explanation"] else ""
+    return _observed(
+        event["metric_company"],
+        f"Q{event['fiscal_quarter']} FY{event['fiscal_year']}{restated}",
+        metric,
+        event["value"],
+        rule["comparison"],
+        Decimal(rule["threshold"]),
+    )
 
 
 def bearing(
@@ -384,7 +418,7 @@ def _evidence(
         rows = connection.execute(
             text(
                 "SELECT m.id, m.company_id, m.value, m.value_low, m.value_high, p.end_date, "
-                "p.fiscal_year, p.fiscal_quarter, (SELECT min(f.accepted_at) FROM filing f "
+                "p.fiscal_year, p.fiscal_quarter, c.name, (SELECT min(f.accepted_at) FROM filing f "
                 "  JOIN fact_extraction e ON e.filing_id = f.id AND e.status = 'succeeded' "
                 "  AND e.ended_change_set_id IS NULL WHERE f.company_id = m.company_id "
                 "  AND (e.cover->>'end')::date = p.end_date) AS own_report FROM metric_value m "
@@ -404,7 +438,7 @@ def _evidence(
             continue
         dates = published(connection, rows[0][1])
         metric = metrics.metric(test.metric)
-        for identity, _, value, low, high, end, year, quarter, own_report in rows:
+        for identity, _, value, low, high, end, year, quarter, name, own_report in rows:
             first, current = dates[identity]
             judgment = judge(low, high, test.comparison, test.threshold)
             kind: Literal["test", "background", "indicator"] = "test"
@@ -424,9 +458,14 @@ def _evidence(
                     identity,
                     Observation(kind, judgment, end, f"{ticker}/{test.metric}"),
                     current,
-                    f"{ticker} Q{quarter} FY{year}: {metric.name} "
-                    f"{format_value(value, metric.shown_unit)}{restated}, test: {test.comparison} "
-                    f"{format_value(test.threshold, metric.shown_unit)}.",
+                    _observed(
+                        name,
+                        f"Q{quarter} FY{year}{restated}",
+                        metric,
+                        value,
+                        test.comparison,
+                        test.threshold,
+                    ),
                 )
             )
     return found

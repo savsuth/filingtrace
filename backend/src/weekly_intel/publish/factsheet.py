@@ -39,7 +39,8 @@ from weekly_intel.publish.trends import (
     quarter_label,
     shown,
 )
-from weekly_intel.reason.hypotheses import bearing, explained
+from weekly_intel.publish.words import day, filed, in_prose
+from weekly_intel.reason.hypotheses import bearing, explained, limit
 
 WEEK = timedelta(days=7)
 _AHEAD = timedelta(days=28)
@@ -138,6 +139,11 @@ def build_fact_sheet(
             )
         ).scalar_one(),
         "companies_with_data": len(values),
+        "names": dict(
+            connection.execute(
+                text("SELECT ticker, name FROM company WHERE enabled ORDER BY ticker")
+            ).all()
+        ),
         "later_filings": connection.execute(
             text(
                 "SELECT count(*) FROM filing f JOIN company c ON c.id = f.company_id "
@@ -169,7 +175,7 @@ def build_fact_sheet(
             config,
             {t: calendar_quarter(values[t], latest[t]) for t in reported},
         ),
-        "review": _review(connection, reported),
+        "review": _review(connection, config, reported),
         "upcoming": _upcoming(connection, week_start + WEEK),
         "comparison": _comparison(connection, comparison, config, values),
         "last_filing": _last_filing(connection, end),
@@ -326,9 +332,9 @@ def _restatements(
                     "name": filing["name"],
                     "form": filing["form"],
                     "concept": names[company_id, change.concept_id],
-                    "period": f"{since} to {period['end_date']}"
+                    "period": f"for {since} to {period['end_date']}"
                     if since
-                    else f"at {period['end_date']}",
+                    else f"as of {period['end_date']}",
                     "before": _millions(change.before.value),
                     "after": _millions(change.after.value),
                 }
@@ -408,8 +414,11 @@ def _provisional(connection: Connection) -> bool:
     )
 
 
-def _review(connection: Connection, reported: Sequence[str]) -> list[dict[str, Any]]:
+def _review(
+    connection: Connection, config: MetricsConfig, reported: Sequence[str]
+) -> list[dict[str, Any]]:
     """Inputs that code refused to use, for the companies that reported this week."""
+    names = {c.key: c.name for c in config.canonical_concepts}
     rows = _rows(
         connection,
         "SELECT c.ticker, k.key, v.reason, p.fiscal_year, p.fiscal_quarter "
@@ -424,6 +433,7 @@ def _review(connection: Connection, reported: Sequence[str]) -> list[dict[str, A
         {
             "ticker": r["ticker"],
             "concept": r["key"],
+            "name": names[r["key"]],
             "quarter": quarter_label((r["fiscal_year"], r["fiscal_quarter"])),
             "reason": r["reason"],
         }
@@ -471,8 +481,8 @@ def next_report(connection: Connection, ticker: str) -> tuple[str, str] | None:
         return None
     due: date = rows[0]["due"]
     return (
-        f"{rows[0]['name']} is estimated to file its next {rows[0]['form']} around {due.day} "
-        f"{due:%B %Y}, 52 weeks after last year's. This is not an announced date.",
+        f"{rows[0]['name']} is likely to file its next {filed(rows[0]['form'])} around "
+        f"{day(due)}, 52 weeks after last year's. This is an estimate, not an announced date.",
         f"F{rows[0]['id']}",
     )
 
@@ -486,12 +496,15 @@ def hypothesis_states(
     rows = _rows(
         connection,
         "SELECT h.id AS hypothesis, h.slug, h.statement, h.test, h.identified_on, "
-        "h.resolve_by, c.ticker, e.id, e.kind, e.to_status, e.judgment, e.explanation, "
+        "h.resolve_by, c.ticker, c.name AS company, e.id, e.kind, e.to_status, e.judgment, "
+        "e.explanation, "
         "e.reason, e.confidence, e.supporting, e.contradicting, e.neutral, e.observed_at, "
-        "e.id AS event_id, m.metric_key, o.ticker AS metric_ticker "
+        "e.id AS event_id, m.metric_key, m.value, o.ticker AS metric_ticker, "
+        "o.name AS metric_company, p.fiscal_year, p.fiscal_quarter "
         "FROM hypothesis h JOIN company c ON c.id = h.company_id "
         "JOIN hypothesis_event e ON e.hypothesis_id = h.id "
         "LEFT JOIN metric_value m ON m.id = e.metric_value_id "
+        "LEFT JOIN fiscal_period p ON p.id = m.period_id "
         "LEFT JOIN company o ON o.id = m.company_id WHERE e.observed_at < :end "
         "AND h.identified_on < (:end AT TIME ZONE 'UTC')::date ORDER BY h.id, e.id",
         end=end,
@@ -499,7 +512,7 @@ def hypothesis_states(
     by_hypothesis: dict[int, list[Row]] = {}
     measures = {m.key: m for m in config.metrics}
     for row in rows:
-        said = explained(row["explanation"], measures.get(row["metric_key"]))
+        said = explained(row, measures.get(row["metric_key"]))
         by_hypothesis.setdefault(row["hypothesis"], []).append({**row, "explanation": said})
     found: list[dict[str, Any]] = []
     for events in by_hypothesis.values():
@@ -518,6 +531,7 @@ def hypothesis_states(
                 "evidence": f"H{now['id']}",
                 "slug": now["slug"],
                 "ticker": now["ticker"],
+                "company": now["company"],
                 "statement": now["statement"],
                 "status": now["to_status"],
                 "status_before": before["to_status"] if before else None,
@@ -530,8 +544,8 @@ def hypothesis_states(
                 "neutral": now["neutral"],
                 "identified_on": now["identified_on"].isoformat(),
                 "resolve_by": now["resolve_by"].isoformat(),
-                "test": f"{metric.name} {test['comparison']} "
-                f"{format_value(Decimal(test['threshold']), metric.shown_unit)}",
+                "test": f"{in_prose(metric.name)} {test['comparison']} "
+                f"{limit(Decimal(test['threshold']), metric.shown_unit)}",
                 "confirm_after": test["resolution"]["confirm_after"],
                 "reject_after": test["resolution"]["reject_after"],
                 "for": for_it,

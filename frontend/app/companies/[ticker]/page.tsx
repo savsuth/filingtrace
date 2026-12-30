@@ -8,7 +8,9 @@ import { FinancialCharts, FinancialHistory, Snapshot } from "@/components/financ
 import { SectionNav } from "@/components/nav";
 import {
   CHECKS,
+  EXTRACTION,
   EvidenceLink,
+  Fold,
   PageHeader,
   Panel,
   PointValue,
@@ -20,10 +22,14 @@ import {
   formulaInWords,
   groupInWords,
   nameInWords,
+  reasonInWords,
   shortAmount,
+  stateLabel,
+  withSign,
 } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { type Schemas, apiGet, apiGetOr404, apiGetOrNull } from "@/lib/api/client";
+import { FIGURES, MEASURES } from "@/lib/glossary";
 import { cn } from "@/lib/utils";
 
 type Props = PageProps<"/companies/[ticker]">;
@@ -42,6 +48,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 function Series({ series }: { series: Schemas["MetricSeries"] }) {
   const latest = series.points.at(-1);
+  const newest = series.points.toReversed();
+  const missing = Map.groupBy(
+    newest.filter((point) => point.shown === null),
+    (point) => (point.reason ? reasonInWords(point.reason) : stateLabel(point.state)),
+  );
   return (
     <div data-testid="metric" id={series.metric.key} className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3 @2xl:min-h-11">
@@ -52,6 +63,9 @@ function Series({ series }: { series: Schemas["MetricSeries"] }) {
           </p>
         )}
       </div>
+      {MEASURES[series.metric.key] && (
+        <p className="text-sm text-muted-foreground">{MEASURES[series.metric.key]}</p>
+      )}
       {series.points.some((point) => point.value !== null) && (
         <MetricLineChart metric={series.metric} points={series.points} />
       )}
@@ -64,84 +78,153 @@ function Series({ series }: { series: Schemas["MetricSeries"] }) {
         </p>
         <Table>
           <tbody>
-            {series.points.toReversed().map((point) => (
+            {newest.filter((point) => point.shown !== null).map((point) => (
               <TableRow key={point.evidence_id}>
                 <TableCell className="pl-0 whitespace-nowrap">{point.quarter}</TableCell>
                 <TableCell className="whitespace-nowrap">
                   <PointValue point={point} />
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
-                  {point.reason && formulaInWords(point.reason)}
+                  {point.reason && reasonInWords(point.reason)}
                 </TableCell>
               </TableRow>
             ))}
           </tbody>
         </Table>
+        {missing.size > 0 && (
+          <div data-testid="missing" className="flex flex-col gap-1.5 pt-3 text-xs text-muted-foreground">
+            <p className="font-medium">Not available</p>
+            {[...missing].map(([reason, points]) => (
+              <p key={reason}>
+                {points.map((point, index) => (
+                  <span key={point.evidence_id}>
+                    {index > 0 && ", "}
+                    <TextLink href={`/evidence/${point.evidence_id}`}>{point.quarter}</TextLink>
+                  </span>
+                ))}
+                . {reason}
+              </p>
+            ))}
+          </div>
+        )}
       </details>
     </div>
   );
 }
 
+function SegmentTable({ report }: { report: Schemas["SegmentReport"] }) {
+  return (
+    <Table>
+      <thead>
+        <TableRow>
+          <TableHead className="pl-0">Segment</TableHead>
+          <TableHead>Revenue</TableHead>
+          <TableHead>Growth, year over year</TableHead>
+          <TableHead>Operating income</TableHead>
+          <TableHead>Operating margin</TableHead>
+          <TableHead>Evidence</TableHead>
+        </TableRow>
+      </thead>
+      <tbody>
+        {report.segments.map((segment) => (
+          <TableRow key={segment.segment}>
+            <TableCell className="pl-0">{segment.name}</TableCell>
+            <TableCell className="tabular-nums">{segment.shown_revenue}</TableCell>
+            <TableCell className="tabular-nums">{segment.shown_growth ? withSign(segment.shown_growth) : "\u2013"}</TableCell>
+            <TableCell className="tabular-nums">{segment.shown_operating_income ?? "\u2013"}</TableCell>
+            <TableCell className="tabular-nums">{segment.shown_margin ?? "\u2013"}</TableCell>
+            <TableCell className="flex gap-1">
+              {segment.evidence.map((id) => (
+                <EvidenceLink key={id} id={id} />
+              ))}
+            </TableCell>
+          </TableRow>
+        ))}
+      </tbody>
+    </Table>
+  );
+}
+
+function SegmentPeriod({ report }: { report: Schemas["SegmentReport"] }) {
+  return (
+    <>
+      {report.filing.form}, {formatDate(report.period_start)} to {formatDate(report.period_end)}{" "}
+      <EvidenceLink id={report.filing.evidence_id} />
+    </>
+  );
+}
+
 /** Growth by segment, one report at a time: both years are the same filing's own figures. */
 function Segments({ reports }: { reports: Schemas["SegmentReport"][] }) {
-  if (reports.length === 0) return null;
+  const [latest, ...earlier] = reports;
+  if (!latest) return null;
+  const withheld = Map.groupBy(
+    earlier.filter((report) => report.withheld),
+    (report) => report.withheld,
+  );
   return (
-    <Panel title="Segments" id="segments" data-testid="segments">
-      {reports.map((report, index) => (
-        <details key={report.filing.evidence_id} open={index === 0}>
-          <summary className="cursor-pointer pb-3 text-sm">
-            {report.filing.form}, {formatDate(report.period_start)} to{" "}
-            {formatDate(report.period_end)}{" "}
-            <EvidenceLink id={report.filing.evidence_id} />
-          </summary>
-          {report.withheld ? (
-            <p className="text-sm">
-              <Tag>Withheld</Tag>{" "}
-              <span className="inline-block first-letter:uppercase">{report.withheld}.</span>
-            </p>
-          ) : (
-            <Table>
-              <thead>
-                <TableRow>
-                  <TableHead className="pl-0">Segment</TableHead>
-                  <TableHead>Revenue</TableHead>
-                  <TableHead>Year over year</TableHead>
-                  <TableHead>Operating income</TableHead>
-                  <TableHead>Operating margin</TableHead>
-                  <TableHead>Evidence</TableHead>
-                </TableRow>
-              </thead>
-              <tbody>
-                {report.segments.map((segment) => (
-                  <TableRow key={segment.segment}>
-                    <TableCell className="pl-0">{segment.name}</TableCell>
-                    <TableCell className="tabular-nums">{segment.shown_revenue}</TableCell>
-                    <TableCell className="tabular-nums">{segment.shown_growth ?? "Not available"}</TableCell>
-                    <TableCell className="tabular-nums">{segment.shown_operating_income ?? "Not reported"}</TableCell>
-                    <TableCell className="tabular-nums">{segment.shown_margin ?? "Not reported"}</TableCell>
-                    <TableCell className="flex gap-1">
-                      {segment.evidence.map((id) => (
-                        <EvidenceLink key={id} id={id} />
-                      ))}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </details>
-      ))}
+    <Panel
+      title="Segments"
+      id="segments"
+      data-testid="segments"
+      note="Parts of the business, as the company defines them. A dash means the filing does not give the figure."
+    >
+      <p className="text-sm">
+        <SegmentPeriod report={latest} />
+      </p>
+      {latest.withheld ? <Withheld reason={latest.withheld} /> : <SegmentTable report={latest} />}
+      {earlier.length > 0 && (
+        <Fold label={`Earlier reports (${earlier.length})`}>
+          <div className="flex flex-col gap-4">
+            {earlier
+              .filter((report) => !report.withheld)
+              .map((report) => (
+                <details key={report.filing.evidence_id}>
+                  <summary className="cursor-pointer pb-3 text-sm">
+                    <SegmentPeriod report={report} />
+                  </summary>
+                  <SegmentTable report={report} />
+                </details>
+              ))}
+            {[...withheld].map(([reason, found]) => (
+              <div key={reason} className="flex flex-col gap-1.5">
+                <Withheld reason={reason!} />
+                <ul className="flex flex-col gap-1.5 text-sm text-muted-foreground">
+                  {found.map((report) => (
+                    <li key={report.filing.evidence_id}>
+                      <SegmentPeriod report={report} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Fold>
+      )}
     </Panel>
   );
 }
 
-function Validation({ report }: { report: Schemas["ValidationReport"] }) {
+function Withheld({ reason }: { reason: string }) {
+  return (
+    <p className="text-sm">
+      <Tag>Not shown</Tag> <span className="inline-block first-letter:uppercase">{reason}.</span>
+    </p>
+  );
+}
+
+function Validation({ report, names }: { report: Schemas["ValidationReport"]; names: Map<string, string> }) {
   const checked = report.figures.filter((figure) => figure.applies);
   const counts = Object.entries(CHECKS)
     .map(([key, name]) => [name, checked.filter((figure) => figure.check === key).length] as const)
     .filter(([, count]) => count > 0);
+  // One row for all figures with the same result and the same explanation.
+  const results = Map.groupBy(report.figures, (figure) =>
+    [figure.applies, figure.check, figure.compared === 0 || !figure.applies ? figure.reason : ""].join("/"),
+  );
   return (
-    <Panel title="Comparison with filings" id="validation" data-testid="validation">
+    <Panel title="How far the figures were checked"
+      note="The stored figures are compared with the numbers printed in the filings." id="validation" data-testid="validation">
       {report.figures.length === 0 ? (
         <p>No figures have been compared with printed statements yet.</p>
       ) : (
@@ -152,16 +235,25 @@ function Validation({ report }: { report: Schemas["ValidationReport"] }) {
           </summary>
           <Table>
             <tbody>
-              {report.figures.map((figure) => (
-                <TableRow key={figure.figure}>
+              {[...results].map(([key, found]) => (
+                <TableRow key={key}>
                   <TableCell className="pl-0">
-                    {nameInWords(figure.figure.replaceAll("_", " "))}
+                    <ValidationTag validation={found[0]} />
                   </TableCell>
-                  <TableCell>
-                    <ValidationTag validation={figure} />
-                  </TableCell>
-                  <TableCell className="text-xs whitespace-normal text-muted-foreground">
-                    {validationReason(figure)}
+                  <TableCell className="whitespace-normal">
+                    <ul className="flex flex-col gap-1">
+                      {found.map((figure) => (
+                        <li key={figure.figure}>
+                          {names.get(figure.figure) ?? FIGURES[figure.figure]?.[0] ?? nameInWords(figure.figure.replaceAll("_", " "))}
+                          {figure.applies && figure.compared > 0 && (
+                            <span className="text-muted-foreground">: {validationReason(figure)}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    {(found[0].compared === 0 || !found[0].applies) && (
+                      <p className="pt-1 text-xs text-muted-foreground">{validationReason(found[0])}</p>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -217,7 +309,7 @@ export default async function Company({ params }: Props) {
         {company.latest_quarter
           ? `Latest quarter: ${company.latest_quarter}`
           : "Not covered: no filing of this company is stored"}
-        {company.peer_groups.length > 0 && ". Peers: "}
+        {company.peer_groups.length > 0 && ". Compared with: "}
         {company.peer_groups.map((group, index) => (
           <span key={group}>
             {index > 0 && ", "}
@@ -235,7 +327,7 @@ export default async function Company({ params }: Props) {
               ...shown,
               ...(risks.length > 0 ? ([["risks", "Risks"]] as [string, string][]) : []),
               ...(segments.length > 0 ? ([["segments", "Segments"]] as [string, string][]) : []),
-              ["validation", "Comparison"],
+              ["validation", "Checks"],
               ["filings", "Filings"],
             ]}
           />
@@ -261,12 +353,17 @@ export default async function Company({ params }: Props) {
         );
       })}
       {risks.length > 0 && (
-        <Panel title="Risks in the figures" id="risks">
+        <Panel title="Risks in the figures" id="risks" note="Figures that pull against each other in the newest quarter.">
           <Risks items={risks} />
         </Panel>
       )}
       <Segments reports={segments} />
-      {company.filing_list.length > 0 && <Validation report={validation} />}
+      {company.filing_list.length > 0 && (
+        <Validation
+          report={validation}
+          names={new Map(metrics.map(({ metric }) => [metric.key, metric.name]))}
+        />
+      )}
       <Panel title="Filings" id="filings">
         {company.filing_list.length === 0 ? (
           <p>No filings have been collected, so there are no figures to show.</p>
@@ -275,9 +372,9 @@ export default async function Company({ params }: Props) {
             <thead>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-0">Form</TableHead>
-                <TableHead>Period end</TableHead>
-                <TableHead>Accepted by SEC</TableHead>
-                <TableHead>Data extraction</TableHead>
+                <TableHead>Period ended</TableHead>
+                <TableHead>Filed</TableHead>
+                <TableHead>Figures read</TableHead>
                 <TableHead>Evidence</TableHead>
               </TableRow>
             </thead>
@@ -288,7 +385,7 @@ export default async function Company({ params }: Props) {
                   <TableCell>{filing.period_end ? formatDate(filing.period_end) : ""}</TableCell>
                   <TableCell>{formatDate(filing.accepted_at)}</TableCell>
                   <TableCell>
-                    <span className="inline-block first-letter:uppercase">{filing.extraction}</span>
+                    {EXTRACTION[filing.extraction]}
                   </TableCell>
                   <TableCell>
                     <EvidenceLink id={filing.evidence_id} />

@@ -180,7 +180,9 @@ def test_a_hypothesis_without_a_fair_test_is_refused(changes: dict[str, Any]) ->
         ("-0.0004", "ratio", "0.0%"),
         ("-0.051", "ratio", "-5.1%"),
         ("1456000000", "USD", "$1.5 billion"),
-        ("-999000000", "USD", "-$999.0 million"),
+        ("999500000", "USD", "$999.5 million"),
+        ("2780800000000", "USD", "$2.78 trillion"),
+        ("-999000000", "USD", "-$999 million"),
         ("1.849", "multiple", "1.8x"),
         ("2450000000", "shares", "2.4 billion shares"),
         ("0.6712", "points", "67.1 percentage points"),
@@ -202,12 +204,59 @@ def test_the_difference_of_two_rates_is_shown_in_percentage_points() -> None:
 
     assert (gap.unit, gap.shown_unit) == ("ratio", "points")  # stored as before
     assert growth.shown_unit == "ratio"
-    old = "Capex growth less revenue growth (YoY) 84.2% in Q1 FY2027, test > 0.0%."
-    assert explained(old, gap) == (
-        "Capex growth less revenue growth (YoY) 84.2 percentage points in Q1 FY2027, "
-        "test > 0.0 percentage points."
+    event = judged("capex_growth_gap_yoy", "0.842", {"comparison": "above", "threshold": "0"})
+    assert explained(event, gap) == (
+        "Alder's capital expenditure growth minus revenue growth was 84.2 percentage points in "
+        "Q1 FY2027. The test is above zero."
     )
-    assert explained(old, growth) == old
+
+
+def judged(key: str, value: str | None, test: dict[str, Any], **event: Any) -> dict[str, Any]:
+    return {
+        "metric_key": key,
+        "metric_ticker": "A",
+        "metric_company": "Alder",
+        "ticker": "A",
+        "kind": "test",
+        "value": None if value is None else Decimal(value),
+        "fiscal_year": 2027,
+        "fiscal_quarter": 1,
+        "explanation": "As it was stored.",
+        "test": test,
+        **event,
+    }
+
+
+def test_a_value_and_its_limit_never_look_the_same_unless_they_are() -> None:
+    metric = load_metrics(REPO_DIR / "config").metric("cash_conversion_ttm")
+    test = {"comparison": "below", "threshold": "0.80"}
+
+    assert "was 0.84x in Q1 FY2027. The test is below 0.80x." in explained(
+        judged(metric.key, "0.841", test), metric
+    )
+    assert "was 0.796x in Q1 FY2027. The test is below 0.800x." in explained(
+        judged(metric.key, "0.7961", test), metric
+    )
+    assert "was 0.8x in Q1 FY2027. The test is below 0.8x." in explained(
+        judged(metric.key, "0.80", test), metric
+    )
+
+
+def test_an_observation_is_worded_from_the_value_and_the_rule_it_was_judged_by() -> None:
+    metric = load_metrics(REPO_DIR / "config").metric("gross_margin")
+    indicator = {
+        "ticker": None,
+        "metric": "gross_margin",
+        "comparison": "above",
+        "threshold": "0.5",
+    }
+    test = {"comparison": "below", "threshold": "0.1", "indicators": [indicator]}
+    event = judged("gross_margin", "0.61", test, kind="indicator", explanation="61% (restated)")
+
+    assert explained(event, metric) == (
+        "Alder's gross margin was 61.0% in Q1 FY2027 (restated). The test is above 50.0%."
+    )
+    assert explained(judged("gross_margin", None, test), metric) == "As it was stored."
 
 
 @pytest.mark.parametrize(

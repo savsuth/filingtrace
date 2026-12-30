@@ -21,10 +21,11 @@ from weekly_intel.publish.basis import describe, warnings
 from weekly_intel.publish.claims import Statement, outline, write_statements
 from weekly_intel.publish.factsheet import build_fact_sheet
 from weekly_intel.publish.format import count_of
+from weekly_intel.publish.words import span
 from weekly_intel.reason.synthesis import synthesize
 
-BRIEFING_VERSION = "briefing/8"
-BASIS_TITLE = "What this briefing rests on"
+BRIEFING_VERSION = "briefing/10"
+BASIS_TITLE = "What this briefing is based on"
 _EVIDENCE = {"M": "metric_value_id", "F": "filing_id", "H": "hypothesis_event_id", "X": "fact_id"}
 
 
@@ -158,7 +159,7 @@ def render_markdown(
     dropped: int,
     simulated: bool,
 ) -> str:
-    lines = [f"# Weekly briefing, {sheet['week_start']} to {sheet['week_end']}", ""]
+    lines = [f"# Weekly briefing, {span(sheet['week_start'], sheet['week_end'])}", ""]
     if sheet["is_synthetic"]:
         lines += [
             "> **SYNTHETIC DATA.** Invented companies and invented numbers. Not research.",
@@ -172,8 +173,8 @@ def render_markdown(
         ]
     if sheet["is_provisional"]:
         lines += [
-            "> **Provisional.** Some rules for reading filings are still under review, or the "
-            "software build is not a verified release.",
+            "> **Provisional.** The rules for reading filings are still under review, or this "
+            "version of the software has not been formally released. Figures may change.",
             "",
         ]
     for warning in warnings(sheet["basis"]):
@@ -192,7 +193,9 @@ def render_markdown(
     lines += [
         "",
         "Labels: a fact is stated by a filing, a calculated value is computed by code from filed "
-        "values, and an interpretation or hypothesis is a model's reading that no filing states.",
+        "values, and an interpretation or hypothesis is a reading that no filing states. A "
+        "period such as July to September 2026 stands for each company's fiscal quarter closest to "
+        "it.",
         "",
         "---",
         "",

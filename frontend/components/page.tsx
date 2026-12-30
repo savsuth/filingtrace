@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { Engraving } from "@/components/engraving";
 import type { Schemas } from "@/lib/api/client";
+import { FIGURES } from "@/lib/glossary";
 import { cn } from "@/lib/utils";
 
 /** The ink band that opens every page. `below` sits in it, under the title. */
@@ -120,9 +121,27 @@ export function Tag({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** The rest of a long list, one click away. */
+export function Fold({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <details className="group/fold">
+      <summary className="cursor-pointer text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
+        {label}
+      </summary>
+      <div className="pt-4">{children}</div>
+    </details>
+  );
+}
+
+export const EXTRACTION: Record<Schemas["Filing"]["extraction"], string> = {
+  succeeded: "Yes",
+  failed: "No, the file could not be read",
+  "not extracted": "Not yet",
+};
+
 const STATES: Record<string, string> = {
-  missing_input: "Input missing",
-  needs_review: "Needs review",
+  missing_input: "Not available",
+  needs_review: "Under review",
   not_meaningful: "Not meaningful",
   not_applicable: "Not applicable",
   not_reported: "Not reported",
@@ -134,11 +153,11 @@ export function stateLabel(state: string) {
 
 /** A metric's value linked to its evidence, or why there is none. Never a blank or a zero. */
 export function PointValue({ point }: { point: Schemas["MetricPoint"] | null }) {
-  if (point === null) return <span className="text-muted-foreground">No data</span>;
+  if (point === null) return <span aria-label="No data" className="text-muted-foreground">{"\u2013"}</span>;
   return (
     <Link
       href={`/evidence/${point.evidence_id}`}
-      title={point.reason ?? undefined}
+      title={point.reason ? reasonInWords(point.reason) : undefined}
       className={
         point.shown === null
           ? "text-muted-foreground underline decoration-dotted underline-offset-4"
@@ -252,26 +271,47 @@ export function Details({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Any date in a text as the pages write it: "2026-10-25" as "25 Oct 2026". */
+/** Any date in a text written out: "2026-10-25" as "October 25, 2026". */
 export function datesInWords(text: string) {
-  return text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, formatDate);
+  return text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (iso) => dateAs(iso, "long"));
+}
+
+/** The calendar months of a period: "2026Q3" as "July to September 2026". */
+export function monthsOf(quarter: string) {
+  const [year, number] = quarter.split("Q");
+  const months = ["January to March", "April to June", "July to September", "October to December"];
+  return `${months[Number(number) - 1]} ${year}`;
+}
+
+/** The same for the head of a column: "Jul\u2013Sep 2026". */
+export function monthsInShort(quarter: string) {
+  const [year, number] = quarter.split("Q");
+  return `${["Jan\u2013Mar", "Apr\u2013Jun", "Jul\u2013Sep", "Oct\u2013Dec"][Number(number) - 1]} ${year}`;
+}
+
+/** A change with its direction: "12.1%" as "+12.1%". */
+export function withSign(shown: string) {
+  return /^-|^0(\.0+)?%$/.test(shown) ? shown : `+${shown}`;
 }
 
 /** For tables: "$115.8 billion" as "$115.8B", "3.7 percentage points" as "3.7 pp". Only the
  * words change, never the number. */
 export function shortAmount(shown: string) {
-  return shown.replace(" billion", "B").replace(" million", "M").replace(" percentage points", " pp");
+  return shown.replace(" trillion", "T").replace(" billion", "B").replace(" million", "M").replace(" percentage points", " pp");
 }
 
-/** British dates, with every month in three letters: "30 Sep 2026", not "30 Sept 2026". */
-export function formatDate(iso: string) {
-  const day = new Date(iso).toLocaleDateString("en-GB", {
+function dateAs(iso: string, month: "short" | "long") {
+  return new Date(iso).toLocaleDateString("en-US", {
     day: "numeric",
-    month: "short",
+    month,
     year: "numeric",
     timeZone: "UTC",
   });
-  return day.replace("Sept", "Sep");
+}
+
+/** "Oct 25, 2026" */
+export function formatDate(iso: string) {
+  return dateAs(iso, "short");
 }
 
 /** A peer group's key in words: "it_services_networking" as "IT services networking". */
@@ -288,13 +328,38 @@ const EARLIER: Record<string, string> = {
   12: "three years earlier",
 };
 
+/** A figure's key as it reads within a sentence: "eps_diluted" as "diluted earnings per share". */
+function figureInWords(key: string) {
+  const name = FIGURES[key]?.[0] ?? key.replaceAll("_", " ");
+  return name.charAt(0).toLowerCase() + name.slice(1);
+}
+
 /** "revenue / revenue[-4] - 1" in words. */
 export function formulaInWords(formula: string) {
   return formula
+    .replace(/[a-z]+(_[a-z]+)*/g, figureInWords)
     .replace(/\[-(\d+)\]/g, (_, back) => ` ${EARLIER[back] ?? `${back} quarters earlier`}`)
-    .replaceAll("_", " ")
     .replaceAll(" / ", " \u00f7 ")
     .replaceAll(" - ", " \u2212 ");
+}
+
+const INPUTS: Record<string, string> = {
+  "no filing": "no filing on record",
+  not_reported: "not reported",
+  not_applicable: "not applicable",
+  needs_review: "under review",
+  failed: "could not be read",
+  pending: "not read yet",
+};
+
+/** Why a measure has no value: "missing: revenue[-4] (no filing)" in words. */
+export function reasonInWords(reason: string) {
+  if (!reason.startsWith("missing: ")) return reason.charAt(0).toUpperCase() + reason.slice(1);
+  const inputs = [...reason.matchAll(/([a-z_]+)(?:\[-(\d+)\])? \(([^)]+)\)/g)].map(
+    ([, key, back, state]) =>
+      `${figureInWords(key)}${back ? ` ${EARLIER[back] ?? `${back} quarters earlier`}` : ""} (${INPUTS[state] ?? state.replaceAll("_", " ")})`,
+  );
+  return `Missing: ${inputs.join(", ")}.`;
 }
 
 /** "us-gaap:EarningsPerShareDiluted" or "ComputeAndNetworkingSegment", as filed, in words. */
@@ -347,7 +412,18 @@ export function Statement({
   );
 }
 
-export function ClaimList({ claims }: { claims: Schemas["Claim"][] }) {
+/** Statements in order. After the first few, the rest wait behind one click. */
+export function ClaimList({ claims, first = claims.length }: { claims: Schemas["Claim"][]; first?: number }) {
+  if (claims.length > first + 1) {
+    return (
+      <>
+        <ClaimList claims={claims.slice(0, first)} />
+        <Fold label={`Show ${claims.length - first} more`}>
+          <ClaimList claims={claims.slice(first)} />
+        </Fold>
+      </>
+    );
+  }
   return (
     <ul className="flex flex-col">
       {claims.map((claim) => (

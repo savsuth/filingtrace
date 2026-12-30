@@ -2,13 +2,30 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from weekly_intel.publish.crosscompany import in_a_row, signed
 from weekly_intel.publish.format import count_of, joined
+from weekly_intel.publish.words import (
+    amounts,
+    basis,
+    beside,
+    clause,
+    day,
+    days_in_words,
+    filed,
+    in_a_row,
+    in_prose,
+    months,
+    number,
+    possessive,
+    sentence,
+    span,
+    status,
+)
 
 SECTIONS = {
     1: "Executive summary",
@@ -23,17 +40,18 @@ SECTIONS = {
 }
 # What an empty section says. "Nothing" and "not looked at" must never read the same.
 EMPTY = {
-    1: "No filings were accepted this week.",
-    2: "No filings were accepted this week.",
-    3: "No company with readable results reported this week.",
-    4: "No two companies have comparable values for the quarter reported this week.",
-    5: "No move was shared by two thirds of the comparable members of a group that reported.",
-    6: "Every filing of the week was read, no input or metric is missing or in doubt, and no "
-    "figures of a company that reported pull against each other.",
-    7: "No hypothesis was being tracked by the end of this week.",
+    1: "No company filed a report this week.",
+    2: "No company filed a report this week.",
+    3: "No company filed a report with readable figures this week.",
+    4: "No two companies have comparable figures for the quarter reported this week.",
+    5: "No change was shared by at least two thirds of the companies that can be compared.",
+    6: "Every report of the week was read, no figure is missing or in doubt, and no figures of a "
+    "company that reported pull against each other.",
+    7: "No hypothesis had been written by the end of this week. Any written since are on the "
+    "Hypotheses page.",
     8: "Nothing reported this week contradicts the statements above.",
     9: "No report is expected in the next four weeks, judging by last year's dates, and no "
-    "tracked hypothesis is open.",
+    "hypothesis was open at the end of this week.",
 }
 # A week without filings changes nothing, and says so once.
 EMPTY_IN_A_QUIET_WEEK = {
@@ -99,31 +117,7 @@ class Statement:
     author: Literal["code", "model"] = "code"
 
 
-def _day(iso: str) -> str:
-    day = date.fromisoformat(iso)
-    return f"{day.day} {day:%B %Y}"
-
-
-def _change(signal: Mapping[str, Any]) -> str:
-    if signal["before"] is None:
-        return (
-            f"{signal['name']} was {signal['now']['shown']} in {signal['now']['quarter']}: "
-            f"{signal['meaning']}."
-        )
-    # "Rose 1.4x to 2.9x" would read as a multiplication.
-    size = "" if signal["shown_change"].endswith("x") else f" {signal['shown_change']}"
-    return (
-        f"{signal['name']} {signal['direction']}{size} to "
-        f"{signal['now']['shown']} in {signal['now']['quarter']}, from {_earlier(signal)}."
-    )
-
-
-def _earlier(signal: Mapping[str, Any]) -> str:
-    since = "the quarter before" if signal["against"] == "previous_quarter" else "a year earlier"
-    return f"{signal['before']['shown']} {since}"
-
-
-_TOO_FEW = " Too few peers can be compared to say whether it is shared."
+_TOO_FEW = " Too few of its peers have reported to say whether they moved the same way."
 
 
 def _breadth(signal: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
@@ -134,13 +128,18 @@ def _breadth(signal: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
             return "", ()
         return _TOO_FEW, ()
     found = known[0]
-    of = f"{found['observed']} comparable peers in {found['group_name']}"
-    words = {
-        "shared": f" Shared: {len(found['same'])} of {of} moved the same way.",
-        "mixed": f" {len(found['same'])} of {of} moved the same way.",
-        "specific": f" Specific to it so far: none of {of} moved the same way.",
-    }
-    return words[found["verdict"]], tuple(found["evidence"])
+    same, observed = len(found["same"]), found["observed"]
+    if observed == 1:
+        peers = f"the one comparable peer {'moved' if same else 'did not move'}"
+    elif observed == 2 and same != 1:
+        peers = f"{'both' if same else 'neither of the two'} comparable peers moved"
+    else:
+        some = "all" if same == observed else f"{number(same) if same else 'none'} of the"
+        peers = f"{some} {number(observed)} comparable peers moved"
+    return (
+        f" In {found['group_name']}, {peers} the same way.",
+        tuple(found["evidence"]),
+    )
 
 
 def write_statements(sheet: Mapping[str, Any]) -> list[Statement]:
@@ -153,9 +152,9 @@ def write_statements(sheet: Mapping[str, Any]) -> list[Statement]:
         *summary,
         *developments,
         *_performance(sheet, {s.evidence for s in (*summary, *developments)}),
-        *(_peer_statement(table) for table in sheet["peers"]),
+        *(_peer_statement(table, sheet["names"]) for table in sheet["peers"]),
         *_divergences(sheet),
-        *(_trend_statement(5, trend) for trend in sheet["trends"]),
+        *(_trend_statement(5, trend, sheet["names"]) for trend in sheet["trends"]),
         *_industry(sheet),
         *_waiting(sheet),
         *_tensions(sheet, names),
@@ -176,9 +175,9 @@ def _quiet_week(sheet: Mapping[str, Any]) -> list[Statement]:
             Statement(
                 1,
                 "fact",
-                "A quiet week: no covered company filed a report, so no figure and no comparison "
-                f"changed. The latest report is the {last['form']} of {last['name']}, accepted on "
-                f"{_day(last['accepted_at'][:10])}.",
+                "None of the companies covered filed a report this week, so no figure and no "
+                f"comparison changed. {last['name']} filed the most recent report, a "
+                f"{filed(last['form'])}, on {day(last['accepted_at'][:10])}.",
                 (last["evidence"],),
             )
         )
@@ -190,7 +189,7 @@ def _quiet_week(sheet: Mapping[str, Any]) -> list[Statement]:
             Statement(
                 7,
                 "calculated",
-                f"{count_of(len(rest), 'tracked hypothesis')} without new evidence: "
+                f"There is no new evidence on {count_of(len(rest), 'open hypothesis')}: "
                 f"{' '.join(h['statement'] for h in rest)}",
                 tuple(h["evidence"] for h in rest),
             )
@@ -207,34 +206,36 @@ def _summary(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Stateme
         Statement(
             1,
             "fact",
-            _filings_summary(filings, len(names), sheet["companies_covered"]),
+            _filings_summary(filings, [*names.values()], sheet["companies_covered"]),
             tuple(f["evidence"] for f in filings),
         )
     ]
     companies = sheet["companies"]
     if companies:
         ends = sorted(c["quarter_end"] for c in companies)
-        when = _day(ends[0]) if ends[0] == ends[-1] else f"{_day(ends[0])} to {_day(ends[-1])}"
         reporting = {c["ticker"] for c in companies}
+        when = (
+            f"for the fiscal quarter that ended on {day(ends[0])}"
+            if ends[0] == ends[-1]
+            else f"for fiscal quarters that ended between {day(ends[0])} and {day(ends[-1])}"
+        )
         out.append(
             Statement(
                 1,
                 "fact",
-                "The filings are this week's events. Their figures are quarterly: they describe "
-                f"fiscal quarters that ended {'on' if ends[0] == ends[-1] else 'from'} {when} and "
-                "were first reported this week.",
+                f"The new figures are {when}.",
                 tuple(f["evidence"] for f in filings if f["ticker"] in reporting),
             )
         )
     # Each company's largest move first, so that one company cannot fill the summary.
     leads = {s["ticker"]: s for s in reversed(signals)}.values()
     top = sorted(signals, key=lambda s: (s not in leads, signals.index(s)))[:3]
-    moves = [_signal_statement(1, s, f"{names[s['ticker']]}: ") for s in top]
+    moves = [_signal_statement(1, s, names[s["ticker"]]) for s in top]
     for ticker in dict.fromkeys(s["ticker"] for s in top):
         lead = next(s for s in top if s["ticker"] == ticker)
         other = _opposite(lead, signals)
         if other is not None and other not in top:
-            moves.append(_signal_statement(1, other, f"{names[ticker]}, pointing the other way: "))
+            moves.append(_signal_statement(1, other, names[ticker], "In contrast, "))
     # What holds for several moves is said once, after the last of them.
     silent = [s.text.endswith(_TOO_FEW) for s in moves]
     out += [
@@ -243,26 +244,28 @@ def _summary(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Stateme
     ]
     if sum(silent) > 1:
         last = len(out) - len(moves) + max(i for i, s in enumerate(silent) if s)
-        several = out[last].text.replace("whether it is shared", "whether these moves are shared")
-        out[last] = replace(out[last], text=several)
+        several = " Too few peers have reported to say whether others moved the same way."
+        out[last] = replace(out[last], text=out[last].text.removesuffix(_TOO_FEW) + several)
     if companies and not signals:
         out.append(
             Statement(
                 1,
                 "calculated",
-                "No tracked metric of the companies that reported moved past its threshold.",
+                "None of the tracked measures changed enough to count at the companies that "
+                "reported.",
                 tuple(m["evidence"] for c in companies for m in c["metrics"][:1])
                 or tuple(f["evidence"] for f in filings),
             )
         )
-    out += [_trend_statement(1, trend) for trend in sheet["trends"][:2]]
+    out += [_trend_statement(1, trend, sheet["names"]) for trend in sheet["trends"][:2]]
     out += [replace(statement, section=1) for statement in _divergences(sheet)[:1]]
     out += [
         Statement(
             1,
             "calculated",
-            f"Tracked hypothesis on {h['ticker']} went from {h['status_before']} to "
-            f"{h['status']}: {h['statement']} {h['reason']}",
+            f"The status of a hypothesis changed from {status(h['status_before'])} "
+            f"to {status(h['status'])}: "
+            f"{h['statement']} {h['reason']}",
             (h["evidence"],),
             h["ticker"],
         )
@@ -294,15 +297,14 @@ def _developments(sheet: Mapping[str, Any], said: set[tuple[str, ...]]) -> list[
             Statement(
                 2,
                 "fact",
-                f"{filing['name']} filed its {filing['form']} for the period ended "
-                f"{_day(filing['period_end'])}, accepted on {_day(filing['accepted_at'][:10])}."
-                f"{read}",
+                f"{filing['name']} filed its {filed(filing['form'])} for the period ended "
+                f"{day(filing['period_end'])} on {day(filing['accepted_at'][:10])}.{read}",
                 (filing["evidence"],),
                 filing["ticker"],
             )
         )
     names = {f["ticker"]: f["name"] for f in sheet["filings"]}
-    rest = [_signal_statement(2, s, f"{names[s['ticker']]}: ") for s in sheet["signals"]]
+    rest = [_signal_statement(2, s, names[s["ticker"]]) for s in sheet["signals"]]
     return out + [s for s in rest if s.evidence not in said][:3]
 
 
@@ -324,18 +326,18 @@ def _performance(sheet: Mapping[str, Any], said: set[tuple[str, ...]]) -> list[S
             if key in shown
         ]
         if headline:
-            listed = "; ".join(f"{m['name']} {m['shown']}" for m in headline)
+            listed = joined([f"{in_prose(m['name'])} {m['shown']}" for m in headline])
             out.append(
                 Statement(
                     3,
                     "calculated",
-                    f"{company['name']}, {company['quarter']}: {listed}.",
+                    f"{company['name']} in {company['quarter']}: {listed}.",
                     tuple(m["evidence"] for m in headline),
                     ticker,
                 )
             )
         moves = [
-            _signal_statement(3, s, f"{company['name']}: ")
+            _signal_statement(3, s, company["name"])
             for s in sheet["signals"]
             if s["ticker"] == ticker
         ]
@@ -348,43 +350,32 @@ def _performance(sheet: Mapping[str, Any], said: set[tuple[str, ...]]) -> list[S
 def _segment_statement(company: Mapping[str, Any]) -> Statement:
     found = company["segments"]
     listed = "; ".join(
-        f"{s['name']} {s['shown_revenue']}"
-        + (f", growth {s['shown_growth']}" if s["shown_growth"] else ", growth not meaningful")
+        f"{s['name']} {s['shown_revenue']} ({_signed_growth(s['shown_growth'])})"
         for s in found["segments"]
     )
     return Statement(
         3,
         "calculated",
-        f"{company['name']}, revenue by segment, {_day(found['period']['start'])} to "
-        f"{_day(found['period']['end'])}: {listed}. Growth compares the two years as this "
-        "report states them.",
+        f"{possessive(company['name'])} revenue by segment from "
+        f"{span(found['period']['start'], found['period']['end'])}, with growth from a year "
+        f"earlier: {listed}.",
         tuple(e for s in found["segments"] for e in s["evidence"]),
         company["ticker"],
     )
 
 
-def _moved(move: Mapping[str, Any]) -> str:
-    if move["before"] is None:
-        return f"{move['ticker']} {move['now']['shown']}"
-    return f"{move['ticker']} {signed(move['direction'], move['shown_change'])}"
-
-
-def _trend_statement(section: int, trend: Mapping[str, Any]) -> Statement:
+def _trend_statement(section: int, trend: Mapping[str, Any], names: Mapping[str, str]) -> Statement:
     agreeing, against = trend["agreeing"], trend["counterexamples"]
-    since = {
-        "previous_quarter": ", change over the quarter before",
-        "year_ago": ", change over a year",
-        "zero": "",
-    }[trend["against"]]
+    count = len(agreeing) + len(against)
+    where = f"{number(len(agreeing))} of {number(count)}" if against else f"all {number(count)}"
+    listed = in_a_row(basis(trend["name"], trend["against"]), amounts([*agreeing, *against], names))
     text = (
-        f"{trend['group_name']}, quarters nearest calendar {trend['calendar_quarter']}: "
-        f"{trend['statement']} at {len(agreeing)} of {len(agreeing) + len(against)} comparable "
-        f"companies ({in_a_row(trend['name'] + since, [*map(_moved, agreeing)])})."
+        f"{trend['group_name']}, {months(trend['calendar_quarter'])}: "
+        f"{sentence(trend['statement'])} at "
+        f"{where} companies that can be compared. {listed}."
     )
-    if against:
-        text += f" The others: {', '.join(map(_moved, against))}."
     if trend["without_value"]:
-        text += f" No data for {joined(trend['without_value'])}."
+        text += f" No data for {_named(trend['without_value'], names)}."
     evidence = [
         side["evidence"]
         for move in (*agreeing, *against)
@@ -394,19 +385,30 @@ def _trend_statement(section: int, trend: Mapping[str, Any]) -> Statement:
     return Statement(section, "calculated", text, tuple(evidence))
 
 
+def _named(tickers: Iterable[str], names: Mapping[str, str]) -> str:
+    return joined([names.get(t, t) for t in tickers])
+
+
 def _waiting(sheet: Mapping[str, Any]) -> list[Statement]:
     filing_of = {f["ticker"]: f["evidence"] for f in sheet["filings"]}
-    return [
-        Statement(
-            5,
-            "fact",
-            f"{group['group_name']}, quarters nearest calendar {group['calendar_quarter']}: at "
-            f"most {group['observed']} of {group['members']} companies can be compared on any "
-            f"metric. A shared trend is stated only when {group['needed']} or more can be.",
-            tuple(filing_of[t] for t in group["reported_this_week"]),
+    by_quarter: dict[str, list[Mapping[str, Any]]] = {}
+    for group in sheet["trends_waiting"]:
+        by_quarter.setdefault(group["calendar_quarter"], []).append(group)
+    out: list[Statement] = []
+    for quarter, groups in by_quarter.items():
+        listed = joined(
+            [f"{g['group_name']} ({g['observed']} of {g['members']} companies)" for g in groups]
         )
-        for group in sheet["trends_waiting"]
-    ]
+        out.append(
+            Statement(
+                5,
+                "fact",
+                f"Too few companies have figures for {months(quarter)} to look for a shared trend "
+                f"in {listed}. At least {number(groups[0]['needed'])} are needed.",
+                tuple(dict.fromkeys(filing_of[t] for g in groups for t in g["reported_this_week"])),
+            )
+        )
+    return out
 
 
 def _risks(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Statement]:
@@ -414,8 +416,8 @@ def _risks(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Statement
         Statement(
             6,
             "fact",
-            f"The {filing['form']} of {filing['name']} was not read. Its quarter is "
-            "missing, not zero.",
+            f"{possessive(filing['name'])} {filed(filing['form'])} could not be read. Its figures "
+            "are missing, not zero.",
             (filing["evidence"],),
             filing["ticker"],
         )
@@ -426,8 +428,8 @@ def _risks(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Statement
         Statement(
             6,
             "fact",
-            f"{r['name']} restated {r['concept']} for {r['period']} in its {r['form']}: "
-            f"{r['after']}, first reported as {r['before']}.",
+            f"{r['name']} restated {in_prose(r['concept'])} {days_in_words(r['period'])} in its "
+            f"{filed(r['form'])}. It is now {r['after']}, first reported as {r['before']}.",
             (r["evidence"], *r["facts"]),
             r["ticker"],
         )
@@ -440,7 +442,7 @@ def _risks(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[Statement
         Statement(
             6,
             "fact",
-            f"{c['name']}, {c['quarter']}: segment growth is withheld, because "
+            f"{possessive(c['name'])} segment growth for {c['quarter']} is not shown, because "
             f"{c['segments']['withheld']}.",
             (filing_of[c["ticker"]],),
             c["ticker"],
@@ -465,10 +467,10 @@ def _expected(sheet: Mapping[str, Any]) -> list[Statement]:
             Statement(
                 9,
                 "calculated",
-                f"{'Next week: ' if soon else ''}{event['name']} is estimated to file its "
-                f"{event['form']} around {_day(event['estimated_date'])}, 52 weeks after last "
-                "year's. This is not an announced date."
-                + (f" It would test: {'; '.join(tests)}." if tests else ""),
+                f"{'Next week: ' if soon else ''}{event['name']} is likely to file its next "
+                f"{filed(event['form'])} around {day(event['estimated_date'])}, 52 weeks after "
+                "last year's. This is an estimate, not an announced date."
+                + (f" It would test this expectation: {'; '.join(tests)}." if tests else ""),
                 (event["evidence"],),
                 event["ticker"],
             )
@@ -486,10 +488,10 @@ def _to_monitor(sheet: Mapping[str, Any]) -> list[Statement]:
         Statement(
             9,
             "calculated",
-            f"{h['ticker']}, {h['test']}: "
-            f"{count_of(h['confirm_after'] - h['supporting'], 'more quarter')} meeting it would "
-            f"confirm the hypothesis; {h['reject_after'] - h['contradicting']} missing it would "
-            f"reject it. Only quarters that end by {_day(h['resolve_by'])} count.",
+            f"{h['statement']} The test is {h['test']}. "
+            f"{sentence(count_of(h['confirm_after'] - h['supporting'], 'more quarter'))} that meet "
+            f"it would confirm the hypothesis, and {h['reject_after'] - h['contradicting']} that "
+            f"miss it would reject it. Only quarters that end by {day(h['resolve_by'])} count.",
             (h["evidence"],),
             h["ticker"],
         )
@@ -500,21 +502,22 @@ def _to_monitor(sheet: Mapping[str, Any]) -> list[Statement]:
 
 def _hypothesis_statement(h: Mapping[str, Any]) -> Statement:
     moved = (
-        f", {h['status_before']} before this week"
+        f", {status(h['status_before'])} before this week"
         if h["this_week"] and h["status_before"] not in (None, h["status"])
         else ""
     )
     counted = (
         f"{h['supporting']} for, {h['contradicting']} against, {h['neutral']} undecided"
         if h["supporting"] or h["contradicting"] or h["neutral"]
-        else "no quarter yet"
+        else "none yet"
     )
     return Statement(
         7,
         "calculated",
-        f"{h['statement']} Status: {h['status']}{moved}; {h['confidence']} confidence in it. "
-        f"{h['reason']} Since it was written on {_day(h['identified_on'])}: {counted}. "
-        f"Latest: {h['explanation']}",
+        f"{h['statement']} Status: {status(h['status'])}{moved}, "
+        f"with {h['confidence']} confidence. "
+        f"{h['reason']} Quarters counted since it was written on {day(h['identified_on'])}: "
+        f"{counted}. Latest figure: {h['explanation']}",
         (h["evidence"],),
         h["ticker"],
     )
@@ -531,18 +534,13 @@ def _sides(moves: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
     )
 
 
-def _nearest(found: Mapping[str, Any]) -> str:
-    """The comparison may be a quarter behind a company that has already reported the next."""
-    return f" Based on the fiscal quarters nearest calendar {found['calendar_quarter']}."
-
-
 def _divergences(sheet: Mapping[str, Any]) -> list[Statement]:
     found, reported = _across(sheet)
     out: list[Statement] = []
     for item in found.get("divergences", ()):
         moves = [*item["up"], *item["down"]]
         if reported & {m["ticker"] for m in moves}:
-            text = item["text"] + _nearest(found)
+            text = f"{months(found['calendar_quarter'])}: {item['text']}"
             out.append(Statement(4, "calculated", text, _sides(moves)))
     return out
 
@@ -558,16 +556,16 @@ def _industry(sheet: Mapping[str, Any]) -> list[Statement]:
             if not reported & {m["ticker"] for m in finding["moves"]}:
                 continue
             if finding["verdict"] not in ("shared", "opposite"):
-                undecided.append(f"{theme['name']} ({finding['name']})")
+                undecided.append(in_prose(finding["name"]))
             else:
-                text = f"{theme['name']}: {finding['text']}{_nearest(found)}"
+                text = f"{theme['name']}, {months(found['calendar_quarter'])}: {finding['text']}"
                 out.append(Statement(5, "calculated", text, _sides(finding["moves"])))
     if undecided:
         out.append(
             Statement(
                 5,
                 "fact",
-                "No common direction, or too few companies to tell, for "
+                "There is no common direction, or too few companies to tell, in "
                 f"{joined([*dict.fromkeys(undecided)])}.",
                 tuple(filings[t] for t in sorted(reported & set(filings))),
             )
@@ -607,26 +605,30 @@ def _contradictions(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[
             continue
         against = {"positive": "negative", "negative": "positive"}.get(mine[0]["tone"])
         if opposed := [s for s in mine if s["tone"] == against][:3]:
-            listed = "; ".join(map(_beside, opposed))
+            other = "worsened" if against == "negative" else "improved"
+            these = "this measure" if len(opposed) == 1 else "these measures"
             out.append(
                 Statement(
                     8,
                     "calculated",
-                    f"{names[ticker]}: {mine[0]['name']} moved to {mine[0]['now']['shown']}. "
-                    f"Pointing the other way: {listed}.",
+                    f"{possessive(names[ticker])} {clause(mine[0])}. By contrast, {these} "
+                    f"{other}: {joined([*map(beside, opposed)])}.",
                     _sides((mine[0], *opposed)),
                     ticker,
                 )
             )
     for trend in sheet["trends"]:
         if against := trend["counterexamples"]:
+            exceptions = amounts(against, sheet["names"])
             out.append(
                 Statement(
                     8,
                     "calculated",
-                    f"{trend['group_name']}: not every company follows the trend that "
-                    f"{trend['statement']}. The others: {', '.join(map(_moved, against))} "
-                    f"({trend['name']}).",
+                    f"{trend['group_name']}: {sentence(trend['statement'])} at most "
+                    "companies, with "
+                    f"{'an exception that' if len(against) == 1 else 'exceptions that'} moved the "
+                    "other way or by too little to count. "
+                    f"{in_a_row(basis(trend['name'], trend['against']), exceptions)}.",
                     _sides(against),
                 )
             )
@@ -634,7 +636,7 @@ def _contradictions(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[
         Statement(
             8,
             "calculated",
-            f'Against the hypothesis "{h["statement"]}": '
+            f'Evidence against the hypothesis "{h["statement"]}" '
             + " ".join(e["text"] for e in h["against"]),
             tuple(e["evidence"] for e in h["against"]),
             h["ticker"],
@@ -645,12 +647,9 @@ def _contradictions(sheet: Mapping[str, Any], names: Mapping[str, str]) -> list[
     return out
 
 
-def _beside(signal: Mapping[str, Any]) -> str:
-    said = f"{signal['name']} {signal['now']['shown']}"
-    return said if signal["before"] is None else f"{said}, from {_earlier(signal)}"
-
-
-def _signal_statement(section: int, signal: Mapping[str, Any], prefix: str = "") -> Statement:
+def _signal_statement(
+    section: int, signal: Mapping[str, Any], name: str, lead: str = ""
+) -> Statement:
     words, peers = _breadth(signal)
     if section != 1 and not peers:
         words = ""  # section 4 says which groups cannot be compared yet
@@ -658,24 +657,21 @@ def _signal_statement(section: int, signal: Mapping[str, Any], prefix: str = "")
     return Statement(
         section,
         "calculated",
-        prefix + _change(signal) + words,
+        f"{lead}{possessive(name)} {clause(signal)}.{words}",
         (*sides, *peers),
         signal["ticker"],
     )
 
 
-def _peer_statement(table: Mapping[str, Any]) -> Statement:
-    ranked = ", ".join(f"{r['ticker']} {r['shown']}" for r in table["rows"])
-    without = (
-        f" No comparable value: {', '.join(table['without_value'])}."
-        if table["without_value"]
-        else ""
-    )
+def _peer_statement(table: Mapping[str, Any], names: Mapping[str, str]) -> Statement:
+    ranked = ", ".join(f"{names[r['ticker']]} {r['shown']}" for r in table["rows"])
+    missing = table["without_value"]
+    without = f" No data for {_named(missing, names)}." if missing else ""
     return Statement(
         4,
         "calculated",
-        f"{table['group_name']}, {table['name']}, quarters nearest calendar "
-        f"{table['calendar_quarter']}: {ranked}; median {table['shown_median']}.{without}",
+        f"{table['group_name']}, {months(table['calendar_quarter'])}, {in_prose(table['name'])}: "
+        f"{ranked}. The median is {table['shown_median']}.{without}",
         tuple(r["evidence"] for r in table["rows"]),
     )
 
@@ -684,13 +680,14 @@ def _review_statements(sheet: Mapping[str, Any], names: Mapping[str, str]) -> li
     grouped: dict[tuple[str, str, str], list[str]] = {}
     for item in sheet["review"]:
         key = (item["ticker"], item["quarter"], item["reason"])
-        grouped.setdefault(key, []).append(item["concept"].replace("_", " "))
+        grouped.setdefault(key, []).append(in_prose(item["name"]))
     filing_of = {f["ticker"]: f["evidence"] for f in sheet["filings"]}
     return [
         Statement(
             6,
             "fact",
-            f"{names[ticker]}, {quarter}: {', '.join(concepts)} withheld for review ({reason}).",
+            f"Withheld for review at {names[ticker]} in {quarter}: {joined(concepts)}. The reason: "
+            f"{reason}.",
             (filing_of[ticker],),
             ticker,
         )
@@ -705,8 +702,9 @@ def _gap_statements(sheet: Mapping[str, Any]) -> list[Statement]:
         Statement(
             6,
             "fact",
-            f"{company['name']}, {company['quarter']}: not calculated, because an input is "
-            f"missing or not usable: {', '.join(gap['metric'] for gap in company['gaps'])}.",
+            f"Not calculated for {company['name']} in {company['quarter']}, because a required "
+            "figure is missing or cannot be used: "
+            f"{joined([in_prose(gap['metric']) for gap in company['gaps']])}.",
             (filing_of[company["ticker"]],),
             company["ticker"],
         )
@@ -715,10 +713,20 @@ def _gap_statements(sheet: Mapping[str, Any]) -> list[Statement]:
     ]
 
 
-def _filings_summary(filings: list[Mapping[str, Any]], companies: int, covered: int) -> str:
+def _signed_growth(shown: str | None) -> str:
+    if shown is None:
+        return "growth not meaningful"
+    return shown if shown.startswith("-") or not re.search("[1-9]", shown) else f"+{shown}"
+
+
+def _filings_summary(filings: list[Mapping[str, Any]], names: Sequence[str], covered: int) -> str:
     unread = sum(1 for f in filings if f["extraction"] != "succeeded")
-    tail = f" {unread} could not be used." if unread else ""
+    tail = f" {sentence(number(unread))} could not be used." if unread else ""
+    filed_what = (
+        "a report" if len(filings) == len(names) else f"{number(len(filings))} reports in all"
+    )
     said = (
-        f"{count_of(len(filings), 'filing')} from {companies} of the {covered} companies covered."
+        f"{sentence(number(len(names)))} of the {number(covered)} companies covered filed "
+        f"{filed_what} this week: {joined(names)}."
     )
     return said + tail

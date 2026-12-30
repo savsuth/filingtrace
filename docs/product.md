@@ -126,7 +126,7 @@ the titles it was written for.
   is left out of that week, with the reason "an input was first filed later".
 
 Every statement is labelled as a fact, a calculated value, an interpretation or a hypothesis. The
-last part, "What this briefing rests on", lists the reports that could not be read, were read
+last part, "What this briefing is based on", lists the reports that could not be read, were read
 only in part or are missing, the companies without data, and how far each
 company's figures were validated. What could change a conclusion is also said at the top. Run
 `wi validate` before `wi briefing` to have its conclusions included.

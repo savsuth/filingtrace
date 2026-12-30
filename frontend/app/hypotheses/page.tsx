@@ -11,7 +11,7 @@ export default async function Hypotheses() {
   return (
     <>
       <PageHeader title="Hypotheses">
-        Testable expectations, judged every quarter against conditions fixed in advance.
+        Predictions, not findings. Each one is tested against every new quarter, by rules fixed when it was written.
       </PageHeader>
       {hypotheses.length === 0 && (
         <Panel title="No hypotheses are being tracked">
@@ -23,10 +23,10 @@ export default async function Hypotheses() {
       )}
       <Panel title="How a status is decided">
         <ul className="flex max-w-[75ch] list-disc flex-col gap-1.5 pl-5 text-sm">
-          <li>Four supporting quarters in a row make a hypothesis supported.</li>
-          <li>Two contradicting quarters make it unsupported, or reversed if it was supported.</li>
-          <li>Each hypothesis sets how many quarters confirm or reject it.</li>
-          <li>Anything known before it was written does not count.</li>
+          <li>Each hypothesis sets in advance how many quarters would confirm or reject it.</li>
+          <li>Until then, it is strengthening or weakening. Four supporting quarters in a row make it supported.</li>
+          <li>Only quarters reported after it was written count. Earlier ones are shown as background.</li>
+          <li>If neither number is reached in time, the result is inconclusive.</li>
         </ul>
       </Panel>
       {hypotheses.map((hypothesis) => (

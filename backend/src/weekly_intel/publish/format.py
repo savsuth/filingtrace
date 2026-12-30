@@ -6,41 +6,61 @@ from collections.abc import Sequence
 from decimal import ROUND_HALF_EVEN, Decimal
 
 _TENTH = Decimal("0.1")
+_HUNDREDTH = Decimal("0.01")
 
 
-def _round(value: Decimal) -> Decimal:
-    rounded = value.quantize(_TENTH, rounding=ROUND_HALF_EVEN)
+def _round(value: Decimal, to: Decimal = _TENTH) -> Decimal:
+    rounded = value.quantize(to, rounding=ROUND_HALF_EVEN)
     return abs(rounded) if rounded == 0 else rounded
 
 
-def format_value(value: Decimal, unit: str) -> str:
-    """A ratio as a percentage, a multiple as "1.5x", dollars in millions or billions.
+def format_value(value: Decimal, unit: str, to: Decimal = _TENTH) -> str:
+    """A ratio as a percentage, a multiple as "1.5x", dollars in millions, billions or trillions.
 
     ``points`` is the difference of two ratios: 0.671 is 67.1 percentage points, not 67.1%.
+    ``to`` is the smallest step shown of a ratio, a difference or a multiple.
     """
     if unit == "points":
-        return f"{_round(value * 100)} percentage points"
+        return f"{_round(value * 100, to)} percentage points"
     if unit == "multiple":
-        return f"{_round(value)}x"
+        return f"{_round(value, to)}x"
     if unit == "ratio":
-        return f"{_round(value * 100)}%"
+        return f"{_round(value * 100, to)}%"
     if unit == "USD/share":
         return f"{'-' if value < 0 else ''}${abs(value):.2f}"
     if value == 0 and unit == "USD":
         return "$0"
     sign = "-" if value < 0 else ""
     millions = abs(value) / 1_000_000
-    size = (
-        f"{_round(millions / 1000):,} billion"
-        if millions >= 1000
-        else f"{_round(millions)} million"
-    )
+    if millions >= 1_000_000:
+        size = f"{_round(millions / 1_000_000, _HUNDREDTH):,} trillion"
+    elif millions >= 1000:
+        size = f"{_round(millions / 1000):,} billion"
+    else:
+        size = f"{_round(millions)} million".replace(".0 ", " ")
     return f"{sign}{size} shares" if unit == "shares" else f"{sign}${size}"
 
 
 def format_change(change: Decimal, unit: str) -> str:
     """The size of a move, without its sign: ratios move by percentage points."""
     return format_value(abs(change), "points" if unit == "ratio" else unit)
+
+
+def format_beside(value: Decimal, limit: Decimal, unit: str) -> tuple[str, str]:
+    """A value and the limit it is held against, with enough digits to tell them apart: 0.84x
+    against 0.80x, where one digit would show 0.8x twice."""
+    for to in (_TENTH, _HUNDREDTH, Decimal("0.001")):
+        shown = format_value(value, unit, to), format_value(limit, unit, to)
+        if value == limit or shown[0] != shown[1]:
+            break
+    return shown
+
+
+def signed(direction: str, size: str) -> str:
+    """A size with its sign, unless it rounds to nothing."""
+    if size.startswith("0.0"):
+        return size
+    return {"rose": "+", "fell": "-"}.get(direction, "") + size
 
 
 def count_of(number: int, noun: str) -> str:

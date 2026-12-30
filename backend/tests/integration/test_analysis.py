@@ -208,9 +208,11 @@ def test_segments_that_do_not_add_up_are_withheld(
 def test_a_week_separates_its_events_from_the_quarters_they_report(computed: Pipeline) -> None:
     markdown = computed.briefing(date(2026, 11, 9)).markdown
 
-    assert "The filings are this week's events. Their figures are quarterly" in markdown
-    assert "ended on 30 September 2026 and were first reported this week" in markdown
-    assert "Compute $7.7 billion, growth" in markdown
+    assert "filed a report this week: " in markdown
+    assert (
+        "The new figures are for the fiscal quarter that ended on September 30, 2026." in markdown
+    )
+    assert "Compute $7.7 billion (" in markdown
 
 
 def test_a_quiet_week_repeats_no_old_figure_as_news(computed: Pipeline) -> None:
@@ -335,8 +337,8 @@ def test_a_status_change_is_news_in_its_week(computed: Pipeline) -> None:
     markdown = computed.briefing(date(2026, 5, 4)).markdown
     summary = markdown.partition("## 1.")[2].partition("## 2.")[0]
 
-    assert "Tracked hypothesis on ZALDR went from strengthening to supported" in summary
-    assert "Tracked hypothesis on ZDOGW went from strengthening to confirmed" in summary
+    assert "changed from strengthening to supported: Alder" in summary
+    assert "changed from strengthening to confirmed: Dogwood" in summary
 
 
 def test_a_restatement_changes_the_evaluation_it_should(fresh: Pipeline) -> None:

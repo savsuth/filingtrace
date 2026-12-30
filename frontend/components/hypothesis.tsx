@@ -4,6 +4,22 @@ import type { Schemas } from "@/lib/api/client";
 
 type Event = Schemas["HypothesisEvent"];
 
+const STATUS: Record<string, string> = {
+  emerging: "Not yet tested",
+  strengthening: "Strengthening",
+  supported: "Supported",
+  confirmed: "Confirmed",
+  weakening: "Weakening",
+  unsupported: "Not supported",
+  reversed: "Reversed",
+  rejected: "Rejected",
+  inconclusive: "Inconclusive",
+};
+
+export function statusInWords(status: string) {
+  return STATUS[status] ?? status;
+}
+
 const KINDS: Record<NonNullable<Event["kind"]>, string> = {
   opened: "written down",
   test: "test",
@@ -37,7 +53,7 @@ function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
     <Details>
       <dt>Status</dt>
       <dd>
-        <strong data-testid="status">{hypothesis.status}</strong>
+        <strong data-testid="status">{statusInWords(hypothesis.status)}</strong>
         {hypothesis.confidence && `, ${hypothesis.confidence} confidence`}
       </dd>
       <dt>Quarterly test</dt>
@@ -74,15 +90,15 @@ function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
       )}
       {hypothesis.next_observation && (
         <>
-          <dt>Next observation</dt>
+          <dt>Next test</dt>
           <dd>{hypothesis.next_observation}</dd>
         </>
       )}
       {hypothesis.identified_on && hypothesis.resolve_by && (
         <>
-          <dt>Horizon</dt>
+          <dt>Time limit</dt>
           <dd>
-            Written {formatDate(hypothesis.identified_on)}. Quarters ending by{" "}
+            Written {formatDate(hypothesis.identified_on)}. Only quarters that end by{" "}
             {formatDate(hypothesis.resolve_by)} count.
           </dd>
         </>
@@ -100,7 +116,7 @@ function Resolution({ hypothesis }: { hypothesis: Schemas["Hypothesis"] }) {
 /** Events stored in an earlier format have a judgment at most, and no kind. */
 function Verdict({ event }: { event: Event }) {
   if (event.kind === null || event.kind === "test") {
-    return <Tag>{event.judgment ?? event.status}</Tag>;
+    return <Tag>{event.judgment ?? statusInWords(event.status)}</Tag>;
   }
   return (
     <>
@@ -128,7 +144,7 @@ function History({ events }: { events: Event[] }) {
         </TableRow>
       </thead>
       <tbody>
-        {newestFirst(events).map((event) => (
+        {newestFirst(events).map((event, index, all) => (
           <TableRow key={event.evidence_id} id={event.evidence_id} data-testid="hypothesis-event">
             <TableCell>{event.observed_at && formatDate(event.observed_at)}</TableCell>
             <TableCell className="whitespace-normal">{event.explanation}</TableCell>
@@ -136,9 +152,9 @@ function History({ events }: { events: Event[] }) {
               <Verdict event={event} />
             </TableCell>
             <TableCell className="whitespace-normal">
-              {event.from_status && event.from_status !== event.status && `${event.from_status} to `}
-              <strong>{event.status}</strong>
-              {event.reason && <p className="text-xs text-muted-foreground">{event.reason}</p>}
+              {event.from_status && event.from_status !== event.status && `${statusInWords(event.from_status)} to `}
+              <strong>{statusInWords(event.status)}</strong>
+              {event.reason && event.reason !== all[index - 1]?.reason && <p className="text-xs text-muted-foreground">{event.reason}</p>}
             </TableCell>
             <TableCell>
               <span className="flex flex-wrap gap-1">
@@ -169,10 +185,12 @@ export function HypothesisCard({
         data-testid="hypothesis"
         id={hypothesis.slug}
         title={hypothesis.statement}
+        actions={<Tag>{statusInWords(hypothesis.status)}</Tag>}
         note={
           <>
+            <strong className="font-medium text-foreground">Prediction</strong> about{" "}
             <TextLink href={`/companies/${hypothesis.ticker}`}>{hypothesis.ticker}</TextLink>.{" "}
-            {hypothesis.mechanism} <TextLink href={metric}>See the metric</TextLink>.
+            {hypothesis.mechanism} <TextLink href={metric}>See the measure</TextLink>.
           </>
         }
       >

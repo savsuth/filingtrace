@@ -15,6 +15,7 @@ from sqlalchemy import Connection, text
 
 from weekly_intel.db.facts import company_calendar
 from weekly_intel.publish.format import count_of, joined
+from weekly_intel.publish.words import day
 
 # 52- and 53-week years move a quarter end by up to a week from the date a filing states.
 _TOLERANCE = timedelta(days=10)
@@ -23,7 +24,7 @@ STATUSES = {
     "validated": "human reviewed",
     "reconciled_synthetic": "matched to invented statements",
     "provisional": "programmatically matched to printed statements",
-    "awaiting_evidence": "not checked",
+    "awaiting_evidence": "not checked against printed statements",
 }
 
 _FILINGS = """
@@ -46,10 +47,11 @@ def evidence_basis(connection: Connection, end: datetime) -> dict[str, Any]:
         by_company.setdefault(row["ticker"], []).append(row)
     read = {(r["ticker"], r["period_of_report"]) for r in rows if r["extraction"] == "succeeded"}
     enabled = connection.execute(
-        text("SELECT ticker FROM company WHERE enabled ORDER BY ticker")
-    ).scalars()
+        text("SELECT ticker, name FROM company WHERE enabled ORDER BY ticker")
+    ).all()
     return {
-        "without_filings": [ticker for ticker in enabled if ticker not in by_company],
+        "names": dict(enabled),
+        "without_filings": [ticker for ticker, _ in enabled if ticker not in by_company],
         "unread": [
             _filing(row, _problem(row))
             for row in rows
@@ -133,19 +135,20 @@ def _validation(connection: Connection, tickers: Mapping[str, object]) -> list[d
 
 def warnings(basis: Mapping[str, Any]) -> list[str]:
     """What could change the conclusions, for the top of the briefing."""
+    names = basis.get("names", {})  # not in fact sheets before briefing/9
     found: list[str] = []
     if basis["unread"]:
-        who = ", ".join(sorted({f["ticker"] for f in basis["unread"]}))
+        who = joined(sorted({f["name"] for f in basis["unread"]}))
         found.append(
             f"{count_of(len(basis['unread']), 'stored report')} could not be used ({who}). "
             "Growth, trends "
             "and comparisons that need them are left out, and conclusions may change."
         )
     if basis["missing_quarters"]:
-        who = ", ".join(item["ticker"] for item in basis["missing_quarters"])
+        who = joined([names.get(i["ticker"], i["ticker"]) for i in basis["missing_quarters"]])
         found.append(f"Reports are missing between others already stored ({who}).")
     if wrong := [
-        f"{item['ticker']} {', '.join(item['figures']['contradicted'])}"
+        f"{names.get(item['ticker'], item['ticker'])} {', '.join(item['figures']['contradicted'])}"
         for item in basis["validation"]
         if "contradicted" in item["figures"]
     ]:
@@ -157,7 +160,7 @@ def warnings(basis: Mapping[str, Any]) -> list[str]:
 
 
 _LEFT_OUT = {
-    "Facts tagged with an unsupported kind of breakdown": ("typed dimension",),
+    "Detailed breakdowns of a kind that is not supported yet": ("typed dimension",),
     "Supporting files that describe the facts and hold no amounts": ("linkbase", "roleRef"),
 }
 """What a reader is told, by words of the stored finding."""
@@ -186,13 +189,16 @@ def _kind(finding: str) -> str:
 
 def describe(basis: Mapping[str, Any]) -> list[str]:
     """The whole basis as sentences. A company that was never checked says so."""
+    names = basis.get("names", {})
     lines = [
-        f"{f['name']}: the {f['form']} for the period ended {f['period_end']} is {f['problem']}."
+        f"{f['name']}: the {f['form']} for the period ended {day(f['period_end'])} is "
+        f"{f['problem']}."
         for f in basis["unread"]
     ]
     lines += _partial(basis["partial"])
     lines += [
-        f"{item['ticker']}: no report is stored for {', '.join(item['quarters'])}."
+        f"{names.get(item['ticker'], item['ticker'])}: no report is stored for "
+        f"{', '.join(item['quarters'])}."
         for item in basis["missing_quarters"]
     ]
     checked: dict[str, list[str]] = {}
@@ -204,11 +210,14 @@ def describe(basis: Mapping[str, Any]) -> list[str]:
             if status in item["figures"]
         ]
         said = "; ".join(parts) or "no figure was checked against a printed statement"
-        checked.setdefault(said, []).append(item["ticker"])
-    lines += [f"{joined(tickers)}: {said}." for said, tickers in checked.items()]
+        checked.setdefault(said, []).append(names.get(item["ticker"], item["ticker"]))
+    lines += [
+        f"{joined(companies)}: {said}{' at each' if len(companies) > 1 else ''}."
+        for said, companies in checked.items()
+    ]
     if left := basis["without_filings"]:
         lines.append(
             f"The peer groups also name {count_of(len(left), 'company')} without stored reports "
-            f"({', '.join(left)}). No comparison includes them."
+            f"({joined([names.get(t, t) for t in left])}). No comparison includes them."
         )
     return lines

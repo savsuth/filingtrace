@@ -69,7 +69,7 @@ limits:
 # Revenue of a business line that a company reports on another axis than its segments. Shown for
 # that company alone. Segments need no entry: they are read from each filing.
 business_lines:
-  - {company: NVDA, name: Data Center, axis: "srt:ProductOrServiceAxis", member: "ext:DataCenterMember"}
+  - {company: NVDA, name: "Data Center (sales by market, also counted in the segments)", axis: "srt:ProductOrServiceAxis", member: "ext:DataCenterMember"}
 
 # Developments to look for across companies. Signals decide which way each company moved.
 themes:
@@ -77,7 +77,7 @@ themes:
     name: Cloud infrastructure investment
     companies: [MSFT, AMZN, ORCL]
     signals: [capex_growth_gap_yoy]
-    limit: Capital expenditure covers the whole company. None of the three reports it for cloud alone in tagged data.
+    limit: Capital expenditure covers each whole company. None of the three reports it for cloud alone in tagged data.
   - key: ai_capital_spending
     name: AI capital spending
     companies: [NVDA, MSFT, AMZN, ORCL]
@@ -112,10 +112,10 @@ themes:
 
 # Figures of one company that pull against each other. Each names the way a signal must move.
 tensions:
-  - {key: investment_without_growth, statement: "Capital expenditure is outgrowing revenue while revenue growth slows", when: {capex_growth_gap_yoy: up, revenue_growth_yoy: down}}
-  - {key: investment_ahead_of_cash, statement: "Capital expenditure is outgrowing revenue while the free cash flow margin narrows", when: {capex_growth_gap_yoy: up, free_cash_flow_margin_ttm: down}}
-  - {key: profit_ahead_of_cash, statement: "Net margin is wider than a year ago while operating cash flow falls behind net income", when: {net_margin: up, cash_conversion_ttm: down}}
-  - {key: sales_ahead_of_collection, statement: "Receivables are outgrowing revenue while operating cash flow falls behind net income", when: {receivables_growth_gap_yoy: up, cash_conversion_ttm: down}}
-  - {key: stock_ahead_of_sales, statement: "Inventory is outgrowing revenue while revenue growth slows", when: {inventory_growth_gap_yoy: up, revenue_growth_yoy: down}}
-  - {key: growth_at_lower_margin, statement: "Revenue growth is picking up while gross margin narrows", when: {revenue_growth_yoy: up, gross_margin: down}}
-  - {key: credit_costs_against_margin, statement: "Credit costs take more of revenue while net margin narrows", when: {credit_cost_ratio: up, net_margin: down}}
+  - {key: investment_without_growth, statement: "Capital expenditure is outgrowing revenue while revenue growth is slowing", when: {capex_growth_gap_yoy: up, revenue_growth_yoy: down}}
+  - {key: investment_ahead_of_cash, statement: "Capital expenditure is outgrowing revenue while the free cash flow margin is narrowing", when: {capex_growth_gap_yoy: up, free_cash_flow_margin_ttm: down}}
+  - {key: profit_ahead_of_cash, statement: "Net margin is wider than a year ago while operating cash flow is falling behind net income", when: {net_margin: up, cash_conversion_ttm: down}}
+  - {key: sales_ahead_of_collection, statement: "Receivables are outgrowing revenue while operating cash flow is falling behind net income", when: {receivables_growth_gap_yoy: up, cash_conversion_ttm: down}}
+  - {key: stock_ahead_of_sales, statement: "Inventory is outgrowing revenue while revenue growth is slowing", when: {inventory_growth_gap_yoy: up, revenue_growth_yoy: down}}
+  - {key: growth_at_lower_margin, statement: "Revenue growth is picking up while gross margin is narrowing", when: {revenue_growth_yoy: up, gross_margin: down}}
+  - {key: credit_costs_against_margin, statement: "Credit costs are taking more of revenue while net margin is narrowing", when: {credit_cost_ratio: up, net_margin: down}}

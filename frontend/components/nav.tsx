@@ -13,12 +13,13 @@ const PAGES = [
   ["/peers", "Peers"],
   ["/hypotheses", "Hypotheses"],
   ["/coverage", "Coverage"],
+  ["/guide", "Guide"],
 ];
 
 export function MainNav() {
   const path = usePathname();
   return (
-    <nav aria-label="Main" className="-mx-2 flex overflow-x-auto [scrollbar-width:none] text-sm sm:-mx-3">
+    <nav aria-label="Main" className="-mx-2 flex overflow-x-auto pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] [scrollbar-width:none] text-sm sm:-mx-3 sm:pr-0 sm:[mask-image:none]">
       {PAGES.map(([href, name]) => {
         const current = href === "/" ? path === "/" : path.startsWith(href);
         return (

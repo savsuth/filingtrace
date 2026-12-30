@@ -30,11 +30,14 @@ from weekly_intel.analyze.config import MetricsConfig
 from weekly_intel.db.concepts import COMPANY_CONCEPTS
 from weekly_intel.db.vintage import restatements
 from weekly_intel.publish.claims import Statement, count_of
-from weekly_intel.publish.crosscompany import Move, measured, moves_at, tensions_of
+from weekly_intel.publish.crosscompany import Move, moves_at, tensions_of
 from weekly_intel.publish.editorial import sentences, style_problems
 from weekly_intel.publish.factsheet import hypothesis_states, metric_values, next_report
 from weekly_intel.publish.format import format_change, format_value
 from weekly_intel.publish.segments import segment_growth, spaced
+from weekly_intel.publish.words import clause, day, sentence, status
+from weekly_intel.publish.words import filed as filed_as
+from weekly_intel.publish.words import span as from_to
 from weekly_intel.reason.synthesis import ADVICE, CERTAIN, NUMBER_WORDS, numbers
 from weekly_intel.validate.config import Evidence, ValidationRules
 from weekly_intel.validate.crosscheck import (
@@ -125,7 +128,7 @@ _UNREAD = {
 }
 _EMPTY = {
     4: "Operating cash flow and capital expenditure are not meaningful measures for a bank.",
-    7: "No measure moved past its threshold in the latest quarter.",
+    7: "No measure changed enough to count in the latest quarter.",
     9: "No later filing changed an amount.",
 }
 _ANNUAL = (
@@ -143,6 +146,7 @@ _ANNUAL = (
 )
 _QUARTERS_SHOWN = 9
 _REVIEW = "REQUIRES REVIEW"
+_ABSENT = "\u2013"
 
 
 class NotesError(ValueError):
@@ -582,10 +586,10 @@ def check_writing(notes: CompanyNotes) -> list[str]:
     for note in notes.notes:
         where = f"section {note.section}, {note.text[:60]!r}"
         found += [f"{where}: {p}" for p in style_problems(note.text, note.label)]
-        for sentence in sentences(note.text):
-            if sentence in seen:
-                found.append(f"{where}: {sentence[:60]!r} is said twice")
-            seen.add(sentence)
+        for said in sentences(note.text):
+            if said in seen:
+                found.append(f"{where}: {said[:60]!r} is said twice")
+            seen.add(said)
     for section in sorted({n.section for n in notes.notes}):
         if (leads := sum(n.lead for n in notes.notes if n.section == section)) != 1:
             found.append(f"section {section} has {leads} notes marked `lead`, and needs one")
@@ -593,10 +597,6 @@ def check_writing(notes: CompanyNotes) -> list[str]:
 
 
 # --- What code writes --------------------------------------------------------------------------
-
-
-def _day(day: date) -> str:
-    return f"{day.day} {day:%B %Y}"
 
 
 def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
@@ -611,7 +611,7 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
 def _shown(company: Company, key: str, quarter: str) -> ReportCell:
     cell = company.cells.get((key, quarter))
     if cell is None:
-        return ReportCell(shown="n/a")
+        return ReportCell(shown=_ABSENT)
     if company.usable(key) is not None:
         return ReportCell(shown=_REVIEW)
     shown = cell.shown.replace(" percentage points", " pp")  # a table has no room for the words
@@ -641,7 +641,7 @@ def _quarter_table(company: Company, keys: Sequence[str]) -> ReportTable:
 
 def compared(moves: Sequence[tuple[int, str]]) -> str:
     """ ", up 20.4% from the previous quarter ($96.2 billion) and 103.2% from ..."."""
-    verb = {1: "up ", -1: "down ", 0: "unchanged from "}
+    verb = {1: "up ", -1: "down ", 0: "little changed from "}
     said = ""
     for i, (way, move) in enumerate(moves):
         same = i > 0 and moves[i - 1][0] == way
@@ -677,8 +677,8 @@ def _spoken(company: Company, section: int) -> list[Statement]:
             else:
                 size = format_change(change, now.unit)
             way = (change > 0) - (change < 0)
-            if not re.search("[1-9]", size):  # the same at the precision shown
-                moves.append((0, f"{when} ({before.shown})"))
+            if not re.search("[1-9]", size) or (change and before.shown == now.shown):
+                moves.append((0, f"{when} ({before.shown})"))  # the same at the precision shown
                 continue
             moves.append((way, f"{size} from {when} ({before.shown})" if way else when))
         verb = "were" if key == "deposits" else "was"
@@ -731,19 +731,19 @@ def _breakdowns(
             for span in (now, before):
                 amount = amounts.get((axis, member, span)) if span else None
                 if amount is None:
-                    sides.append(ReportCell(shown="n/a"))
+                    sides.append(ReportCell(shown=_ABSENT))
                 elif (f"revenue of {label}", span) not in agreed:
                     sides.append(ReportCell(shown=_REVIEW))
                 else:
                     shown = format_value(amount[0], "USD")
                     sides.append(ReportCell(shown=shown, evidence=amount[1]))
                     values.append(amount[0])
-            if all(s.shown == "n/a" for s in sides):
+            if all(s.shown == _ABSENT for s in sides):
                 continue
             growth = (
                 format_value(values[0] / values[1] - 1, "ratio")
                 if len(values) == 2 and values[1] > 0
-                else "n/a"
+                else _ABSENT
             )
             rows.append(ReportRow(name=label, cells=(*sides, ReportCell(shown=growth))))
         title = axis.partition(":")[2].removesuffix("Axis")
@@ -752,11 +752,12 @@ def _breakdowns(
             "ProductOrService": "market",
             "StatementGeographical": "customer headquarters",
         }.get(title, title)
-        year = f"{before[0]} to {before[1]}" if before else "a year earlier"
+        year = from_to(before[0] or before[1], before[1]) if before else "a year earlier"
         tables.append(
             ReportTable(
-                caption=f"Revenue by {by}, from the {filing['form']} for {_day(end)}:",
-                header=(by, f"{now[0]} to {now[1]}", year, "growth"),
+                caption=f"Revenue by {by}, from the {filing['form']} for the period ended "
+                f"{day(end)}:",
+                header=(by, from_to(now[0] or now[1], now[1]), year, "growth"),
                 rows=tuple(rows),
                 cited=True,
             )
@@ -792,7 +793,7 @@ def _annual(connection: Connection, company: Company, config: MetricsConfig) -> 
         for year in years:
             found = values.get((key, year))
             if found is None:
-                cells.append(ReportCell(shown="n/a"))
+                cells.append(ReportCell(shown=_ABSENT))
                 continue
             unit = "USD/share" if units[key] == "per_share" else "USD"
             shown = _REVIEW if company.usable(key) else Cell(found[0], unit, "").shown
@@ -803,15 +804,16 @@ def _annual(connection: Connection, company: Company, config: MetricsConfig) -> 
     for year in years:
         flow = values.get(("operating_cash_flow", year))
         spent = values.get(("capital_expenditure", year))
-        shown = format_value(flow[0] - spent[0], "USD") if flow and spent else "n/a"
+        shown = format_value(flow[0] - spent[0], "USD") if flow and spent else _ABSENT
         free.append(ReportCell(shown=shown))
     title = "Free cash flow (calculated: the two rows above)"
-    if any(c.shown != "n/a" for c in free):
+    if any(c.shown != _ABSENT for c in free):
         rows.append(ReportRow(name=title, cells=tuple(free)))
     last = annual[-1]
     return ReportTable(
-        caption=f"Fiscal years, from the {last['form']} for {_day(last['period_of_report'])}:",
-        header=("year ended", *(y.isoformat() for y in years)),
+        caption=f"Fiscal years, from the {last['form']} for the year ended "
+        f"{day(last['period_of_report'])}:",
+        header=("year ended", *(day(y) for y in years)),
         rows=tuple(rows),
         cited=True,
     )
@@ -862,7 +864,7 @@ def _changes(connection: Connection, company: Company) -> tuple[list[_Changed], 
         ).one()
         old, new = filing[r.before.filing_id], filing[r.after.filing_id]
         words = spaced(concept).lower()
-        when = f"for {_day(start)} to {_day(end)}" if start else f"at {_day(end)}"
+        when = f"for {from_to(start, end)}" if start else f"at {day(end)}"
         is_rate = re.search(r"Rate|Percent", concept) is not None
         before, after = (_filed(v.value, unit, is_rate=is_rate) for v in (r.before, r.after))
         found.append(
@@ -870,9 +872,9 @@ def _changes(connection: Connection, company: Company) -> tuple[list[_Changed], 
                 f'"{words[0].upper()}{words[1:]}"',
                 abs(r.after.value - r.before.value),
                 r.before.value == -r.after.value,
-                f"{when}: reported as {before} in the {old['form']} "
-                f"for {_day(old['period_of_report'])} and as {after} in the {new['form']} for "
-                f"{_day(new['period_of_report'])}.",
+                f"{when} was {before} in the {old['form']} for the period ended "
+                f"{day(old['period_of_report'])} and {after} in the {new['form']} for the period "
+                f"ended {day(new['period_of_report'])}.",
                 (f"X{r.before.fact_id}", f"X{r.after.fact_id}"),
             )
         )
@@ -896,7 +898,7 @@ def _restated(changes: Sequence[_Changed], *, used: bool) -> list[Statement]:
                 9,
                 "calculated",
                 f"{len(signs)} amounts are the same in two filings and only their sign differs. "
-                f"The largest is {example.concept} {example.said}",
+                f"The largest: {example.concept} {example.said}",
                 example.evidence,
             )
         )
@@ -909,8 +911,8 @@ def _restated(changes: Sequence[_Changed], *, used: bool) -> list[Statement]:
                 Statement(
                     9,
                     "calculated",
-                    f"{concept}: later filings changed {len(group)} amounts. The largest change "
-                    f"is {largest.said}",
+                    f"{concept}: later filings changed {len(group)} amounts. In the largest "
+                    f"change, the amount {largest.said}",
                     largest.evidence,
                 )
             )
@@ -931,7 +933,7 @@ def _restated(changes: Sequence[_Changed], *, used: bool) -> list[Statement]:
             Statement(
                 9,
                 "calculated",
-                "None of the changes listed here affects a figure in the tables of this report. "
+                "None of these changes affects a figure in the tables of this report. "
                 "Where a later filing repeats an amount used in those tables, the amount is the "
                 "same. The comparison covers company totals only, not breakdowns or amounts "
                 "quoted from the text of the filings.",
@@ -962,20 +964,25 @@ def _segments(
                 name=s["name"],
                 cells=(
                     ReportCell(shown=s["shown_revenue"], evidence=now),
-                    ReportCell(shown=s["shown_growth"] or "n/a", evidence=before),
+                    ReportCell(shown=s["shown_growth"] or _ABSENT, evidence=before),
                     ReportCell(
-                        shown=s["shown_operating_income"] or "n/a",
+                        shown=s["shown_operating_income"] or _ABSENT,
                         evidence=profit[0] if profit else None,
                     ),
-                    ReportCell(shown=s["shown_margin"] or "n/a"),
+                    ReportCell(shown=s["shown_margin"] or _ABSENT),
                 ),
             )
         )
-    span = f"{period['start']} to {period['end']}"
     table = ReportTable(
-        caption=f"Revenue by segment, from the {filing['form']} for "
-        f"{_day(filing['period_of_report'])}:",
-        header=("segment", span, "growth", "operating income", "margin"),
+        caption=f"Revenue by segment, from the {filing['form']} for the period "
+        f"ended {day(filing['period_of_report'])}:",
+        header=(
+            "segment",
+            from_to(period["start"], period["end"]),
+            "growth",
+            "operating income",
+            "margin",
+        ),
         rows=tuple(rows),
         cited=True,
     )
@@ -997,12 +1004,10 @@ def _observed(
     def behind(found: Sequence[Move]) -> tuple[str, ...]:
         return tuple(s.evidence for m in found for s in (m.now, m.before) if s)
 
-    meaning = {r.metric: {"up": r.up, "down": r.down} for r in config.signals}
     found: list[Statement] = []
     for move in sorted(moves.values(), key=lambda m: (-Decimal(m.materiality), m.metric_key)):
         if move.moved != "flat":
-            words = meaning[move.metric_key][move.moved]
-            said = f"{words[0].upper()}{words[1:]}. {measured(move)}."
+            said = f"{sentence(clause(move.model_dump()))}."
             found.append(Statement(7, "calculated", said, behind([move])))
     for tension in tensions_of(comparison, company.ticker, moves) if comparison else ():
         found.append(Statement(8, "calculated", tension.text, behind(tension.moves)))
@@ -1011,11 +1016,12 @@ def _observed(
         if near and h["status"] not in ("confirmed", "rejected", "inconclusive"):
             counted = h["supporting"] + h["contradicting"] + h["neutral"]
             said = (
-                f"{h['statement']} It is tested on {h['ticker']}, {h['test']}. "
-                f"Status: {h['status']}, {counted or 'no'} "
+                f"{h['statement']} The test is {h['test']} at "
+                f"{h['company']}. "
+                f"Status: {status(h['status'])}, with {counted or 'no'} "
                 f"{'quarter' if counted == 1 else 'quarters'} counted so far. "
-                f"{count_of(h['reject_after'] - h['contradicting'], 'more quarter')} missing the "
-                "test would disprove it."
+                f"{sentence(count_of(h['reject_after'] - h['contradicting'], 'more quarter'))} "
+                "that miss the test would disprove it."
             )
             found.append(Statement(10, "hypothesis", said, (h["evidence"],), None, h["confidence"]))
     if due := next_report(connection, company.ticker):
@@ -1116,8 +1122,8 @@ def company_report(
     written = WrittenReport(
         ticker=ticker,
         title=f"{company.name} ({ticker}): report based on {len(company.filings)} filings",
-        latest=f"Latest report: {latest['form']} for the period ended "
-        f"{_day(latest['period_of_report'])}, accepted {_day(latest['accepted_at'].date())}.",
+        latest=f"The latest is the {filed_as(latest['form'])} for the period ended "
+        f"{day(latest['period_of_report'])}, filed on {day(latest['accepted_at'].date())}.",
         warnings=tuple(_warnings(company)),
         sections=tuple(sections),
         documents=tuple(
@@ -1201,7 +1207,7 @@ _LABELS = (
     "filing states. A hypothesis is a proposition that later evidence may confirm or disprove. "
     "Evidence is given in parentheses: X is a filed fact, C a quarter calculated from two filed "
     "amounts and M a metric, all listed in evidence.md; the others are pages of the documents "
-    "listed at the end. The entry n/a means that the filings read do not contain the value."
+    "listed at the end. A dash means that the filings read do not contain the value."
 )
 
 

@@ -1,7 +1,7 @@
 // The core companies side by side: what moved, who disagrees, and what cannot be compared.
 import Link from "next/link";
 
-import { EvidenceLink, Statement, TextLink, shortAmount } from "@/components/page";
+import { EvidenceLink, Statement, TextLink, shortAmount, withSign } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import type { Schemas } from "@/lib/api/client";
 
@@ -102,13 +102,16 @@ export function Divergences({ items }: { items: Comparison["divergences"] }) {
   );
 }
 
-type Risk = { key: string; ticker: string; text: string; evidence: string[] };
+type Risk = { key: string; ticker: string; name: string; text: string; evidence: string[] };
 
 /** Figures of a company that pull against each other, and a growing share of its customers. */
 export function risksOf(comparison: Comparison, ticker?: string): Risk[] {
+  const names = new Map(comparison.members.map((member) => [member.ticker, member.name]));
+  const nameOf = (key: string) => names.get(key) ?? key;
   const tensions = comparison.tensions.map((item) => ({
     key: `${item.ticker}/${item.key}`,
     ticker: item.ticker,
+    name: nameOf(item.ticker),
     text: item.text,
     evidence: [
       ...new Set(
@@ -122,7 +125,7 @@ export function risksOf(comparison: Comparison, ticker?: string): Risk[] {
       .filter((share) => share.rising)
       .map((share) => [
         share.ticker,
-        { key: `${share.ticker}/customers`, ticker: share.ticker, text: share.text, evidence: share.evidence },
+        { key: `${share.ticker}/customers`, ticker: share.ticker, name: nameOf(share.ticker), text: share.text, evidence: share.evidence },
       ]),
   );
   return [...tensions, ...shares.values()].filter((risk) => !ticker || risk.ticker === ticker);
@@ -132,7 +135,7 @@ export function Risks({ items }: { items: Risk[] }) {
   return (
     <ul className="flex flex-col">
       {items.map((item) => (
-        <Statement key={item.key} text={item.text} label={item.ticker} byModel={false}>
+        <Statement key={item.key} text={item.text} label={item.name} byModel={false}>
           {item.evidence.map((id) => (
             <EvidenceLink key={id} id={id} />
           ))}
@@ -143,7 +146,8 @@ export function Risks({ items }: { items: Risk[] }) {
 }
 
 /** What only one company reports, such as a cloud segment: shown, never compared. */
-export function BusinessLines({ items }: { items: Comparison["specific"] }) {
+export function BusinessLines({ items, members }: { items: Comparison["specific"]; members: Comparison["members"] }) {
+  const names = new Map(members.map((member) => [member.ticker, member.name]));
   return (
     <Table>
       <thead>
@@ -151,7 +155,7 @@ export function BusinessLines({ items }: { items: Comparison["specific"] }) {
           <TableHead className="pl-0">Company</TableHead>
           <TableHead>Business</TableHead>
           <TableHead className="text-right">Revenue</TableHead>
-          <TableHead className="text-right">Year over year</TableHead>
+          <TableHead className="text-right">Growth, year over year</TableHead>
           <TableHead className="text-right">Operating margin</TableHead>
           <TableHead>Evidence</TableHead>
         </TableRow>
@@ -161,12 +165,12 @@ export function BusinessLines({ items }: { items: Comparison["specific"] }) {
           company.lines.map((line) => (
             <TableRow key={`${company.ticker}/${line.name}`}>
               <TableCell className="pl-0 font-medium">
-                <TextLink href={`/companies/${company.ticker}#segments`}>{company.ticker}</TextLink>
+                <TextLink href={`/companies/${company.ticker}#segments`}>{names.get(company.ticker) ?? company.ticker}</TextLink>
               </TableCell>
               <TableCell>{line.name}</TableCell>
               <TableCell className="text-right tabular-nums">{shortAmount(line.shown_revenue)}</TableCell>
-              <TableCell className="text-right tabular-nums">{line.shown_growth ?? "n/a"}</TableCell>
-              <TableCell className="text-right tabular-nums">{line.shown_margin ?? "n/a"}</TableCell>
+              <TableCell className="text-right tabular-nums">{line.shown_growth ? withSign(line.shown_growth) : "\u2013"}</TableCell>
+              <TableCell className="text-right tabular-nums">{line.shown_margin ?? "\u2013"}</TableCell>
               <TableCell>
                 <span className="flex flex-wrap gap-1">
                   {line.evidence.map((id) => (
@@ -220,7 +224,7 @@ export function ComparisonTable({ comparison }: { comparison: Comparison }) {
                       </Link>
                     ) : (
                       <span className="text-muted-foreground">
-                        {cell.use === "not_applicable" ? "n/a" : "No data"}
+                        {cell.use === "not_applicable" ? "n/a" : "\u2013"}
                       </span>
                     )}
                   </TableCell>

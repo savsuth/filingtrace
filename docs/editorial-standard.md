@@ -55,7 +55,7 @@ State an observation once; repeat it in a later section only for a different imp
 - Plain, professional English. The precise word rather than the impressive one.
 - Sentences of up to 35 words and one point per statement.
 - No contractions, conversational phrases, promotion, drama or investment advice.
-- Periods as `Q3 FY2027` and `FY2027`, as in the tables; days as `25 October 2026`.
+- Periods as `Q3 FY2027` and `FY2027`, as in the tables; days as `October 25, 2026`.
 - "The previous quarter" and "a year earlier", never "recently".
 - Amounts with their unit, `$65.5 billion`, also where the page prints 65,528 in millions. A change in a
   percentage is in percentage points.

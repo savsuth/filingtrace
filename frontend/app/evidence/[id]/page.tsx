@@ -5,6 +5,7 @@ import { HypothesisCard } from "@/components/hypothesis";
 import {
   CitedBy,
   Details,
+  EXTRACTION,
   EvidenceLink,
   Limitations,
   PageHeader,
@@ -17,9 +18,11 @@ import {
   formulaInWords,
   groupInWords,
   nameInWords,
+  reasonInWords,
   stateLabel,
 } from "@/components/page";
 import { type Schemas, apiGetOr404 } from "@/lib/api/client";
+import { MEASURES } from "@/lib/glossary";
 
 type Props = PageProps<"/evidence/[id]">;
 
@@ -30,7 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 function FilingLine({ filing }: { filing: Schemas["Filing"] }) {
   return (
     <span>
-      {filing.form} {filing.accession_no}, accepted {formatDate(filing.accepted_at)}{" "}
+      {filing.form} {filing.accession_no}, filed {formatDate(filing.accepted_at)}{" "}
       <EvidenceLink id={filing.evidence_id} />{" "}
       {filing.url ? (
         <a
@@ -48,7 +51,7 @@ function FilingLine({ filing }: { filing: Schemas["Filing"] }) {
 }
 
 function Fact({ fact }: { fact: Schemas["SourceFact"] }) {
-  const sign = { reported: "", minuend: "", subtrahend: "Less " }[fact.role];
+  const sign = { reported: "", minuend: "", subtrahend: "Minus " }[fact.role];
   const period = fact.period_start
     ? `${formatDate(fact.period_start)} to ${formatDate(fact.period_end)}`
     : `at ${formatDate(fact.period_end)}`;
@@ -108,10 +111,16 @@ function MetricView({ evidence }: { evidence: Schemas["MetricEvidence"] }) {
           ))}
         </span>
       </PageHeader>
-      <Limitations items={[...(point.reason ? [formulaInWords(point.reason)] : []), ...evidence.limitations]} />
+      <Limitations items={[...(point.reason ? [reasonInWords(point.reason)] : []), ...evidence.limitations]} />
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.5fr]">
         <Panel title="Calculation">
           <Details>
+            {MEASURES[metric.key] && (
+              <>
+                <dt>Meaning</dt>
+                <dd>{MEASURES[metric.key]}</dd>
+              </>
+            )}
             <dt>Formula</dt>
             <dd className="first-letter:uppercase">{formulaInWords(metric.formula)}</dd>
             <dt>Period</dt>
@@ -184,13 +193,13 @@ function CalculationView({ evidence }: { evidence: Schemas["CalculationEvidence"
       >
         <TextLink href={`/companies/${ticker}#history`}>{ticker} over time</TextLink>
       </PageHeader>
-      {!evidence.is_current && <Limitations items={["Replaced since: an input was restated."]} />}
+      {!evidence.is_current && <Limitations items={["A later filing restated one of the amounts, so a newer value has replaced this one."]} />}
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.5fr]">
         <Panel title="Calculation">
           <Details>
             <dt>Method</dt>
             <dd>
-              No filing states this quarter on its own. It is the first amount less the second.
+              No filing states this quarter on its own. It is the first amount minus the second.
             </dd>
             <dt>Period</dt>
             <dd>
@@ -247,7 +256,7 @@ export default async function Evidence({ params }: Props) {
   if (evidence.hypothesis) {
     return (
       <>
-        <PageHeader title={`Hypothesis event ${id}`} />
+        <PageHeader title={`Hypothesis history, ${id}`} />
         <HypothesisCard hypothesis={evidence.hypothesis} open />
       </>
     );
@@ -266,9 +275,9 @@ export default async function Evidence({ params }: Props) {
           <FilingLine filing={filing} />
         </p>
         <Details>
-          <dt>Data extraction</dt>
+          <dt>Figures read</dt>
           <dd>
-            <span className="inline-block first-letter:uppercase">{filing.extraction}</span>
+            {EXTRACTION[filing.extraction]}
             {filing.error && `. ${filing.error}`}
           </dd>
         </Details>
