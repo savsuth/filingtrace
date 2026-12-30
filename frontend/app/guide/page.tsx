@@ -3,11 +3,32 @@ import type { Metadata } from "next";
 import { SectionNav } from "@/components/nav";
 import { PageHeader, Panel, TextLink } from "@/components/page";
 import { apiGet } from "@/lib/api/client";
-import { FIGURES, MEASURES, TERMS } from "@/lib/glossary";
+import {
+  CHECK_MEANINGS,
+  FIGURES,
+  FIGURE_GROUPS,
+  MEASURES,
+  MEASURE_GROUPS,
+  STATUS_MEANINGS,
+  TERMS,
+  VALUE_STATES,
+} from "@/lib/glossary";
 
 export const metadata: Metadata = { title: "Guide" };
 
-function Terms({ items }: { items: [term: string, meaning: string][] }) {
+type Items = [term: string, meaning: string][];
+
+/** Terms under headings, so that a long list can be scanned. */
+function Groups({ groups }: { groups: [title: string, items: Items][] }) {
+  return groups.map(([title, items]) => (
+    <div key={title} className="@container flex flex-col gap-3">
+      <h3 className="font-semibold">{title}</h3>
+      <Terms items={items} />
+    </div>
+  ));
+}
+
+function Terms({ items }: { items: Items }) {
   return (
     <dl className="grid gap-x-8 text-sm @2xl:grid-cols-[17rem_1fr]">
       {items.map(([term, meaning]) => (
@@ -22,9 +43,17 @@ function Terms({ items }: { items: [term: string, meaning: string][] }) {
 
 export default async function Guide() {
   const metrics = await apiGet("/api/v1/metrics");
-  const measures = metrics.flatMap(({ key, name }) =>
-    MEASURES[key] ? [[name, MEASURES[key]] as [string, string]] : [],
-  );
+  const measures = MEASURE_GROUPS.map(([category, title]): [string, Items] => [
+    title,
+    metrics.flatMap(({ key, name, category: own }): Items =>
+      own === category && MEASURES[key] ? [[name, MEASURES[key]]] : [],
+    ),
+  ]);
+  const grouped = new Set(FIGURE_GROUPS.flatMap(([, keys]) => keys));
+  const figures: [string, Items][] = [
+    ...FIGURE_GROUPS.map(([title, keys]): [string, Items] => [title, keys.map((key) => FIGURES[key])]),
+    ["Shares", Object.keys(FIGURES).filter((key) => !grouped.has(key)).map((key) => FIGURES[key])],
+  ];
   return (
     <>
       <PageHeader title="Guide">
@@ -38,8 +67,9 @@ export default async function Guide() {
             ["statements", "Statements and evidence"],
             ["moves", "What counts as a move"],
             ["terms", "Terms"],
-            ["measures", "Measures"],
             ["figures", "Reported figures"],
+            ["measures", "Measures"],
+            ["labels", "Status labels"],
           ]}
         />
       </div>
@@ -67,7 +97,6 @@ export default async function Guide() {
             ["Hypothesis", "A prediction that later reports will confirm or reject."],
             ["Written by AI", "The sentence was written by an AI model. It cites the pages it is based on."],
             ["Evidence links", "The small codes lead to the source. F is a filing, X an amount in a filing, C a quarter worked out from two filed amounts, M a calculated measure, and H a step in the history of a hypothesis."],
-            ["Missing values", "A dash means that no value is on record. It never means zero."],
           ]}
         />
       </Panel>
@@ -82,11 +111,24 @@ export default async function Guide() {
       <Panel title="Terms" id="terms">
         <Terms items={TERMS} />
       </Panel>
-      <Panel title="Measures" id="measures" note="Calculated here from the reported figures, the same way for every company.">
-        <Terms items={measures} />
-      </Panel>
       <Panel title="Reported figures" id="figures" note="Taken from the filings.">
-        <Terms items={Object.values(FIGURES)} />
+        <Groups groups={figures} />
+      </Panel>
+      <Panel
+        title="Measures"
+        id="measures"
+        note="Calculated from the reported figures, the same way for every company. Negative growth is a fall."
+      >
+        <Groups groups={measures} />
+      </Panel>
+      <Panel title="Status labels" id="labels">
+        <Groups
+          groups={[
+            ["When a value is missing", VALUE_STATES],
+            ["How far a figure was checked", CHECK_MEANINGS],
+            ["Where a hypothesis stands", STATUS_MEANINGS],
+          ]}
+        />
       </Panel>
     </>
   );

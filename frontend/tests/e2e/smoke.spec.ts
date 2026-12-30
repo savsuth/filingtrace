@@ -206,6 +206,15 @@ test("the guide explains every measure that the site shows", async ({ page }) =>
   await page.goto("/peers");
   const offered = await page.getByLabel("Measure").locator("option").allTextContents();
   expect(explained.toSorted()).toEqual(offered.map((name) => name.trim()).toSorted());
+
+  await page.goto("/coverage");
+  const checks = page.getByRole("columnheader", { name: /matched|checked|reviewed|Unresolved/i });
+  const labels = await checks.allTextContents();
+  expect(labels.length).toBeGreaterThan(0);
+  await page.goto("/guide");
+  for (const label of labels) {
+    await expect(page.locator("#labels dt").getByText(label.trim(), { exact: true })).toBeVisible();
+  }
 });
 
 test("an unknown address is a 404 page", async ({ page }) => {

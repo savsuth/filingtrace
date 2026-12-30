@@ -5,6 +5,7 @@ import { QuarterBarChart } from "@/components/charts/quarter-bar-chart";
 import { Panel, shortAmount, withSign } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import type { Schemas } from "@/lib/api/client";
+import { FIGURE_GROUPS } from "@/lib/glossary";
 import { cn } from "@/lib/utils";
 
 type Figures = Schemas["FigureSeries"][];
@@ -21,41 +22,6 @@ const TILES: { key: string; note: string; change?: string }[] = [
 ];
 
 const CHARTS = ["revenue", "gross_profit", "operating_income", "net_income"];
-
-const ROWS: [string, string[]][] = [
-  [
-    "Income statement",
-    [
-      "revenue",
-      "cost_of_revenue",
-      "gross_profit",
-      "research_and_development",
-      "operating_expenses",
-      "operating_income",
-      "net_income",
-      "eps_diluted",
-      "net_interest_income",
-      "noninterest_expense",
-      "credit_loss_provision",
-    ],
-  ],
-  ["Cash flow", ["operating_cash_flow", "capital_expenditure"]],
-  [
-    "Balance sheet, quarter end",
-    [
-      "cash_and_equivalents",
-      "receivables",
-      "inventory",
-      "current_assets",
-      "total_assets",
-      "deposits",
-      "current_liabilities",
-      "debt_current",
-      "long_term_debt",
-      "stockholders_equity",
-    ],
-  ],
-];
 
 function Value({ point }: { point: { shown: string | null; evidence_id: string } }) {
   return (
@@ -182,7 +148,7 @@ export function FinancialHistory({ figures }: { figures: Figures }) {
             ))}
           </TableRow>
         </thead>
-        {ROWS.map(([title, keys]) => {
+        {FIGURE_GROUPS.map(([title, keys]) => {
           const rows = keys.flatMap((key) => figures.find((f) => f.key === key) ?? []);
           if (rows.length === 0) return null;
           return (

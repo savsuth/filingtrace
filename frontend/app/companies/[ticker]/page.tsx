@@ -29,18 +29,10 @@ import {
 } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { type Schemas, apiGet, apiGetOr404, apiGetOrNull } from "@/lib/api/client";
-import { FIGURES, MEASURES } from "@/lib/glossary";
+import { FIGURES, MEASURES, MEASURE_GROUPS } from "@/lib/glossary";
 import { cn } from "@/lib/utils";
 
 type Props = PageProps<"/companies/[ticker]">;
-
-const CATEGORIES: [string, string][] = [
-  ["growth", "Growth"],
-  ["margin", "Margins"],
-  ["cash_flow", "Cash flow"],
-  ["investment", "Investment"],
-  ["balance_sheet", "Balance sheet"],
-];
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: (await params).ticker.toUpperCase() };
@@ -276,7 +268,7 @@ export default async function Company({ params }: Props) {
     apiGetOrNull("/api/v1/companies/{ticker}/report", { path: { ticker } }),
     apiGet("/api/v1/comparison"),
   ]);
-  const shown = CATEGORIES.filter(([key]) => metrics.some((s) => s.metric.category === key));
+  const shown = MEASURE_GROUPS.filter(([key]) => metrics.some((s) => s.metric.category === key));
   const revenue = figures.find((series) => series.key === "revenue")?.points ?? [];
   const risks = comparison ? risksOf(comparison, company.ticker) : [];
   return (

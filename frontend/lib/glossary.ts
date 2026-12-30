@@ -53,7 +53,7 @@ export const MEASURES: Record<string, string> = {
   current_ratio: "Current assets divided by current liabilities. Below 1x, more has to be paid within a year than is expected to come in.",
   receivables_growth_gap_yoy: "How much faster unpaid sales grew than revenue. A large gap can mean customers are paying later.",
   inventory_growth_gap_yoy: "How much faster inventory grew than revenue. A large gap can mean goods are selling more slowly, or stock is being built up.",
-  diluted_share_change_yoy: "How the number of shares changed from a year earlier. Fewer shares usually means buybacks.",
+  diluted_share_change_yoy: "How the number of shares changed from a year earlier. A fall usually means that the company bought back its own shares.",
   equity_to_assets: "The share of assets that is paid for by the owners and not by borrowing.",
   capex_intensity: "How much of revenue is spent on long-lived assets.",
   capex_growth_yoy: "How much larger capital expenditure was than in the same quarter a year earlier.",
@@ -72,9 +72,84 @@ export const TERMS: [term: string, meaning: string][] = [
   ["Year over year", "Compared with the same quarter a year earlier."],
   ["Quarter over quarter", "Compared with the quarter just before."],
   ["Percentage point (pp)", "The difference between two percentages. From 30% to 33% is a rise of 3 percentage points."],
-  ["B, M and x", "In tables, B stands for billion and M for million U.S. dollars. 1.5x means one and a half times."],
+  ["M, B, T and x", "In tables, M stands for million, B for billion and T for trillion U.S. dollars. 1.5x means one and a half times."],
   ["Segment", "A part of the business that the company reports on separately. Each company draws the lines its own way."],
   ["Restated", "A later filing gives a different amount for the same period. The latest amount is used, and the first one stays on record."],
   ["Median", "The middle value: half of the companies are above it and half below."],
   ["Limited comparability", "Marked with an asterisk. The company defines the figure differently, so it should not be ranked against the others."],
+];
+
+/** The headings the figures and the measures are listed under, on every page. */
+export const FIGURE_GROUPS: [string, string[]][] = [
+  [
+    "Income statement",
+    [
+      "revenue",
+      "cost_of_revenue",
+      "gross_profit",
+      "research_and_development",
+      "operating_expenses",
+      "operating_income",
+      "net_income",
+      "eps_diluted",
+      "net_interest_income",
+      "noninterest_expense",
+      "credit_loss_provision",
+    ],
+  ],
+  ["Cash flow", ["operating_cash_flow", "capital_expenditure"]],
+  [
+    "Balance sheet, quarter end",
+    [
+      "cash_and_equivalents",
+      "receivables",
+      "inventory",
+      "current_assets",
+      "total_assets",
+      "deposits",
+      "current_liabilities",
+      "debt_current",
+      "long_term_debt",
+      "stockholders_equity",
+    ],
+  ],
+];
+
+export const MEASURE_GROUPS: [string, string][] = [
+  ["growth", "Growth"],
+  ["margin", "Margins"],
+  ["cash_flow", "Cash flow"],
+  ["investment", "Investment"],
+  ["balance_sheet", "Balance sheet"],
+];
+
+/** What the site says instead of a value, or beside one. */
+export const VALUE_STATES: [term: string, meaning: string][] = [
+  ["\u2013 (dash)", "No value is on record. It never means zero."],
+  ["n/a, not applicable", "The figure or measure does not fit this kind of company, such as gross margin at a bank."],
+  ["Not reported", "The report was read and does not give this figure as tagged data."],
+  ["Not available", "A measure cannot be calculated, because a figure it needs is missing."],
+  ["Not meaningful", "The calculation would divide by zero or by a negative amount, such as growth from a loss."],
+  ["Under review", "The filed amounts leave the figure in doubt. It is held back until that is settled."],
+];
+
+/** How far a figure was compared with the printed statements. */
+export const CHECK_MEANINGS: [term: string, meaning: string][] = [
+  ["Not checked", "The figure comes from the filing's tagged data and has not been compared with a printed statement."],
+  ["Partially matched", "A program found some of the printed values it compared."],
+  ["Programmatically matched", "A program found all of the printed values it compared."],
+  ["Human reviewed", "A person compared the figure with the filing."],
+  ["Unresolved", "A printed value differs from the figure, or none of them matched it."],
+];
+
+export const STATUS_MEANINGS: [term: string, meaning: string][] = [
+  ["Not yet tested", "No quarter has been reported since it was written."],
+  ["Strengthening", "The latest quarter supports it."],
+  ["Supported", "At least four quarters in a row support it."],
+  ["Weakening", "The latest quarter contradicts it."],
+  ["Not supported", "At least two quarters in a row contradict it."],
+  ["Reversed", "It was supported, and then at least two quarters in a row contradicted it."],
+  ["Confirmed or rejected", "The number of quarters set in advance was reached, for it or against it."],
+  ["Inconclusive", "Time ran out before either number was reached."],
+  ["Low, medium or high confidence", "How much evidence stands behind the status. It counts quarters and is not a probability."],
 ];
