@@ -6,8 +6,6 @@ Company and peer analysis from SEC filings, with every figure linked to its sour
 <a href="https://35-227-71-242.sslip.io"><strong>Live demo</strong></a>
 </p>
 
-![The NVIDIA page: headline figures and quarterly charts](docs/images/company.png)
-
 ---
 
 ## Table of Contents
@@ -16,6 +14,8 @@ Company and peer analysis from SEC filings, with every figure linked to its sour
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [Design principles](#design-principles)
+- [Installation](#installation)
+- [Deployment](#deployment)
 - [Built using](#built-using)
 - [Repository layout](#repository-layout)
 - [Testing](#testing)
@@ -34,18 +34,29 @@ financial measures on the same basis for every company, and shows where each num
 
 ## What it does
 
-- **Company pages:** quarterly history of revenue, profit, margins, cash flow and balance sheet.
-- **Company reports:** a written report for each company, covering results, segments, restatements and
-  what to monitor next.
-- **Peer comparison:** one measure or all measures, side by side for the same calendar period.
-- **Intelligence:** shared trends, differences between companies and potential risks.
-- **Weekly briefings:** a summary of new filings and the changes they caused.
-- **Hypotheses:** predictions recorded in advance and tested against each new quarter.
-- **Evidence:** every figure leads to its formula, its inputs and the filing they come from.
+**Compares companies.** One measure or all of them, side by side for the same calendar period.
 
-![Evidence page: formula, inputs and links to the SEC filing](docs/images/evidence.png)
+<img src="docs/images/peers.png" alt="Peer comparison: revenue growth of six companies" width="620">
 
-![Peer comparison: revenue growth of six companies](docs/images/peers.png)
+**Finds shared trends and risks.** Trends across companies, differences between them, and unfavorable
+combinations of measures.
+
+<img src="docs/images/intelligence.png" alt="Intelligence: developments shared by several companies" width="620">
+
+**Writes company reports.** Results, segments, margins, cash flow, restatements and what to monitor next.
+Each company also has a page with charts and quarterly history.
+
+<img src="docs/images/report.png" alt="Company report: overview of three fiscal years" width="620">
+
+**Publishes weekly briefings.** New filings and the changes they caused, with each statement labelled.
+
+<img src="docs/images/briefing.png" alt="Weekly briefing: executive summary with labelled statements" width="620">
+
+**Shows the evidence.** Every figure leads to its formula, its inputs and the filing they come from.
+
+<img src="docs/images/evidence.png" alt="Evidence: formula, inputs and links to the SEC filing" width="620">
+
+**Tests hypotheses.** Predictions are recorded in advance and checked against each new quarter.
 
 ## How it works
 
@@ -73,6 +84,50 @@ financial measures on the same basis for every company, and shows where each num
   never shown as zero.
 - **History is kept.** Restated amounts do not overwrite the original ones, and a past briefing shows what
   was known at the time.
+
+## Installation
+
+You need Git and Docker with Compose v2. The project includes a generator for six invented companies with 40
+invented filings, so the whole application runs on your computer without contacting SEC.
+
+1. Get the code and create the settings file. The example passwords are enough for local use:
+
+   ```bash
+   git clone https://github.com/savsuth/filingtrace.git
+   cd filingtrace
+   cp .env.example .env
+   ```
+
+2. Build the two images and start the database:
+
+   ```bash
+   deploy/build.sh
+   docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml build web
+   docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml up -d db migrate
+   ```
+
+3. Create and load the invented filings:
+
+   ```bash
+   docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml --profile pipeline run --rm pipeline sh -c "wi synthetic write --out /tmp/data && WI_CONFIG_DIR=/tmp/data/config wi synthetic load --data /tmp/data"
+   ```
+
+4. Start the site and open http://localhost:18080:
+
+   ```bash
+   WI_HTTP_PORT=18080 docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml up -d
+   ```
+
+To stop it and remove its data:
+
+```bash
+docker compose -p filingtrace-demo --env-file .env -f deploy/compose.yaml down -v
+```
+
+## Deployment
+
+The live demo is deployed on a cloud server, with Docker Compose and HTTPS. The application is packaged in
+containers, so you can host your own copy with any cloud provider you choose.
 
 ## Built using
 
