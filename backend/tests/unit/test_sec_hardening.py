@@ -616,7 +616,7 @@ def test_a_real_run_refuses_a_synced_ledger_before_anything(
 ) -> None:
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
-    directory = home / "Documents" / "sec"
+    directory = home / "Library" / "Mobile Documents" / "sec"
     SecLedger.create(directory, ledger_id="test-real-ledger")
     mock = sec()
     real = OfflineReal(mock, directory)
@@ -1002,7 +1002,7 @@ def test_a_synced_real_root_is_refused(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setenv("HOME", str(home))
     setup = Real(tmp_path)
     path = authorization(setup.files, setup.plan())
-    root = home / "Documents" / "weekly-intel" / "runs"
+    root = home / "Library" / "Mobile Documents" / "runs"
     root.mkdir(parents=True, mode=0o700)
     with pytest.raises(RunRefusedError, match="may be synced"):
         start_real(setup, path, root)
