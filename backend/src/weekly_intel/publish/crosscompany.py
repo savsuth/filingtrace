@@ -364,7 +364,7 @@ JOIN fact_extraction e ON e.id = f.extraction_id AND e.status = 'succeeded'
 JOIN xbrl_concept x ON x.id = f.concept_id AND x.taxonomy = 'us-gaap'
   AND x.local_name IN ('ConcentrationRiskPercentage', 'ConcentrationRiskPercentage1')
 JOIN fiscal_period p ON p.id = f.period_id AND p.start_date IS NOT NULL
-WHERE f.filing_id = :filing
+WHERE e.filing_id = :filing
   AND EXISTS (SELECT FROM dimension_set_member d JOIN xbrl_concept a ON a.id = d.axis_concept_id
     WHERE d.dimension_set_id = f.dimension_set_id AND a.local_name = 'MajorCustomersAxis')
   AND EXISTS (SELECT FROM dimension_set_member d JOIN xbrl_concept m ON m.id = d.member_concept_id

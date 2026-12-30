@@ -770,7 +770,7 @@ JOIN fact_extraction e ON e.id = f.extraction_id AND e.status = 'succeeded'
   AND e.ended_change_set_id IS NULL
 JOIN fiscal_period p ON p.id = f.period_id
 JOIN {COMPANY_CONCEPTS} x ON x.concept_id = f.concept_id AND x.company_id = f.company_id
-WHERE f.filing_id = :filing AND f.dimension_set_id = 0
+WHERE e.filing_id = :filing AND f.dimension_set_id = 0
   AND p.end_date - p.start_date BETWEEN 350 AND 380
 ORDER BY x.priority DESC, f.id
 """  # noqa: S608 - fixed text

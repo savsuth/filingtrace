@@ -51,7 +51,7 @@ SELECT f.id, x.taxonomy || ':' || x.local_name AS concept, f.unit, f.value, f.va
 FROM fact f JOIN fact_extraction e ON e.id = f.extraction_id AND e.status = 'succeeded'
   AND e.ended_change_set_id IS NULL
 JOIN fiscal_period p ON p.id = f.period_id JOIN xbrl_concept x ON x.id = f.concept_id
-WHERE f.filing_id = :filing AND p.start_date IS NOT NULL
+WHERE e.filing_id = :filing AND p.start_date IS NOT NULL
   AND f.concept_id IN (SELECT x.concept_id FROM {COMPANY_CONCEPTS} x
     WHERE x.company_id = f.company_id AND x.key = 'revenue')
 """  # noqa: S608 - fixed text

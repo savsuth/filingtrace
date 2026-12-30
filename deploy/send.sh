@@ -60,6 +60,8 @@ remote "cd $here; $compose up -d --wait db"
 docker exec "$db" sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' |
     remote "cd $here; $compose exec -T db pg_restore -U weekly_intel -d weekly_intel \
         --clean --if-exists --no-owner --single-transaction --exit-on-error"
+# A restored database has no statistics, and without them a company page takes seconds.
+remote "cd $here; $compose exec -T db vacuumdb -U weekly_intel -d weekly_intel --analyze --quiet"
 
 echo "6/6 Starting the site"
 remote "cd $here; $compose up -d --no-build --wait db api web proxy
