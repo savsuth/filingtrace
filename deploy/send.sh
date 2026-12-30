@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Put the website on a server, or update it with the figures now on this computer.
-# The real database is only read. Run it again after any change (docs/hosting.md).
+# The real database is only read. Run it again after any change.
 # Usage, from the repository root:   deploy/send.sh ubuntu@SERVER_IP [site address]
 # Without an address the site gets one made from the IP: https://3-14-15-92.sslip.io
 # WI_SSH holds the ssh command when it needs a key, e.g. WI_SSH="ssh -i ~/.ssh/weekly-intel"
