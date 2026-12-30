@@ -6,19 +6,27 @@ result. It holds no SEC contact, no API key and none of the original filings.
 
 ## Once: create the server
 
-On AWS Lightsail, or any provider with Ubuntu 24.04:
+On any provider with Ubuntu 24.04. The live site runs on a Google Cloud `e2-medium` (4 GB), which
+shows a company page in about 1.5 seconds, and in about 6 with six visitors at the same moment:
 
-1. Create a Linux instance: OS only, Ubuntu 24.04, 2 GB of memory, 2 vCPUs.
-2. Give it a static IP, so its address never changes. It is free while attached to an instance.
+1. Create a Linux server: Ubuntu 24.04, 2 GB of memory or more, 2 vCPUs.
+2. Give it a static IP, so its address never changes.
 3. In its firewall, open HTTPS (443) and HTTP (80), and allow SSH (22) from your own IP only.
-4. Download the SSH key and run `chmod 600` on it.
+4. Put your SSH key on it, for a user who may run `sudo`.
+
+If your own IP changes, sending stops with a connection timeout until the rule for port 22 names the
+new one. On Google Cloud, in Cloud Shell:
+
+```bash
+gcloud compute firewall-rules update default-allow-ssh --source-ranges=YOUR_IP/32
+```
 
 ## Send the site, and send it again after any change
 
 From the repository root, with Docker running and the real database up:
 
 ```bash
-WI_SSH="ssh -i ~/.ssh/weekly-intel.pem" deploy/send.sh ubuntu@SERVER_IP
+WI_SSH="ssh -i ~/.ssh/weekly-intel" deploy/send.sh ubuntu@SERVER_IP
 ```
 
 It builds the images, installs Docker on a new server, copies the images, the six company reports
@@ -54,5 +62,5 @@ database on your computer; back that up as `docs/first-campaign.md` describes.
 
 ## Stop paying
 
-Delete the instance **and** its static IP. A stopped instance is still billed, and so is a static IP
-that is attached to nothing.
+Delete the server **and** its static IP. A stopped server can still cost money, and so can a static
+IP that is attached to nothing.
