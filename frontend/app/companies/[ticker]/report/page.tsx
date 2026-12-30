@@ -31,7 +31,7 @@ function ReportTable({ table }: { table: Schemas["ReportTable"] }) {
       {table.caption && (
         <figcaption className="text-sm font-semibold">{datesInWords(table.caption.replace(/:$/, ""))}</figcaption>
       )}
-      <Table className="text-[0.8125rem] [&_td:not(:first-child)]:whitespace-nowrap">
+      <Table className="text-[0.8125rem] [&_td:first-child]:min-w-36 [&_td:not(:first-child)]:whitespace-nowrap">
         <thead>
           <TableRow className="hover:bg-transparent">
             {table.header.map((name, index) => (
@@ -152,6 +152,9 @@ export default async function CompanyReport({ params }: Props) {
       return url ? [[document.key, url] as [string, string]] : [];
     }),
   );
+  // A problem with a figure is said first. That nobody has checked them yet is said with the sources.
+  const unchecked = report.warnings.filter((warning) => warning.title === "Not checked.");
+  const problems = report.warnings.filter((warning) => !unchecked.includes(warning));
   return (
     <>
       <PageHeader
@@ -188,23 +191,15 @@ export default async function CompanyReport({ params }: Props) {
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-6">
-          <Notice>
-            {report.warnings.map((warning) => (
-              <p key={warning.title}>
-                <strong>{warning.title}</strong> {datesInWords(warning.text)}
-              </p>
-            ))}
-            <p>
-              <strong>How to read it.</strong> Tables and calculated statements come from stored
-              figures. Statements marked{" "}
-              <span className="rounded-md bg-ai-soft px-1.5 py-0.5 text-xs font-medium text-ai">
-                Written by AI
-              </span>{" "}
-              cite the page they are based on. A fact is stated by a filing. An interpretation is a
-              reading that no filing states. A hypothesis is a prediction and can prove wrong. The{" "}
-              <TextLink href="/guide">guide</TextLink> explains the terms.
-            </p>
-          </Notice>
+          {problems.length > 0 && (
+            <Notice warn>
+              {problems.map((warning) => (
+                <p key={warning.title}>
+                  <strong>{warning.title}</strong> {datesInWords(warning.text)}
+                </p>
+              ))}
+            </Notice>
+          )}
           {report.sections.map((section) => (
             <Panel
               key={section.number}
@@ -246,6 +241,18 @@ export default async function CompanyReport({ params }: Props) {
                 </li>
               ))}
             </ul>
+            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+              {unchecked.map((warning) => (
+                <p key={warning.title}>
+                  {warning.title} {warning.text}
+                </p>
+              ))}
+              <p>
+                Tables and calculated statements come from stored figures. Statements marked Written
+                by AI cite the pages they are based on. The <TextLink href="/guide">guide</TextLink>{" "}
+                explains the terms.
+              </p>
+            </div>
           </Panel>
         </div>
       </div>
