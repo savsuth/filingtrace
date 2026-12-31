@@ -45,7 +45,9 @@ class Site:
         self.client = TestClient(self.app, base_url="http://127.0.0.1", headers=HERE)
 
     def work(self) -> None:
-        self.worker.wait(0.05)
+        """Until nothing waits, however slow the computer is."""
+        while any(job.state == "waiting" for job in self.worker.jobs()):
+            self.worker.wait(0.05)
 
     def details(self) -> Any:
         return self.client.get("/manage/v1/state").json()["details"]
