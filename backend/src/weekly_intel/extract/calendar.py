@@ -29,6 +29,8 @@ _DAY = timedelta(days=1)
 _YEAR_DAYS = range(WEEK_BASED_YEAR_DAYS[0], WEEK_BASED_YEAR_DAYS[1] + 1)
 # Length in days of a year-to-date period of 1, 2 and 3 quarters, month- or week-based.
 _TO_DATE = (range(88, 99), range(180, 190), range(271, 281))
+# The same in a year of whole months whose quarters end on a weekday (``NEAR_MONTH_END``).
+_TO_WEEKDAY = (range(84, 99), range(175, 191), range(266, 283))
 
 
 @dataclass(frozen=True)
@@ -55,9 +57,9 @@ def _days(start: date, end: date) -> int:
     return (end - start).days + 1
 
 
-def _quarter_of(start: date, end: date) -> int | None:
+def _quarter_of(start: date, end: date, lengths: Sequence[range] = _TO_DATE) -> int | None:
     days = _days(start, end)
-    return next((i for i, length in enumerate(_TO_DATE, start=1) if days in length), None)
+    return next((i for i, length in enumerate(lengths, start=1) if days in length), None)
 
 
 class _Evidence:
@@ -100,13 +102,17 @@ def build_calendar(covers: Sequence[Cover]) -> FiscalCalendar:
     for earlier, later in itertools.pairwise(years):
         if later.label == earlier.label + 1:
             evidence.end(earlier, later.start - _DAY)
+    lengths = _TO_WEEKDAY if _weekday_quarters(years) else _TO_DATE
     for start, end in durations:
         year = evidence.years.get(start)
-        quarter = _quarter_of(start, end)
+        quarter = _quarter_of(start, end, lengths)
         if year is not None and quarter is not None:
             evidence.quarter(year, quarter, end)
-    month_based = _month_based(years)
-    built = [_complete(year, month_based) for year in years]
+    if _weekday_quarters(years):
+        built = [_with_weekday_quarters(year) for year in years]
+    else:
+        month_based = _month_based(years)
+        built = [_complete(year, month_based) for year in years]
     run: list[FiscalYear] = []
     for year in reversed(built):
         if year is None or (run and year.end + _DAY != run[0].start):
@@ -125,10 +131,11 @@ def _prior_years(
     for cover in covers:
         if cover.quarter is None:
             continue
+        lengths = _TO_WEEKDAY if _on_a_weekday(cover) else _TO_DATE
         for start, end in cover.durations:  # the same year-to-date period, one year before
             if (
                 _days(start, cover.start) - 1 in _YEAR_DAYS
-                and _quarter_of(start, end) == cover.quarter
+                and _quarter_of(start, end, lengths) == cover.quarter
             ):
                 evidence.year(cover.fiscal_year - 1, start)
     changed = True
@@ -148,6 +155,37 @@ def _prior_years(
 def _month_based(years: Sequence[_Year]) -> bool:
     boundaries = [end for y in years for end in (y.end, *y.quarter_ends.values()) if end]
     return all(y.start.day == 1 for y in years) and all((b + _DAY).day == 1 for b in boundaries)
+
+
+def _on_a_weekday(cover: Cover) -> bool:
+    """A quarterly report whose year starts with a month and whose quarter ends within one."""
+    return cover.start.day == 1 and (cover.end + _DAY).day != 1
+
+
+def _weekday_quarters(years: Sequence[_Year]) -> bool:
+    """Years of whole months, by every start and end that is known, but not such quarters. One
+    start alone says nothing: a year of 52 weeks can begin on the first of a month too."""
+    whole = all(y.start.day == 1 for y in years) and all(
+        (y.end + _DAY).day == 1 for y in years if y.end
+    )
+    known = len(years) > 1 or any(y.end for y in years)
+    return whole and known and not _month_based(years)
+
+
+def _with_weekday_quarters(year: _Year) -> FiscalYear | None:
+    """The year with the quarter ends that filings give. The others are 13 weeks from the nearest
+    one until their own filing is read. None if no filing gives one, or if they do not fit."""
+    given = {q: end for q, end in year.quarter_ends.items() if q < 4}
+    if not given:
+        return None
+    ends: list[date] = []
+    for quarter in (1, 2, 3):
+        nearest = min(given, key=lambda q: abs(q - quarter))
+        ends.append(
+            given[nearest] + timedelta(days=(quarter - nearest) * WEEK_BASED_QUARTER_DAYS[0])
+        )
+    end = year.end or date(year.start.year + 1, year.start.month, 1) - _DAY
+    return FiscalYear.weekday_quarters(year.label, year.start, end, (ends[0], ends[1], ends[2]))
 
 
 def _complete(year: _Year, month_based: bool) -> FiscalYear | None:

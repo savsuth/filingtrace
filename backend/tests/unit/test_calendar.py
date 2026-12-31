@@ -105,3 +105,96 @@ def test_a_change_of_year_end_is_refused_and_never_bridged() -> None:
                 cover(2024, None, (date(2024, 1, 1), date(2024, 12, 31))),
             ]
         )
+
+
+# A year of whole months whose quarters end on a weekday ------------------------------------
+
+
+def ends_from(first: date) -> tuple[date, date, date]:
+    return first, first + timedelta(weeks=13), first + timedelta(weeks=26)
+
+
+def year_of(year: int) -> tuple[date, date]:
+    return date(year, 1, 1), date(year, 12, 31)
+
+
+FRIDAYS = {
+    2024: ends_from(date(2024, 3, 29)),
+    2025: ends_from(date(2025, 3, 28)),  # 87 days
+    2026: ends_from(date(2026, 4, 3)),  # 93 days
+}
+
+
+def reports_with_friday_quarters() -> list[Cover]:
+    covers: list[Cover] = []
+    for year, ends in FRIDAYS.items():
+        start, before = date(year, 1, 1), FRIDAYS.get(year - 1)
+        for quarter, end in enumerate(ends, start=1):
+            earlier = [(date(year - 1, 1, 1), before[quarter - 1])] if before else []
+            covers.append(cover(year, quarter, (start, end), *earlier))
+        covers.append(cover(year, None, year_of(year), year_of(year - 1)))
+    return covers
+
+
+def test_quarters_may_end_on_a_weekday_in_a_year_of_whole_months() -> None:
+    calendar = build_calendar(reports_with_friday_quarters())
+
+    assert {y.label: y.quarter_ends for y in calendar.years} == FRIDAYS
+    assert [y.end for y in calendar.years] == [date(y, 12, 31) for y in FRIDAYS]
+    assert not any(y.week_based_year for y in calendar.years)
+
+
+def test_the_first_such_report_is_enough_for_its_own_dates() -> None:
+    """Its own quarter gives the others, 13 weeks apart, until their reports are read."""
+    calendar = build_calendar(
+        [
+            cover(
+                2025,
+                3,
+                (date(2025, 1, 1), date(2025, 9, 26)),
+                (date(2025, 6, 28), date(2025, 9, 26)),
+                (date(2024, 1, 1), date(2024, 9, 27)),
+                year_of(2024),
+            )
+        ]
+    )
+
+    assert {y.label: y.quarter_ends for y in calendar.years} == {
+        year: FRIDAYS[year] for year in (2024, 2025)
+    }
+
+
+def test_the_last_sunday_of_a_month_can_make_a_quarter_of_14_weeks() -> None:
+    ends = (date(2029, 3, 25), date(2029, 6, 24), date(2029, 9, 30))
+    start = date(2029, 1, 1)
+    reports = [cover(2029, q, (start, end), year_of(2028)) for q, end in enumerate(ends, start=1)]
+    reports += [cover(2028, None, year_of(2028)), cover(2029, None, year_of(2029))]
+
+    assert build_calendar(reports).years[-1].quarter_ends == ends
+
+
+@pytest.mark.parametrize(
+    "ends",
+    [
+        (date(2025, 3, 28), date(2025, 6, 26), date(2025, 9, 26)),  # not whole weeks apart
+        (date(2025, 3, 14), date(2025, 6, 13), date(2025, 9, 12)),  # not near the month ends
+    ],
+)
+def test_other_quarters_in_a_year_of_whole_months_are_refused(
+    ends: tuple[date, date, date],
+) -> None:
+    start = date(2025, 1, 1)
+    reports = [cover(2025, q, (start, end), year_of(2024)) for q, end in enumerate(ends, start=1)]
+
+    with pytest.raises(InvalidCalendarError):
+        build_calendar([*reports, cover(2025, None, year_of(2025))])
+
+
+def test_a_year_without_any_reported_quarter_is_left_out() -> None:
+    """Whether its quarters ended on a weekday too, no filing says."""
+    reports = [c for c in reports_with_friday_quarters() if c.fiscal_year != 2024]
+
+    assert [y.label for y in build_calendar(reports).years] == [2024, 2025, 2026]
+    alone = [c for c in reports if c.fiscal_year == 2025 and c.quarter is None]
+    later = [c for c in reports if c.fiscal_year == 2026]
+    assert [y.label for y in build_calendar([*alone, *later]).years] == [2025, 2026]

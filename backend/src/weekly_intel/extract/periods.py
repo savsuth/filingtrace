@@ -13,11 +13,14 @@ that does not match exactly raises ``UnresolvablePeriodError`` with a stable ``r
 the resolver never rounds to the nearest period. Dates are the lexical dates as filed, with
 the end inclusive (ADR 0001 4.4 C8).
 
-Two shapes of fiscal year are accepted, and nothing else:
+Three shapes of fiscal year are accepted, and nothing else:
 - **month-based**: 12 whole calendar months starting on the 1st, quarters ending on the
   last day of months 3, 6 and 9 (365 or 366 days);
 - **week-based**: 52 or 53 weeks (364 or 371 days), each quarter 13 or 14 whole weeks,
-  quarter ends given explicitly (the extra week's position varies by company).
+  quarter ends given explicitly (the extra week's position varies by company);
+- **weekday quarters**: 12 whole calendar months, but the first three quarters end on one
+  weekday near the month ends, 13 or 14 whole weeks apart, given explicitly. The year end cuts
+  the first and last quarter, so their lengths differ by some days from year to year.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ PeriodKind = Literal["quarter", "year_to_date", "year", "instant"]
 
 WEEK_BASED_YEAR_DAYS = (364, 371)  # 52 and 53 weeks; a calendar-month year has 365 or 366
 WEEK_BASED_QUARTER_DAYS = (91, 98)  # 13 and 14 weeks
+NEAR_MONTH_END = 6  # days: "the last Sunday of March" is at most this far from its end
 
 
 class UnresolvablePeriodError(ValueError):
@@ -75,8 +79,8 @@ def _month_quarter_ends(start: date) -> tuple[date, date, date]:
 class FiscalYear:
     """One fiscal year. ``quarter_ends`` are the last days of Q1, Q2 and Q3.
 
-    Build it with ``month_based`` or ``week_based``. A directly constructed year is
-    checked when it is put into a ``FiscalCalendar``.
+    Build it with ``month_based``, ``week_based`` or ``weekday_quarters``. A directly
+    constructed year is checked when it is put into a ``FiscalCalendar``.
     """
 
     label: int
@@ -100,12 +104,21 @@ class FiscalYear:
         year.check()
         return year
 
+    @classmethod
+    def weekday_quarters(
+        cls, label: int, start: date, end: date, quarter_ends: tuple[date, date, date]
+    ) -> FiscalYear:
+        """A 12-month fiscal year whose quarters end on a weekday near the month ends."""
+        year = cls(label, start, end, quarter_ends)
+        year.check()
+        return year
+
     @property
     def week_based_year(self) -> bool:
         return _days(self.start, self.end) in WEEK_BASED_YEAR_DAYS
 
     def check(self) -> None:
-        """Raise ``InvalidCalendarError`` unless this is a month- or week-based year."""
+        """Raise ``InvalidCalendarError`` unless the year has one of the three shapes."""
         days = _days(self.start, self.end)
         if self.week_based_year:
             for quarter in (1, 2, 3, 4):
@@ -121,10 +134,19 @@ class FiscalYear:
                 f"fiscal year {self.label}: {self.start}..{self.end} ({days} days) is neither "
                 "12 whole calendar months nor 52 or 53 weeks"
             )
-        if self.quarter_ends != _month_quarter_ends(self.start):
+        month_ends = _month_quarter_ends(self.start)
+        near = all(
+            abs((given - end).days) <= NEAR_MONTH_END
+            for given, end in zip(self.quarter_ends, month_ends, strict=True)
+        )
+        weeks_apart = all(
+            (later - earlier).days in WEEK_BASED_QUARTER_DAYS
+            for earlier, later in pairwise(self.quarter_ends)
+        )
+        if self.quarter_ends != month_ends and not (near and weeks_apart):
             raise InvalidCalendarError(
                 f"fiscal year {self.label}: quarter ends {self.quarter_ends} are not the "
-                "month ends of a 12-month year"
+                "month ends of a 12-month year, nor a weekday near them"
             )
 
     def year_end_signature(self) -> tuple[str, bool]:

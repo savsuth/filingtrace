@@ -8,6 +8,7 @@ of dates and versions: nothing is taken from the program under test or from the 
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -36,6 +37,7 @@ _FLOWS = {"revenue", "cost_of_revenue", "gross_profit", "research_and_developmen
 @dataclass(frozen=True)
 class Awkward(SyntheticCompany):
     long_quarter: int | None = None  # index of a quarter with 14 weeks
+    ends: Mapping[int, date] = field(default_factory=lambda: {})  # quarters not ending a month
     new_basis: tuple[int, int] | None = None  # (filing index, percent of revenue that stays)
     split: tuple[int, int] | None = None  # (filing index, new shares for one old)
     silent: bool = False  # its reports give no share count for the year before
@@ -43,6 +45,8 @@ class Awkward(SyntheticCompany):
 
     def bounds(self, index: int) -> tuple[date, date]:
         start, end = super().bounds(index)
+        start = self.ends[index - 1] + _DAY if index - 1 in self.ends else start
+        end = self.ends.get(index, end)
         if self.long_quarter is None or index < self.long_quarter:
             return start, end
         extra = timedelta(weeks=1)
@@ -69,6 +73,11 @@ CHALLENGES = (
     # A 53-week year, with 14 weeks in its fourth quarter.
     awkward(11, "ZWEEK", 1, long_quarter=7,
             segments={"OneMember": (60, 60), "TwoMember": (40, 40)}),
+    # Years of whole months, with quarters that end on the Friday nearest the month end.
+    awkward(20, "ZFRID", ends={
+        0: date(2024, 3, 29), 1: date(2024, 6, 28), 2: date(2024, 9, 27),
+        4: date(2025, 3, 28), 5: date(2025, 6, 27), 6: date(2025, 9, 26),
+        8: date(2026, 4, 3), 9: date(2026, 7, 3), 10: date(2026, 10, 2)}),
     # A business leaves the accounts in the last report filed: a 10-Q, and a 10-K.
     awkward(12, "ZQBAS", revenue=_ALDER[:9], new_basis=(8, 80)),
     awkward(13, "ZKBAS", revenue=(*_ALDER, 11000), new_basis=(11, 80),
@@ -276,6 +285,62 @@ def test_growth_over_quarters_of_different_length_is_not_published(challenged: P
         assert found == "not_meaningful", (key, index)
         assert "14 weeks" in reason
         assert "13 weeks" in reason
+
+
+def test_growth_is_not_published_when_a_friday_adds_days_to_a_quarter(
+    challenged: Pipeline,
+) -> None:
+    """The first quarter of 2026 has 93 days, that of 2025 has 87."""
+    found, reason = state(challenged, "ZFRID", "revenue_growth_yoy", 8)
+    assert found == "not_meaningful"
+    assert "93 days" in reason
+    assert "87 days" in reason
+    for key, index in (
+        ("revenue_growth_yoy", 9),
+        ("operating_margin", 8),
+        ("free_cash_flow_margin_ttm", 8),
+        ("free_cash_flow_margin_ttm", 10),
+    ):
+        assert state(challenged, "ZFRID", key, index)[0] == "present", (key, index)
+
+
+def test_a_quarter_known_better_from_a_later_report_is_not_shown_twice(
+    admin_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An annual report alone suggests that its last quarter began on 1 October. The quarterly
+    reports, read later, say 27 September."""
+    company = next(c for c in CHALLENGES if c.ticker == "ZFRID")
+    monkeypatch.setattr(dataset, "COMPANIES", (company, CHALLENGES[-1], BANK))
+    monkeypatch.setattr(dataset, "HYPOTHESES", [])
+    with synthetic_pipeline(admin_url, tmp_path) as pipeline:
+        filings = tmp_path / "synthetic" / "filings"
+        for package in (filings / company.cik).glob("*/filing.json"):
+            if json.loads(package.read_text())["period_of_report"] == "2025-12-31":
+                alone = tmp_path / "alone" / company.cik / package.parent.name
+                shutil.copytree(package.parent, alone)
+        for source in (tmp_path / "alone", filings):
+            pipeline.ingest(source, today=TODAY)
+            pipeline.extract()
+            pipeline.compute()
+            with pipeline.engine.connect() as connection:
+                starts = {
+                    table: connection.execute(
+                        text(
+                            f"SELECT DISTINCT p.start_date FROM {table} v "
+                            "JOIN fiscal_period p ON p.id = v.period_id "
+                            "JOIN company c ON c.id = p.company_id AND c.ticker = 'ZFRID' "
+                            "WHERE p.kind = 'quarter' "
+                            "AND p.fiscal_year = 2025 AND p.fiscal_quarter = 4 "
+                            "AND v.ended_change_set_id IS NULL"
+                        )
+                    )
+                    .scalars()
+                    .all()
+                    for table in ("coverage", "metric_value")
+                }
+            began = date(2025, 10, 1) if source != filings else date(2025, 9, 27)
+            assert starts == {"coverage": [began], "metric_value": [began]}
+        assert state(pipeline, "ZFRID", "operating_margin", 7)[0] == "present"
 
 
 def test_a_long_quarter_spoils_nothing_else(challenged: Pipeline) -> None:

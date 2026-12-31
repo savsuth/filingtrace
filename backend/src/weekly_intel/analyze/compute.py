@@ -48,10 +48,11 @@ from weekly_intel.extract.periods import FiscalCalendar, discrete_quarter_inputs
 from weekly_intel.universe import Archetype
 
 FORMULA_VERSION = "formulas/1"
-COVERAGE_RULES_VERSION = "coverage-rules/3"
+COVERAGE_RULES_VERSION = "coverage-rules/4"
 _ALL_SEQ = 2**62
 _ZERO = Decimal(0)
 _WEEK = 7
+_UNEQUAL = 4  # days: quarters of whole months differ by less
 
 Dates = tuple[date | None, date]
 Claim = Mapping[str, Any]
@@ -406,6 +407,7 @@ def cover(engine: Engine, config: MetricsConfig, *, run_id: int) -> int:
                 continue
             mapping = company_map(connection, run_id, company)
             cells = _company_cells(connection, company, data, mapping, config)
+            _end_replaced_quarters(change_set, company.id, data.calendar)
             periods = period_ids(
                 connection, company.id, data.calendar, {dates for dates, _ in cells}
             )
@@ -417,6 +419,47 @@ def cover(engine: Engine, config: MetricsConfig, *, run_id: int) -> int:
                     cell,
                 )
     return written
+
+
+def _end_replaced_quarters(
+    change_set: ChangeSet, company_id: int, calendar: FiscalCalendar
+) -> None:
+    """End what was found for a quarter whose dates later filings have corrected. The same quarter
+    is written with its new dates."""
+    now = {
+        (year.label, quarter): year.quarter_bounds(quarter)
+        for year in calendar.years
+        for quarter in (1, 2, 3, 4)
+    }
+    replaced = [
+        {"p": i, "cs": change_set.id}
+        for i, kind, fiscal_year, quarter, start, end in change_set.connection.execute(
+            text(
+                "SELECT id, kind, fiscal_year, fiscal_quarter, start_date, end_date "
+                "FROM fiscal_period WHERE company_id = :c AND kind IN ('quarter', 'instant')"
+            ),
+            {"c": company_id},
+        ).all()
+        if (known := now.get((fiscal_year, quarter))) is not None
+        and (known[1] != end or (kind == "quarter" and known[0] != start))
+    ]
+    if not replaced:
+        return
+    connection = change_set.connection
+    connection.execute(
+        text(
+            "UPDATE coverage SET ended_change_set_id = :cs "
+            "WHERE period_id = :p AND ended_change_set_id IS NULL"
+        ),
+        replaced,
+    )
+    connection.execute(
+        text(
+            "UPDATE metric_value SET ended_change_set_id = :cs, ended_reason = 'inputs_ended' "
+            "WHERE period_id = :p AND ended_change_set_id IS NULL"
+        ),
+        replaced,
+    )
 
 
 def _filed_quarters(connection: Connection, company_id: int) -> dict[date, str]:
@@ -866,8 +909,9 @@ def _one_concept(inputs: Mapping[Input, _Source], restated: _Restated) -> str | 
 
 
 def _unequal_quarters(formula: Formula, inputs: Mapping[Input, _Source]) -> str | None:
-    """Growth between quarters of 13 and 14 weeks is mostly the extra week. Averages, such as
-    the share count, and ratios within the same quarters are not affected."""
+    """Growth between quarters of 13 and 14 weeks is mostly the extra week, and between quarters of
+    87 and 93 days mostly the six days. Averages, such as the share count, and ratios within the
+    same quarters are not affected."""
     for sides in formula.ratios:
         above, below = (
             {
@@ -880,11 +924,13 @@ def _unequal_quarters(formula: Formula, inputs: Mapping[Input, _Source]) -> str 
         if not above or not below or set(above) == set(below):
             continue
         spans = [sum(inputs[i].days for i in side.values()) for side in (above, below)]
-        if abs(spans[0] - spans[1]) >= _WEEK:
+        if abs(spans[0] - spans[1]) >= _UNEQUAL:
+            in_weeks = all(days % _WEEK == 0 for days in spans)
+            size, unit = (_WEEK, "weeks") if in_weeks else (1, "days")
             names = [" + ".join(i.alias for i in side.values()) for side in (above, below)]
             return (
-                f"quarters of different length: {names[0]} covers {spans[0] // _WEEK} weeks and "
-                f"{names[1]} {spans[1] // _WEEK} weeks"
+                f"quarters of different length: {names[0]} covers {spans[0] // size} {unit} and "
+                f"{names[1]} {spans[1] // size} {unit}"
             )
     return None
 
