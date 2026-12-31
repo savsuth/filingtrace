@@ -3,7 +3,8 @@
 Our own client and edgartools (see ``edgar_setup``) both send through ``SecTransport``.
 For each request, in this order, the gate:
 
-1. refuses anything but https on port 443 to ``www.sec.gov`` or ``data.sec.gov``;
+1. refuses anything but https on port 443 to ``www.sec.gov`` or ``data.sec.gov`` (and
+   ``xbrl.sec.gov``, for a gateway opened for SEC's standard definitions);
 2. refuses a ``User-Agent`` other than the configured SEC identity;
 3. waits for a slot from the process-wide ``SecBudget`` (at least 200 ms apart, no
    bursts, none during a 429 pause);
@@ -80,6 +81,8 @@ from weekly_intel.db.locks import lock_key
 logger = logging.getLogger(__name__)
 
 SEC_HOSTS = frozenset({"www.sec.gov", "data.sec.gov"})
+# Where SEC publishes the standard taxonomies. Not in SEC_HOSTS, which authorized plans name.
+DEFINITIONS_HOST = "xbrl.sec.gov"
 MIN_INTERVAL = 0.2
 DEFAULT_429_PAUSE = 10.0  # a 429 with a missing or malformed Retry-After
 # The longest shared pause any 429 can cause: honours any plausible Retry-After, while a
@@ -510,7 +513,12 @@ class SecGateway[LockT: LockGuard]:
         self.budget = budget or _PROCESS_BUDGET
         self.ledger = ledger or RequestLedger()
         self.guard = guard
+        self.hosts = SEC_HOSTS
         self._inner_factory = inner_factory or _no_network
+
+    def allow_definitions(self) -> None:
+        """Let this gateway reach SEC's standard taxonomies too, under every other rule."""
+        self.hosts = SEC_HOSTS | {DEFINITIONS_HOST}
 
     def transport(self, source: str, **params: Any) -> SecTransport:
         return SecTransport(self, source, self._inner_factory(**params))
@@ -543,7 +551,7 @@ class SecTransport(httpx2.BaseTransport):
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         gateway, url = self.gateway, request.url
-        if url.scheme != "https" or url.host not in SEC_HOSTS or url.port not in (None, 443):
+        if url.scheme != "https" or url.host not in gateway.hosts or url.port not in (None, 443):
             raise self._refuse(
                 DisallowedHostError(f"refused {url.scheme}://{url.host}: not an SEC host"),
                 url.host,

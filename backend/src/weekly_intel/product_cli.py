@@ -64,7 +64,7 @@ AddParser = Callable[..., argparse.ArgumentParser]
 
 
 @contextmanager
-def _pipeline() -> Generator[tuple[Pipeline, Settings]]:
+def open_pipeline() -> Generator[tuple[Pipeline, Settings]]:
     settings = load_settings()
     configure_logging(settings.log_level)
     engine = create_db_engine(settings.database_url)
@@ -161,7 +161,7 @@ def _report(briefing: Published, out: str | None) -> None:
 
 
 def cmd_ingest(args: argparse.Namespace) -> int:
-    with _pipeline() as (pipeline, _):
+    with open_pipeline() as (pipeline, _):
         added = pipeline.ingest(Path(args.source), today=args.until or _today())
     print(f"ok: {added} new filings")
     return 0
@@ -224,7 +224,7 @@ def cmd_taxonomy_add(args: argparse.Namespace) -> int:
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
-    with _pipeline() as (pipeline, _):
+    with open_pipeline() as (pipeline, _):
         summary = pipeline.extract(retry_failed=args.retry_failed)
     print(
         f"ok: {summary.extracted} filings read ({summary.incomplete} with unread facts), "
@@ -234,7 +234,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
 
 def cmd_compute(_: argparse.Namespace) -> int:
-    with _pipeline() as (pipeline, _settings):
+    with open_pipeline() as (pipeline, _settings):
         written = pipeline.compute()
     print(
         "ok: " + ", ".join(f"{count} {name.replace('_', ' ')}" for name, count in written.items())
@@ -243,20 +243,20 @@ def cmd_compute(_: argparse.Namespace) -> int:
 
 
 def cmd_review(_: argparse.Namespace) -> int:
-    with _pipeline() as (pipeline, _settings):
+    with open_pipeline() as (pipeline, _settings):
         print(f"ok: {pipeline.review_hypotheses()} hypothesis events added")
     return 0
 
 
 def cmd_briefing(args: argparse.Namespace) -> int:
-    with _pipeline() as (pipeline, _):
+    with open_pipeline() as (pipeline, _):
         return _publish(
             pipeline, args, lambda week, gateway: pipeline.briefing(week, gateway=gateway)
         )
 
 
 def cmd_weekly(args: argparse.Namespace) -> int:
-    with _pipeline() as (pipeline, _):
+    with open_pipeline() as (pipeline, _):
         return _publish(
             pipeline, args, lambda week, gateway: pipeline.weekly(week, gateway=gateway)
         )
@@ -264,7 +264,7 @@ def cmd_weekly(args: argparse.Namespace) -> int:
 
 def cmd_ai_check(args: argparse.Namespace) -> int:
     """What ``--ai`` would send for a week. Sends nothing; 1 if nobody is signed in."""
-    with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+    with open_pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
         week = args.week or last_full_week(_today())
         sheet = build_fact_sheet(connection, pipeline.metrics, week, pipeline.comparison)
     request = BRIEFING.request(question(sheet))
@@ -281,7 +281,7 @@ def cmd_ai_check(args: argparse.Namespace) -> int:
 
 
 def cmd_coverage(_: argparse.Namespace) -> int:
-    with _pipeline() as (pipeline, _settings):
+    with open_pipeline() as (pipeline, _settings):
         print(coverage_report(pipeline.engine, pipeline.universe))
     return 0
 
@@ -289,7 +289,7 @@ def cmd_coverage(_: argparse.Namespace) -> int:
 def cmd_validate(args: argparse.Namespace) -> int:
     """0 if nothing is contradicted. Missing evidence is reported, and is not an error."""
     try:
-        with _pipeline() as (pipeline, _settings):
+        with open_pipeline() as (pipeline, _settings):
             report, rules = pipeline.validate(Path(args.evidence))
     except EvidenceFileError as exc:
         print(f"refused: {exc}", file=sys.stderr)
@@ -315,7 +315,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 def cmd_transcription_template(args: argparse.Namespace) -> int:
     evidence = Path(args.evidence)
     try:
-        with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+        with open_pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
             given = Path(args.out) if args.out else None
             ticker, form = render_template(
                 connection,
@@ -339,7 +339,7 @@ def cmd_transcription_template(args: argparse.Namespace) -> int:
 def cmd_company_report(args: argparse.Namespace) -> int:
     out, evidence, unread = Path(args.out), Path(args.evidence), False
     try:
-        with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+        with open_pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
             rules = load_rules(pipeline.config_dir)
             expected = load_expected(pipeline.config_dir, rules).get(args.ticker)
             write = partial(
@@ -376,7 +376,7 @@ def cmd_company_report(args: argparse.Namespace) -> int:
 
 def cmd_read_printed(args: argparse.Namespace) -> int:
     try:
-        with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+        with open_pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
             expected, absent = transcribe(
                 connection,
                 args.accession,
@@ -421,7 +421,7 @@ def cmd_validation_check(args: argparse.Namespace) -> int:
 
 def cmd_review_sheet(args: argparse.Namespace) -> int:
     try:
-        with _pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
+        with open_pipeline() as (pipeline, _), pipeline.engine.connect() as connection:
             sheets = begin_reviews(
                 connection,
                 Path(args.transcription).name,
@@ -466,7 +466,7 @@ def cmd_synthetic_load(args: argparse.Namespace) -> int:
     """Replay the dataset week by week, so each briefing knows only what had been filed."""
     filings = Path(args.data) / "filings"
     accepted = [d.package.accepted_at.date() for d in read_packages(filings)]
-    with _pipeline() as (configured, _):
+    with open_pipeline() as (configured, _):
         # The dataset brings the taxonomies its filings were written against.
         pipeline = replace(configured, taxonomies=Path(args.data) / "taxonomies")
         if not all(c.cik.startswith(SYNTHETIC_CIK_PREFIX) for c in pipeline.universe.companies):

@@ -97,6 +97,11 @@ class Pipeline:
         ) as run_id:
             yield run_id
 
+    def sync_companies(self, *, today: date) -> None:
+        """Make the database list the companies of the configuration, and show no other."""
+        with self.engine.begin() as connection:
+            sync_universe(connection, self.universe, today=today)
+
     def ingest(self, filings: Path, *, today: date) -> int:
         """Record every new filing package accepted by ``today``; return how many were new."""
         universe = self.universe

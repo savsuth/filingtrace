@@ -701,7 +701,7 @@ def test_the_printed_plan_and_its_filled_in_template_start_the_run(
 ) -> None:
     """The way the documents describe, by the command itself, without anything retyped."""
     monkeypatch.setenv("WI_CONFIG_DIR", str(REPO_DIR / "config"))
-    monkeypatch.setattr(spike_cli, "_installation_ledger", lambda: (setup.real, setup.ledger))
+    monkeypatch.setattr(spike_cli, "installation_ledger", lambda: (setup.real, setup.ledger))
     command = ["describe-plan", "--campaign", CAMPAIGN, "--as-of", str(CORPUS_AS_OF)]
     assert main(["spike-a", *command]) == 0
     shown, _, printed = capsys.readouterr().out.partition("A template for the authorization.")

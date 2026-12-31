@@ -278,6 +278,29 @@ def test_an_excluded_figure_is_shown_last_and_left_out_of_the_median(client: Tes
     assert found["history_quarters"][-1] == found["calendar_quarter"]
 
 
+def test_the_reader_chooses_the_companies(client: TestClient) -> None:
+    every = get(client, "comparison")
+    first, second = [m["ticker"] for m in every["members"]][:2]
+    chosen = f"company={second}&company={first.lower()}&company={second}"
+    some = get(client, f"comparison?{chosen}")
+    assert [m["ticker"] for m in some["members"]] == [second, first]
+    assert some["developments"] == []  # a theme is about its own companies
+
+    def row(comparison: Any, key: str) -> dict[str, Any]:
+        [found] = [r for s in comparison["sections"] for r in s["rows"] if r["key"] == key]
+        return {c["ticker"]: c for c in found["cells"]}
+
+    whole, part = row(every, "revenue"), row(some, "revenue")
+    assert {t: c["value"] for t, c in part.items()} == {
+        t: whole[t]["value"] for t in (second, first)
+    }
+    measure = get(client, f"peer-groups/chosen/compare?metric=gross_margin&{chosen}")
+    assert {r["ticker"] for r in measure["rows"]} == {first, second}
+    assert measure["group"]["name"] == "Selected companies"
+    assert client.get("/api/v1/comparison?company=NOPE").status_code == 404
+    assert client.get("/api/v1/peer-groups/chosen/compare?metric=gross_margin").status_code == 404
+
+
 def test_coverage_names_missing_quarters_and_unread_facts(client: TestClient) -> None:
     rows = {r["ticker"]: r for r in get(client, "coverage")}
 

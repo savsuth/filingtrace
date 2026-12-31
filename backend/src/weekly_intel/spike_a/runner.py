@@ -4,7 +4,9 @@ A run has a backend: ``MockSec`` (offline, the default everywhere) or ``RealSec`
 never stand in for each other. A real run also needs an authorization file that a person
 wrote for exactly its plan (``authorization``), a valid SEC identity, the SEC ledger the
 authorization names, and the PostgreSQL lock. Each is checked before anything is sent, and
-again on every resume.
+again on every resume. A run for a company that the owner of the installation added is the
+one exception (``onboard``): the installation's permission stands in for the authorization
+file, it covers one company, and no outputs are written, as its filings go to the product.
 
 Every run belongs to a research campaign, recorded in the SEC ledger (``collect/campaign``):
 one primary run opens it, supplemental runs join it, and all of them share its budget of
@@ -38,7 +40,7 @@ import shutil
 from collections.abc import Callable, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -61,6 +63,8 @@ from weekly_intel.document_store import (
     DocumentNotFoundError,
     DocumentStore,
 )
+from weekly_intel.onboard.permission import Permission
+from weekly_intel.onboard.scope import STANDING, check_company_scope
 from weekly_intel.spike_a.authorization import execution_plan, load_authorization, plan_hash
 from weekly_intel.spike_a.fetch import Fetcher, FreeBytes
 from weekly_intel.spike_a.journal import (
@@ -176,7 +180,13 @@ def _scope(header: dict[str, Any]) -> Scope:
         SpikeCompany(c["ticker"], c["cik"], tuple(c["year_end_window"]), c["week_based"])
         for c in raw.pop("companies")
     )
-    return check_scope(Scope(companies=companies, **raw))
+    scope = Scope(companies=companies, **raw)
+    return check_company_scope(scope) if _standing(header) else check_scope(scope)
+
+
+def _standing(header: dict[str, Any]) -> bool:
+    """Whether the installation's permission allowed the run, and not its own authorization."""
+    return header.get("approval") == STANDING
 
 
 class Backend(Protocol):
@@ -306,9 +316,37 @@ def _ledger(root: Path, sec: Backend, host: Host) -> SecLedger:
     return ledger
 
 
+def _allowance(permission: Permission, ledger: SecLedger, host: Host) -> int:
+    """How many requests the permission still allows, over the 24 hours before now."""
+    permission.check(ledger.state)
+    used = ledger.attempts_since((host.now() - timedelta(days=1)).timestamp())
+    if used >= permission.daily_requests:
+        raise RunRefusedError(
+            f"{used} requests were sent in the last 24 hours, the most this installation allows"
+        )
+    return permission.daily_requests - used
+
+
 def _grant(
-    sec: Backend, authorization: Path | None, plan: dict[str, Any], host: Host
+    sec: Backend,
+    authorization: Path | None,
+    plan: dict[str, Any],
+    host: Host,
+    permission: Permission | None,
+    ledger: SecLedger,
+    run_id: str,
 ) -> Grant | None:
+    if permission is not None:
+        if authorization is not None or not _standing(plan):
+            raise RunRefusedError("the installation's permission covers added companies only")
+        left = _allowance(permission, ledger, host)
+        if sec.mode == "mock":
+            return None
+        found = ledger.state.campaigns.get(str(plan["campaign_id"]))
+        limit = min(plan["limits"]["campaign_requests"], left + (found.attempts if found else 0))
+        return permission.grant(run_id, now=host.now(), limit=limit)
+    if _standing(plan):
+        raise RunRefusedError("the run belongs to wi add, which continues it")
     if sec.mode == "mock":
         if authorization is not None:
             raise RunRefusedError("a mock run takes no authorization")
@@ -341,7 +379,9 @@ def _create(root: Path, run_id: str) -> Path:
 def _header(
     run_dir: Path, scope: Scope, as_of: date, sec: Backend, plan: dict[str, Any]
 ) -> dict[str, Any]:
+    approval = {"approval": plan["approval"]} if "approval" in plan else {}
     return {
+        **approval,
         "run_id": run_dir.name,
         "role": plan["role"],
         "mode": sec.mode,
@@ -364,8 +404,10 @@ def _plan(
     as_of: date,
     ledger: SecLedger,
     parent: dict[str, Any] | None = None,
+    *,
+    standing: bool = False,
 ) -> dict[str, Any]:
-    return execution_plan(
+    plan = execution_plan(
         mode=sec.mode,
         campaign=campaign,
         role=role,
@@ -376,6 +418,7 @@ def _plan(
         runner_version=RUNNER_VERSION,
         parent=parent,
     )
+    return {**plan, "approval": STANDING} if standing else plan
 
 
 def start_run(
@@ -388,10 +431,16 @@ def start_run(
     run_id: str | None = None,
     campaign: str | None = None,
     authorization: Path | None = None,
+    permission: Permission | None = None,
     host: Host = HOST,
 ) -> RunView:
-    """Create a primary run, which opens its campaign, and execute it."""
-    check_scope(scope)
+    """Create a primary run, which opens its campaign, and execute it.
+
+    With the installation's ``permission`` the scope is one company of any kind."""
+    if permission is None:
+        check_scope(scope)
+    else:
+        check_company_scope(scope)
     _check_root(sec, root)
     declared = _preflight(identity, scope, root, as_of, host, sec.mode)
     run_id = check_run_id(run_id or f"{host.now():%Y%m%dT%H%M%S%fZ}")
@@ -404,8 +453,8 @@ def start_run(
         raise RunRefusedError(f"run {run_id} already exists; resume or inspect it")
     _claim(root, sec.mode)
     ledger = _ledger(root, sec, host)
-    plan = _plan(sec, campaign, "primary", scope, as_of, ledger)
-    grant = _grant(sec, authorization, plan, host)
+    plan = _plan(sec, campaign, "primary", scope, as_of, ledger, standing=permission is not None)
+    grant = _grant(sec, authorization, plan, host, permission, ledger, run_id)
     if campaign in ledger.state.campaigns:
         raise RunRefusedError(f"campaign {campaign} exists; a campaign has one primary run")
     with sec.run_exclusive(run_id) as held:  # before the directory exists: none left if busy
@@ -549,7 +598,7 @@ def start_supplement(
     _claim(root, sec.mode)
     ledger = _ledger(root, sec, host)
     plan = _plan(sec, parent.campaign, "supplemental", scope, as_of, ledger, parent.link)
-    grant = _grant(sec, authorization, plan, host)
+    grant = _grant(sec, authorization, plan, host, None, ledger, run_id)
     with sec.run_exclusive(run_id) as held:  # from before creation to the session's end
         with _held(sec, parent.run_dir):  # so that two starts cannot both find no other run
             _refuse_duplicate(runs, parent, as_of)
@@ -569,6 +618,7 @@ def resume_run(
     *,
     identity: str | None = MOCK_IDENTITY,
     authorization: Path | None = None,
+    permission: Permission | None = None,
     host: Host = HOST,
 ) -> RunView:
     """Continue an eligible run from its journal, or raise ``RunRefusedError``.
@@ -606,10 +656,11 @@ def resume_run(
         declared = _preflight(identity, scope, run_dir, as_of, host, sec.mode)
         ledger = _ledger(run_dir.parent.parent, sec, host)
         role = str(header["role"])
-        plan = _plan(sec, campaign, role, scope, as_of, ledger, parent.link if parent else None)
+        link = parent.link if parent else None
+        plan = _plan(sec, campaign, role, scope, as_of, ledger, link, standing=_standing(header))
         if plan_hash(plan) != header.get("plan_hash") or plan != header.get("plan"):
             raise RunRefusedError("the plan is no longer the one the run began with")
-        grant = _grant(sec, authorization, plan, host)
+        grant = _grant(sec, authorization, plan, host, permission, ledger, run_dir.name)
         journal = Journal.recover(run_dir, host.now, owner)
         if journal.record.state == "running":
             detail = "the last session ended without recording how"
@@ -734,6 +785,8 @@ def report_run(run_dir: Path, *, host: Host = HOST, sec: Backend | None = None) 
         journal = Journal.recover(run_dir, host.now, owner)
         if journal.record.state in ("planned", "running"):
             raise RunRefusedError("the run has not ended; resume it first")
+        if _standing(journal.record.header):
+            raise RunRefusedError("a run of wi add writes no report")
         return _outputs(run_dir, journal, _scope(journal.record.header))
 
 
@@ -840,8 +893,51 @@ def _session(
             journal.append("state", state="failed", detail=f"{failed} downloads failed")
         else:
             journal.append("state", state="completed")
-    _outputs(run_dir, journal, scope)
+    if not _standing(header):
+        _outputs(run_dir, journal, scope)
     return inspect_run(run_dir)
+
+
+@contextmanager
+def errand(
+    root: Path,
+    sec: Backend,
+    *,
+    name: str,
+    urls: Sequence[str],
+    limit: int,
+    identity: str | None,
+    permission: Permission,
+    host: Host = HOST,
+) -> Generator[SecGateway[Any]]:
+    """A gateway for a few requests that belong to no company's run: SEC's list of tickers, or
+    its standard definitions. The ledger records it as a campaign of its own, with ``urls`` as
+    its plan, so the budget, the pauses and the daily number hold here too."""
+    declared = SecIdentity.parse(identity)
+    if sec.mode == "real":
+        require_real_identity(declared)
+    _check_root(sec, root)
+    _claim(root, sec.mode)
+    ledger = _ledger(root, sec, host)
+    limit = min(limit, _allowance(permission, ledger, host))
+    run = check_campaign(f"{name}-{host.now():%Y%m%d-%H%M%S-%f}")
+    digest = plan_hash({"errand": name, "urls": list(urls)})
+    grant = permission.grant(run, now=host.now(), limit=limit) if sec.mode == "real" else None
+    try:
+        ledger.join(
+            campaign=run,
+            run=run,
+            role="primary",
+            mode=sec.mode,
+            anchor=digest,
+            plan_hash=digest,
+            grant=grant,
+            limit=limit,
+        )
+    except LedgerRefusalError as exc:
+        raise RunRefusedError(f"the SEC ledger refuses the request: {exc}") from None
+    with sec.session(declared.value, CampaignGuard(ledger, run, run)) as gateway:
+        yield gateway
 
 
 def _outputs(run_dir: Path, journal: Journal, scope: Scope) -> Path:

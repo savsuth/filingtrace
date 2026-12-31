@@ -3918,6 +3918,22 @@
     "/api/v1/comparison": {
       "get": {
         "operationId": "get_comparison_api_v1_comparison_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "company",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Company",
+              "type": "array"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3936,9 +3952,29 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "summary": "The core companies side by side, with what cannot be compared and why",
+        "summary": "The core or chosen companies side by side, with what cannot be compared and why",
         "tags": [
           "peer groups"
         ]
@@ -4186,6 +4222,20 @@
                 }
               ],
               "title": "Quarter"
+            }
+          },
+          {
+            "in": "query",
+            "name": "company",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Company",
+              "type": "array"
             }
           }
         ],

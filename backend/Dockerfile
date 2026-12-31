@@ -39,8 +39,11 @@ RUN /app/.venv/bin/python -m weekly_intel.provenance write-build-info \
 # state directory is mounted there (deploy/compose.sec.yaml). Without the mount, a real run
 # finds no directory and is refused, and the runtime user cannot create one under /data, so
 # a container never starts a ledger of its own (docs/spikes/real-execution.md section 6).
+# /data/own is where deploy/compose.own.yaml mounts the volume of a person's own copy. A new
+# volume takes this owner and mode. There, wi setup makes the ledger, once a person agreed.
 RUN useradd --system --uid 10001 --no-create-home app \
-    && mkdir -p /data/documents /data/edgar && chown app /data/documents /data/edgar
+    && mkdir -p /data/documents /data/edgar && chown app /data/documents /data/edgar \
+    && mkdir -m 700 /data/own && chown app /data/own
 USER app
 ENV PATH=/app/.venv/bin:$PATH \
     WI_CONFIG_DIR=/app/config \

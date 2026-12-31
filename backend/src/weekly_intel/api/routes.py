@@ -39,6 +39,20 @@ Db = Annotated[Connection, Depends(snapshot)]
 Ticker = Annotated[str, Path(pattern=r"^[A-Za-z][A-Za-z0-9.-]{0,9}$")]
 
 
+def _chosen(
+    db: Db,
+    company: Annotated[list[str], Query(max_length=50)] = [],  # noqa: B006 (FastAPI copies)
+) -> list[str]:
+    """Tickers in place of a named group, each once."""
+    chosen = list(dict.fromkeys(t.upper() for t in company))
+    if not queries.known(db, chosen):
+        raise HTTPException(404, "No such company")
+    return chosen
+
+
+Chosen = Annotated[list[str], Depends(_chosen)]
+
+
 def _found[T](value: T | None, what: str) -> T:
     if value is None:
         raise HTTPException(404, f"No {what}")
@@ -128,18 +142,22 @@ def compare_peers(
     db: Db,
     slug: str,
     metric: str,
+    chosen: Chosen,
     quarter: Annotated[str | None, Query(pattern=r"^\d{4}Q[1-4]$")] = None,
 ) -> schemas.PeerComparison:
-    return _found(queries.compare(db, slug, metric, quarter), f"group {slug} with metric {metric}")
+    return _found(
+        queries.compare(db, slug, metric, quarter, chosen), f"group {slug} with metric {metric}"
+    )
 
 
 @router.get(
     "/comparison",
     tags=["peer groups"],
-    summary="The core companies side by side, with what cannot be compared and why",
+    summary="The core or chosen companies side by side, with what cannot be compared and why",
+    responses=NOT_FOUND,
 )
-def get_comparison(db: Db) -> CrossCompany | None:
-    return queries.comparison(db)
+def get_comparison(db: Db, chosen: Chosen) -> CrossCompany | None:
+    return queries.comparison(db, chosen)
 
 
 @router.get("/coverage", tags=["status"])

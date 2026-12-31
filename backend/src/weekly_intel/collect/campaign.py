@@ -639,6 +639,11 @@ class SecLedger:
             )
             return copy.deepcopy(self._state.campaigns[campaign])
 
+    def attempts_since(self, moment: float) -> int:
+        """The requests sent since ``moment``, over every campaign and process."""
+        with self._locked():
+            return sum(1 for e in self._events if e.event == "attempt" and _seconds(e.at) >= moment)
+
     def revoke(self, authorization_id: str) -> None:
         """Withdraw an authorization. It only ever removes permission."""
         with self._locked():

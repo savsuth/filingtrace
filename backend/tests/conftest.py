@@ -42,6 +42,10 @@ def plain_fsync(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def ledger_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_ledger_day(monkeypatch)
+
+
+def set_ledger_day(monkeypatch: pytest.MonkeyPatch) -> None:
     """The SEC ledger's clock runs from the day the tests' authorizations are for.
 
     It refuses an expired authorization by the real date, so without this every test that

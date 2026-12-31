@@ -15,39 +15,42 @@ def sync_universe(connection: Connection, universe: Universe, *, today: date) ->
     Nothing is deleted: a company that leaves the file is disabled, and a dropped membership
     is closed today.
     """
-    connection.execute(
-        text(
-            "INSERT INTO company (cik, ticker, name, other_tickers, archetype, flags, enabled) "
-            "VALUES (:cik, :ticker, :name, :other, :archetype, :flags, :enabled) "
-            "ON CONFLICT (cik) DO UPDATE SET name = excluded.name, "
-            "other_tickers = excluded.other_tickers, archetype = excluded.archetype, "
-            "flags = excluded.flags, enabled = excluded.enabled"
-        ),
-        [
-            {
-                "cik": c.cik,
-                "ticker": c.ticker,
-                "name": c.name,
-                "other": list(c.other_tickers),
-                "archetype": c.archetype,
-                "flags": list(c.flags),
-                "enabled": c.enabled,
-            }
-            for c in universe.companies
-        ],
-    )
+    if universe.companies:
+        connection.execute(
+            text(
+                "INSERT INTO company (cik, ticker, name, other_tickers, archetype, flags, enabled) "
+                "VALUES (:cik, :ticker, :name, :other, :archetype, :flags, :enabled) "
+                "ON CONFLICT (cik) DO UPDATE SET name = excluded.name, "
+                "other_tickers = excluded.other_tickers, archetype = excluded.archetype, "
+                "flags = excluded.flags, enabled = excluded.enabled"
+            ),
+            [
+                {
+                    "cik": c.cik,
+                    "ticker": c.ticker,
+                    "name": c.name,
+                    "other": list(c.other_tickers),
+                    "archetype": c.archetype,
+                    "flags": list(c.flags),
+                    "enabled": c.enabled,
+                }
+                for c in universe.companies
+            ],
+        )
     connection.execute(
         text("UPDATE company SET enabled = false WHERE NOT cik = ANY(:ciks)"),
         {"ciks": [c.cik for c in universe.companies]},
     )
-    connection.execute(
-        text(
-            "INSERT INTO peer_group (slug, name, description) VALUES (:slug, :name, :description) "
-            "ON CONFLICT (slug) DO UPDATE SET name = excluded.name, "
-            "description = excluded.description"
-        ),
-        [g.model_dump() for g in universe.peer_groups],
-    )
+    if universe.peer_groups:
+        connection.execute(
+            text(
+                "INSERT INTO peer_group (slug, name, description) "
+                "VALUES (:slug, :name, :description) "
+                "ON CONFLICT (slug) DO UPDATE SET name = excluded.name, "
+                "description = excluded.description"
+            ),
+            [g.model_dump() for g in universe.peer_groups],
+        )
     companies = {
         str(ticker): int(i)
         for ticker, i in connection.execute(text("SELECT ticker, id FROM company"))

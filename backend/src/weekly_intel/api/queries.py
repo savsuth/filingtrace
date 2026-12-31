@@ -30,6 +30,17 @@ from weekly_intel.validate.crosscheck import QUARTERS
 Row = Mapping[str, Any]
 
 
+CHOSEN = {
+    "slug": "chosen",
+    "name": "Selected companies",
+    "description": "The companies selected for this comparison.",
+}
+
+
+def known(connection: Connection, tickers: list[str]) -> bool:
+    return set(tickers) <= {c.ticker for c in companies(connection)}
+
+
 def _rows(connection: Connection, sql: str, **params: object) -> list[Row]:
     return [dict(row) for row in connection.execute(text(sql), params).mappings()]
 
@@ -65,12 +76,17 @@ def comparison_config(connection: Connection, metrics: MetricsConfig) -> Compari
     return None if content is None else parse_comparison(content, metrics)
 
 
-def comparison(connection: Connection) -> CrossCompany | None:
-    """The core companies side by side, as of now. None before `wi compute` read its rules."""
+def comparison(connection: Connection, chosen: list[str]) -> CrossCompany | None:
+    """The core companies, or those that the reader chose, side by side as of now. None before
+    `wi compute` read its rules."""
     metrics = metrics_config(connection)
     config = metrics and comparison_config(connection, metrics)
     if metrics is None or config is None:
         return None
+    if chosen:
+        # A theme names its own companies, whoever is chosen.
+        picked = {**CHOSEN, "companies": tuple(chosen), "themes": ()}
+        config = config.model_copy(update=picked)
     return cross_company(connection, config, metrics, metric_values(connection, datetime.now(UTC)))
 
 
@@ -229,10 +245,18 @@ def peer_groups(connection: Connection) -> list[schemas.PeerGroup]:
 
 
 def compare(
-    connection: Connection, slug: str, metric_key: str, calendar_quarter: str | None
+    connection: Connection,
+    slug: str,
+    metric_key: str,
+    calendar_quarter: str | None,
+    chosen: list[str],
 ) -> schemas.PeerComparison | None:
-    """One metric across a group, for the fiscal quarters nearest one calendar quarter."""
-    group = next((g for g in peer_groups(connection) if g.slug == slug), None)
+    """One metric across a group, or across the companies that the reader chose, for the fiscal
+    quarters nearest one calendar quarter."""
+    if chosen:
+        group = schemas.PeerGroup.model_validate({**CHOSEN, "tickers": chosen})
+    else:
+        group = next((g for g in peer_groups(connection) if g.slug == slug), None)
     config = metrics_config(connection)
     metric = next((m for m in config.metrics if m.key == metric_key), None) if config else None
     if group is None or metric is None:
@@ -255,11 +279,11 @@ def compare(
     quarter = calendar_quarter or next(
         (q for q in quarters if present[q] > 1), quarters[0] if quarters else None
     )
-    chosen = {row["ticker"]: row for row in rows if row["calendar_quarter"] == quarter}
+    at_quarter = {row["ticker"]: row for row in rows if row["calendar_quarter"] == quarter}
     rules = comparison_config(connection, config) if config else None
     limits = {t: rules.limit(t, metric_key) if rules else None for t in group.tickers}
     ranked = {t for t, limit in limits.items() if limit is None or limit.use != "excluded"}
-    values = [r["value"] for t, r in chosen.items() if r["state"] == "present" and t in ranked]
+    values = [r["value"] for t, r in at_quarter.items() if r["state"] == "present" and t in ranked]
     shown = sorted(q for q in quarters if quarter is not None and q <= quarter)[-8:]
     at = {(row["ticker"], row["calendar_quarter"]): row for row in rows}
     middle = median(values) if len(values) > 1 else None
@@ -267,8 +291,8 @@ def compare(
     ordered = sorted(
         group.tickers,
         key=lambda t: (
-            (0 if t in ranked else 1, -chosen[t]["value"], t)
-            if t in chosen and chosen[t]["state"] == "present"
+            (0 if t in ranked else 1, -at_quarter[t]["value"], t)
+            if t in at_quarter and at_quarter[t]["state"] == "present"
             else (2, Decimal(0), t)
         ),
     )
@@ -283,7 +307,7 @@ def compare(
             schemas.PeerRow(
                 ticker=t,
                 name=names[t],
-                point=_point(chosen[t], metric) if t in chosen else None,
+                point=_point(at_quarter[t], metric) if t in at_quarter else None,
                 limit=limit.why if (limit := limits[t]) else None,
                 ranked=t in ranked,
             )

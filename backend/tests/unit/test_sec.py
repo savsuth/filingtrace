@@ -913,6 +913,7 @@ def test_only_reviewed_modules_can_reach_the_network() -> None:
         "collect/http.py",
         "collect/sec.py",
         "collect/edgar_setup.py",
+        "onboard/definitions.py",  # its publishers only; SEC's own through the gateway
         # Wraps SecGateway's transport, and calls build_client only with that transport.
         "spike_a/fetch.py",
         # The offline stand-in for SEC: it answers from memory and opens nothing.

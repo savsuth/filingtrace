@@ -12,6 +12,8 @@ from alembic import command
 from sqlalchemy import create_engine, make_url, text
 
 from tests.conftest import REPO_DIR, alembic_config, database_name
+from tests.integration.added import bench as bench
+from tests.integration.added import sec_documents as sec_documents
 from tests.integration.helpers import PROVENANCE
 from weekly_intel.document_store import DocumentStore
 from weekly_intel.pipeline import Pipeline

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import REPO_DIR
 from weekly_intel import __version__
 from weekly_intel.api.app import create_app, openapi_document
+from weekly_intel.onboard.site import create_site
 from weekly_intel.settings import Settings
 
 UNREACHABLE = Settings(
@@ -39,4 +40,13 @@ def test_committed_openapi_contract_matches_the_code() -> None:
 
     assert committed == openapi_document(), (
         "contracts/openapi.json is stale: run `uv run wi openapi --out ../contracts/openapi.json`"
+    )
+
+
+def test_the_management_contract_matches_the_code() -> None:
+    committed = json.loads((REPO_DIR / "contracts" / "manage.json").read_text())
+
+    assert committed == create_site(None).openapi(), (
+        "contracts/manage.json is stale: "
+        "run `uv run wi openapi --manage --out ../contracts/manage.json`"
     )

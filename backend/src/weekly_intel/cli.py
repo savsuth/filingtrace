@@ -14,6 +14,8 @@ from sqlalchemy import text
 from weekly_intel.api.app import openapi_document
 from weekly_intel.db.config_snapshots import export_snapshot
 from weekly_intel.db.session import create_db_engine
+from weekly_intel.onboard.cli import add_onboard_commands
+from weekly_intel.onboard.site import create_site
 from weekly_intel.pipeline import MixedDataError, UniverseNotLoadedError
 from weekly_intel.product_cli import add_product_commands, watch_storage
 from weekly_intel.settings import load_settings
@@ -54,7 +56,8 @@ def cmd_db_check(_: argparse.Namespace) -> int:
 
 
 def cmd_openapi(args: argparse.Namespace) -> int:
-    document = json.dumps(openapi_document(), indent=2, sort_keys=True) + "\n"
+    described = create_site(None).openapi() if args.manage else openapi_document()
+    document = json.dumps(described, indent=2, sort_keys=True) + "\n"
     if args.out:
         Path(args.out).write_text(document, encoding="utf-8")
     else:
@@ -95,9 +98,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     openapi = commands.add_parser("openapi", help="write the OpenAPI document")
     openapi.add_argument("--out", help="file to write (default: stdout)")
+    openapi.add_argument("--manage", action="store_true", help="of the management service")
     openapi.set_defaults(func=cmd_openapi)
 
     add_product_commands(commands.add_parser)
+    add_onboard_commands(commands.add_parser)
     return parser
 
 

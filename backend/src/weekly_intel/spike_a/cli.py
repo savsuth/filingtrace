@@ -274,7 +274,7 @@ def _real_backend() -> RealSec:
     )
 
 
-def _installation_ledger(*, create: bool = False) -> tuple[RealSec, SecLedger]:
+def installation_ledger(*, create: bool = False) -> tuple[RealSec, SecLedger]:
     """The installation's ledger, after its directory passed every check, under the lock
     shared with other machines. ``create`` makes the directory (mode 700) and the ledger."""
     real = _real_backend()
@@ -378,7 +378,7 @@ def cmd_resume(args: argparse.Namespace) -> int:
 
 def cmd_describe_plan(args: argparse.Namespace) -> int:
     """The plan a real run would follow, its hash, and a non-authorizing template."""
-    real, ledger = _installation_ledger()
+    real, ledger = installation_ledger()
     if args.parent is None:
         if args.campaign is None:
             return _refuse("a primary plan needs --campaign")
@@ -394,7 +394,7 @@ def cmd_describe_plan(args: argparse.Namespace) -> int:
 
 
 def cmd_ledger(args: argparse.Namespace) -> int:
-    _, ledger = _installation_ledger(create=args.create)
+    _, ledger = installation_ledger(create=args.create)
     state = ledger.state
     print(f"ledger:     {state.ledger_id} in {ledger.directory}")
     print(f"genesis:    {state.genesis}")
@@ -415,7 +415,7 @@ def cmd_ledger(args: argparse.Namespace) -> int:
 
 
 def cmd_revoke(args: argparse.Namespace) -> int:
-    _installation_ledger()[1].revoke(args.authorization_id)
+    installation_ledger()[1].revoke(args.authorization_id)
     print(f"revoked: {args.authorization_id}")
     return 0
 

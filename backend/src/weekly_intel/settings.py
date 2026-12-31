@@ -71,6 +71,10 @@ class Settings(BaseModel):
         default=None, description="A synced state directory a person reviewed and accepted"
     )
     storage_limits: StorageLimits = StorageLimits()
+    http_bind: str = Field(default="127.0.0.1", description="Where the site is published")
+    owner_password: str | None = Field(
+        default=None, repr=False, description="Needed to change a copy that others can reach"
+    )
     log_level: str = "INFO"
 
     @field_validator("database_url")
@@ -92,6 +96,8 @@ _ENV = {
     "sec_state_dir": "WI_SEC_STATE_DIR",
     "sec_state_sync_exception": SYNC_EXCEPTION_ENV,
     "storage_limits": "WI_STORAGE_LIMITS",
+    "http_bind": "WI_HTTP_BIND",
+    "owner_password": "WI_OWNER_PASSWORD",
     "log_level": "WI_LOG_LEVEL",
 }
 
