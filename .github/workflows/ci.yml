@@ -121,3 +121,7 @@ jobs:
           ${{ steps.source.outputs.build_source }}
       - name: edgartools is configured offline behind the SEC gate
         run: deploy/verify-edgar.sh weekly-intel-backend:ci
+      - name: A new copy starts with one command and asks for its setup
+        run: |
+          ./start.sh
+          curl -fsSL http://localhost:8080/companies | grep -q "Permission to download filings"

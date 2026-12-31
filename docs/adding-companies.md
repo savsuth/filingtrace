@@ -7,14 +7,17 @@ runs it.
 ## Start
 
 ```bash
-deploy/build.sh
+./start.sh
 ```
 
-```bash
-docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.own.yaml up -d
-```
+The site is then at http://localhost:8080. `WI_HTTP_PORT` in `.env` changes the port. The same command starts
+it again after an update of the code; what was downloaded is kept.
 
-The site is then at http://localhost:8080, or at the port that `WI_HTTP_PORT` names.
+| Command | What it does |
+|---|---|
+| `docker compose stop` | Stops everything. `docker compose start` continues |
+| `docker compose logs updater` | Shows what the downloads and the daily check did |
+| `docker compose down -v` | Removes the copy with everything that was downloaded. This cannot be undone |
 
 ## Once: setup
 
@@ -56,21 +59,20 @@ A report is taken in from the day after SEC's filing date.
 
 ## Publishing your copy
 
-As delivered, the site can be opened only on the computer that runs it. To publish it on a server, set in
-`.env`:
+As delivered, the site can be opened only on the computer that runs it. To publish it, use a server with a
+domain name that points to it and with ports 80 and 443 open. Set in `.env`, then run `./start.sh`:
 
 | Setting | Value |
 |---|---|
+| `COMPOSE_FILE` | `deploy/compose.yaml:deploy/compose.own.yaml:deploy/compose.server.yaml` |
 | `WI_HTTP_BIND` | `0.0.0.0` |
 | `WI_HTTP_PORT` | `80` |
 | `WI_OWNER_PASSWORD` | At least 12 characters. Only a visitor who enters it can add or remove a company. Without it, nobody can |
-| `WI_SITE_ADDRESS` | The domain name of the server, for the HTTPS certificate |
+| `WI_SITE_ADDRESS` | The domain name. The HTTPS certificate is obtained and renewed for it |
 | `WI_SITE_ACCESS` | `public` |
 | `WI_IMAGE_TAG` | `local` |
 
-```bash
-docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.own.yaml -f deploy/compose.server.yaml up -d
-```
+The last three are not in `.env` yet, so add them.
 
 ## From a terminal
 
@@ -89,7 +91,7 @@ Documents and Desktop, which may be copied to iCloud.
 With Docker, they run inside the updater:
 
 ```bash
-docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.own.yaml exec updater wi add AMD
+docker compose exec updater wi add AMD
 ```
 
 ## Limits that always apply

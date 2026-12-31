@@ -1,10 +1,8 @@
 # Your own copy: the site, with a page to add companies, and a background program that downloads
 # them and looks for new filings once a day.
 #
-# From the repository root, after deploy/build.sh:
-#   docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.own.yaml up -d
-# Then open http://localhost:8080. The first page asks for the name and email address that SEC
-# requires.
+# start.sh builds and starts it. After that, "docker compose" in the repository root means this
+# copy, because .env names these files.
 #
 # The site is published to this computer only, and there nothing else is asked. To publish it to
 # others, docs/adding-companies.md says what to set: without WI_OWNER_PASSWORD nobody can add or

@@ -14,7 +14,8 @@ checked against print.
 Six invented companies, 40 invented filings in real XBRL form, with a restatement, a 52-week
 year, a missing concept, an unreadable filing and six hypotheses built in. Synthetic and real companies cannot
 share a database, so give it its own Compose project. Pipeline commands refuse an image without
-a git commit, so build it with the script, not with `up --build`:
+a git commit, so build it with the script, not with `up --build`. The settings file `.env` is a copy of
+`.env.example`, which `./start.sh` also writes:
 
 ```bash
 deploy/build.sh
