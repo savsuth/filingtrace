@@ -315,9 +315,10 @@ export function formatDate(iso: string) {
   return dateAs(iso, "short");
 }
 
-/** A peer group's key in words: "it_services_networking" as "IT services networking". */
+/** A peer group's key in words: "it_services_networking" as "IT services networking". A group
+ * made from an SEC industry code is named without the code. */
 export function groupInWords(slug: string) {
-  return slug.replaceAll("_", " ").replace(/^it\b/, "IT");
+  return slug.replace(/^sic_\d+_/, "").replaceAll("_", " ").replace(/^it\b/, "IT");
 }
 
 const EARLIER: Record<string, string> = {

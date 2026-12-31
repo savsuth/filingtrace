@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "gen:api": "openapi-typescript ../contracts/openapi.json -o lib/api/schema.ts",
+    "gen:api": "openapi-typescript ../contracts/openapi.json -o lib/api/schema.ts && openapi-typescript ../contracts/manage.json -o lib/api/manage-schema.ts",
     "check:api": "node scripts/check-api-types.mjs",
     "test:e2e": "playwright test",
     "start:standalone": "node scripts/serve-standalone.mjs"

@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { MainNav } from "@/components/nav";
 import { apiGet } from "@/lib/api/client";
+import { isOwnCopy } from "@/lib/api/manage";
 
 import "./globals.css";
 
@@ -60,7 +61,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/" className="type-wide text-base font-bold">
               FilingTrace
             </Link>
-            <MainNav />
+            <MainNav own={isOwnCopy()} />
           </div>
         </div>
         <main className="page-grid flex-1 pb-16">{children}</main>

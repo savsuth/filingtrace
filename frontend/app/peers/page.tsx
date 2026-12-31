@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { BusinessLines, ComparisonLimits, ComparisonTable, withData } from "@/components/comparison";
+import { CompareForm } from "@/components/compare-form";
 import { PeerBarChart } from "@/components/charts/peer-bar-chart";
 import { SectionNav } from "@/components/nav";
 import {
@@ -13,7 +14,6 @@ import {
   monthsOf,
   reasonInWords,
 } from "@/components/page";
-import { Button } from "@/components/ui/button";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { apiGet, apiGetOr404 } from "@/lib/api/client";
 import { MEASURES } from "@/lib/glossary";
@@ -24,36 +24,16 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-function Choice({
-  label,
-  name,
-  value,
-  options,
-}: {
-  label: string;
-  name: string;
-  value: string;
-  options: [string, string][];
-}) {
-  return (
-    <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
-      {label}
-      <select name={name} defaultValue={value} className="h-10 max-w-full rounded-lg border border-input bg-card px-3 font-normal transition-colors hover:border-ring">
-        {options.map(([key, text]) => (
-          <option key={key} value={key}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+function every(value: string | string[] | undefined) {
+  return value === undefined ? [] : [value].flat();
 }
 
 export default async function Peers({ searchParams }: PageProps<"/peers">) {
   const query = await searchParams;
-  const [groups, metrics] = await Promise.all([
+  const [groups, metrics, companies] = await Promise.all([
     apiGet("/api/v1/peer-groups"),
     apiGet("/api/v1/metrics"),
+    apiGet("/api/v1/companies"),
   ]);
   if (groups.length === 0 || metrics.length === 0) {
     return (
@@ -65,16 +45,18 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
       </>
     );
   }
-  const slug = first(query.group) ?? groups[0].slug;
+  const chosen = every(query.company);
+  const slug = chosen.length > 0 ? "chosen" : (first(query.group) ?? groups[0].slug);
+  const here = chosen.length > 0 ? chosen.map((t) => `company=${encodeURIComponent(t)}`).join("&") : `group=${slug}`;
   const metric = first(query.metric) ?? metrics[0].key;
   const asked = first(query.quarter);
   const quarter = asked && /^\d{4}Q[1-4]$/.test(asked) ? asked : undefined;
   const [comparison, core] = await Promise.all([
     apiGetOr404("/api/v1/peer-groups/{slug}/compare", {
       path: { slug },
-      query: { metric, quarter },
+      query: { metric, quarter, company: chosen },
     }),
-    apiGet("/api/v1/comparison"),
+    apiGetOr404("/api/v1/comparison", { query: { company: chosen } }),
   ]);
   const limits = comparison.rows.filter((row) => row.limit);
   const known = comparison.rows.filter((row) => row.point?.value);
@@ -109,30 +91,22 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
         }
         note={`${MEASURES[metric] ? `${MEASURES[metric]} ` : ""}Formula: ${formulaInWords(comparison.metric.formula)}.`}
       >
-        <form className="flex flex-wrap items-end gap-3" key={`${slug}/${metric}`}>
-          <Choice
-            label="Group"
-            name="group"
-            value={slug}
-            options={groups.map((g) => [g.slug, g.name])}
-          />
-          <Choice
-            label="Measure"
-            name="metric"
-            value={metric}
-            options={metrics.map((m) => [m.key, m.name])}
-          />
-          <Button type="submit" className="h-10 px-5">
-            Compare
-          </Button>
-        </form>
+        <CompareForm
+          key={`${here}/${metric}`}
+          groups={groups.map((g) => ({ value: g.slug, label: g.name, tickers: g.tickers }))}
+          measures={metrics.map((m) => ({ value: m.key, label: m.name }))}
+          companies={companies.filter((c) => c.latest_quarter).map((c) => ({ value: c.ticker, label: c.name }))}
+          group={chosen.length > 0 ? null : slug}
+          measure={metric}
+          tickers={comparison.group.tickers}
+        />
         {comparison.group.description && (
           <p className="max-w-[75ch] text-sm text-muted-foreground">{comparison.group.description}</p>
         )}
         {quarter && (
           <p className="text-sm text-muted-foreground">
             An earlier quarter is shown.{" "}
-            <TextLink href={`/peers?group=${slug}&metric=${metric}`}>View the latest quarter</TextLink>
+            <TextLink href={`/peers?${here}&metric=${metric}`}>View the latest quarter</TextLink>
           </p>
         )}
         {known.length > 1 && <PeerBarChart comparison={comparison} />}
@@ -184,7 +158,7 @@ export default async function Peers({ searchParams }: PageProps<"/peers">) {
         )}
       </Panel>
       {known.length > 0 && comparison.history_quarters.length > 1 && (
-        <Panel title={`${comparison.metric.name} : quarterly history`} note="Each column shows the fiscal quarter closest to the calendar period. A dash indicates that no value is on record.">
+        <Panel title={`${comparison.metric.name}: quarterly history`} note="Each column shows the fiscal quarter closest to the calendar period. A dash indicates that no value is on record.">
           <Table data-testid="peer-history">
             <thead>
               <TableRow className="hover:bg-transparent">

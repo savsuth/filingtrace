@@ -16,11 +16,13 @@ const PAGES = [
   ["/guide", "Guide"],
 ];
 
-export function MainNav() {
+export function MainNav({ own }: { own: boolean }) {
   const path = usePathname();
+  // Only the owner's own copy has companies to add.
+  const pages = own ? [PAGES[0], ["/companies", "Companies"], ...PAGES.slice(1)] : PAGES;
   return (
     <nav aria-label="Main" className="-mx-2 flex overflow-x-auto pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] [scrollbar-width:none] text-sm sm:-mx-3 sm:pr-0 sm:[mask-image:none]">
-      {PAGES.map(([href, name]) => {
+      {pages.map(([href, name]) => {
         const current = href === "/" ? path === "/" : path.startsWith(href);
         return (
           <Link

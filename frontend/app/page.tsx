@@ -7,6 +7,8 @@ import { statusInWords } from "@/components/hypothesis";
 import { ClaimList, PageHeader, Panel, Tag, TextLink, formatDate, groupInWords, monthsOf, shortAmount } from "@/components/page";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { type Schemas, apiGet, apiGetOrNull } from "@/lib/api/client";
+import { isOwnCopy } from "@/lib/api/manage";
+import { cn } from "@/lib/utils";
 
 async function LatestBriefing({ week }: { week: string }) {
   const briefing = await apiGet("/api/v1/briefings/{week}", { path: { week } });
@@ -85,6 +87,31 @@ export default async function Overview() {
   );
   const reports = new Set(covered.filter((_, index) => written[index]).map(({ ticker }) => ticker));
   const week = status.latest_briefing_week;
+  const own = isOwnCopy();
+  if (own && covered.length === 0) {
+    return (
+      <>
+        <PageHeader title="Overview">Analysis of quarterly and annual SEC filings for the companies you choose.</PageHeader>
+        <Panel title="Getting started">
+          <p className="max-w-[75ch]">
+            This copy has no companies yet. Add one by its ticker symbol: its past filings are downloaded from SEC, its
+            figures and measures are calculated, and new filings are added as they are published.
+          </p>
+          <Link
+            href="/companies"
+            className="self-start rounded-lg bg-primary px-5 py-2.5 font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            Add a company
+          </Link>
+        </Panel>
+      </>
+    );
+  }
+  // A person's own copy has these parts only once they were written.
+  const showBriefing = week !== null || !own;
+  const showHypotheses = hypotheses.length > 0 || !own;
+  const showReports = reports.size > 0 || !own;
+  const PAIR = "lg:grid-cols-[1.15fr_1fr]";
   return (
     <>
       <PageHeader title={week ? `Week of ${formatDate(week)}` : "Overview"}>
@@ -98,10 +125,9 @@ export default async function Overview() {
           covered, from {status.filings} {status.filings === 1 ? "filing" : "filings"}.
         </span>
       </PageHeader>
-      <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
-        {week ? (
-          <LatestBriefing week={week} />
-        ) : (
+      <div className={cn("grid gap-6", showBriefing && PAIR)}>
+        {week && <LatestBriefing week={week} />}
+        {!week && showBriefing && (
           <Panel title="Executive summary">
             <p>No briefing has been published yet.</p>
           </Panel>
@@ -109,7 +135,7 @@ export default async function Overview() {
         {latest && <LatestFiler company={latest} />}
       </div>
       {comparison && known > 0 && (
-        <div className="grid items-start gap-6 lg:grid-cols-[1.15fr_1fr]">
+        <div className={cn("grid items-start gap-6", showHypotheses && PAIR)}>
           <Panel
             title="Across the companies"
             note={
@@ -123,32 +149,34 @@ export default async function Overview() {
               <Developments items={developments} />
             ) : (
               <p>
-                {known} of {comparison.members.length} core companies {known === 1 ? "has" : "have"}{" "}
+                {known} of {comparison.members.length} companies {known === 1 ? "has" : "have"}{" "}
                 data. {known < 3 ? "At least three are required to identify a shared trend." : "No shared trend was identified for this quarter."}
               </p>
             )}
           </Panel>
-          <Panel
-            title="Open hypotheses"
-            note="Predictions to be tested against upcoming filings."
-            actions={<TextLink href="/hypotheses">View evidence</TextLink>}
-          >
-            {open.length === 0 ? (
-              <p>No open hypothesis is being tracked.</p>
-            ) : (
-              <ul className="flex flex-col gap-4 text-sm">
-                {open.map((item) => (
-                  <li key={item.slug} className="flex flex-col gap-0.5">
-                    <TextLink href={`/hypotheses#${item.slug}`}>{item.statement}</TextLink>
-                    <span className="text-muted-foreground">
-                      {statusInWords(item.status)}
-                      {item.confidence && `, ${item.confidence} confidence`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
+          {showHypotheses && (
+            <Panel
+              title="Open hypotheses"
+              note="Predictions to be tested against upcoming filings."
+              actions={<TextLink href="/hypotheses">View evidence</TextLink>}
+            >
+              {open.length === 0 ? (
+                <p>No open hypothesis is being tracked.</p>
+              ) : (
+                <ul className="flex flex-col gap-4 text-sm">
+                  {open.map((item) => (
+                    <li key={item.slug} className="flex flex-col gap-0.5">
+                      <TextLink href={`/hypotheses#${item.slug}`}>{item.statement}</TextLink>
+                      <span className="text-muted-foreground">
+                        {statusInWords(item.status)}
+                        {item.confidence && `, ${item.confidence} confidence`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          )}
         </div>
       )}
       <Panel title="Companies" id="companies">
@@ -161,7 +189,7 @@ export default async function Overview() {
                 <TableHead>Ticker</TableHead>
                 <TableHead>Latest quarter</TableHead>
                 <TableHead>Latest filing</TableHead>
-                <TableHead>Report</TableHead>
+                {showReports && <TableHead>Report</TableHead>}
                 <TableHead>Peer groups</TableHead>
               </TableRow>
             </thead>
@@ -176,13 +204,15 @@ export default async function Overview() {
                   <TableCell>
                     {company.latest_filing && formatDate(company.latest_filing)}
                   </TableCell>
-                  <TableCell>
-                    {reports.has(company.ticker) ? (
-                      <TextLink href={`/companies/${company.ticker}/report`}>Read</TextLink>
-                    ) : (
-                      <span className="text-muted-foreground">Not written</span>
-                    )}
-                  </TableCell>
+                  {showReports && (
+                    <TableCell>
+                      {reports.has(company.ticker) ? (
+                        <TextLink href={`/companies/${company.ticker}/report`}>Read</TextLink>
+                      ) : (
+                        <span className="text-muted-foreground">Not written</span>
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <span className="flex flex-wrap gap-1">
                       {company.peer_groups.map((group) => (

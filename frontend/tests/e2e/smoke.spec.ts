@@ -148,6 +148,40 @@ test("peers are compared on the chosen metric", async ({ page }) => {
   await expect(page.locator(".recharts-bar-rectangle")).toHaveCount(3);
 });
 
+test("the reader chooses the companies to compare", async ({ page }) => {
+  await page.goto("/peers?metric=gross_margin");
+  const compare = page.getByRole("button", { name: "Compare" });
+  const companies = page.getByRole("group", { name: "Companies" });
+  await expect(companies.getByRole("checkbox", { checked: true })).toHaveCount(6);
+
+  await page.getByLabel("Group").selectOption({ label: "Synthetic chips" });
+  await expect(companies.getByRole("checkbox", { checked: true })).toHaveCount(3);
+  const ticked = companies.getByRole("checkbox", { checked: true });
+  for (let left = 3; left > 0; left--) {
+    await ticked.first().click();
+    await expect(ticked).toHaveCount(left - 1);
+  }
+  await expect(compare).toBeDisabled();
+  await companies.getByLabel(/Alder/).check();
+  await companies.getByLabel(/Elm Systems/).check();
+  await compare.click();
+
+  await expect(page).toHaveURL(/company=ZALDR&company=Z/);
+  await expect(page.getByLabel("Group")).toHaveValue("");
+  await expect(page.locator(".recharts-bar-rectangle")).toHaveCount(2);
+  await expect(page.getByTestId("comparison-table").locator("thead th")).toHaveCount(3);
+  await page.reload();
+  await expect(companies.getByRole("checkbox", { checked: true })).toHaveCount(2);
+});
+
+test("a site that only shows data offers no changes", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Companies" })).toHaveCount(0);
+  for (const path of ["/companies", "/setup"]) {
+    expect((await page.goto(path))?.status()).toBe(404);
+  }
+});
+
 test("the six companies are read side by side, with what cannot be compared", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("development").first()).toBeVisible();

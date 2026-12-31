@@ -35,12 +35,15 @@ type Params<P extends GetPath, K extends "path" | "query"> = paths[P]["get"] ext
   ? NonNullable<Values>
   : never;
 
-/** The URL of an endpoint, with its path parameters filled in and query appended. */
+/** The URL of an endpoint, with its path parameters filled in and query appended. A list is
+ * repeated under its name. */
 function urlFor(path: string, params: Record<string, string>, query: Record<string, unknown>) {
   const filled = path.replace(/\{(\w+)\}/g, (_, name) => encodeURIComponent(params[name]));
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null) search.set(name, String(value));
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined && item !== null) search.append(name, String(item));
+    }
   }
   return `${apiBaseUrl()}${filled}${search.size > 0 ? `?${search}` : ""}`;
 }

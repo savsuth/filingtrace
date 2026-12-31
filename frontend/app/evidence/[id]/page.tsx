@@ -191,7 +191,7 @@ function CalculationView({ evidence }: { evidence: Schemas["CalculationEvidence"
         title={`${evidence.name}, ${evidence.quarter}`}
         below={<Value>{evidence.shown}</Value>}
       >
-        <TextLink href={`/companies/${ticker}#history`}>{ticker} : quarterly history</TextLink>
+        <TextLink href={`/companies/${ticker}#history`}>{ticker}: quarterly history</TextLink>
       </PageHeader>
       {!evidence.is_current && <Limitations items={["One of the amounts was restated in a later filing, and this value has been superseded."]} />}
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.5fr]">

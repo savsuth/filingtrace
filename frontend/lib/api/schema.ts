@@ -181,7 +181,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The core companies side by side, with what cannot be compared and why */
+        /** The core or chosen companies side by side, with what cannot be compared and why */
         get: operations["get_comparison_api_v1_comparison_get"];
         put?: never;
         post?: never;
@@ -1808,7 +1808,9 @@ export interface operations {
     };
     get_comparison_api_v1_comparison_get: {
         parameters: {
-            query?: never;
+            query?: {
+                company?: string[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1822,6 +1824,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CrossCompany"] | null;
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2000,6 +2020,7 @@ export interface operations {
             query: {
                 metric: string;
                 quarter?: string | null;
+                company?: string[];
             };
             header?: never;
             path: {

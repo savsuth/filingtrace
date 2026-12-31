@@ -5,6 +5,10 @@ import { defineConfig, devices } from "@playwright/test";
 // the backend's database tests do.
 const API_PORT = 8765;
 const WEB_PORT = 3765;
+// A person's own copy, which starts empty and which its owner can change (own.spec.ts).
+const OWN_API_PORT = 8766;
+const OWN_MANAGE_PORT = 8767;
+export const OWN_WEB_PORT = 3766;
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -29,6 +33,27 @@ export default defineConfig({
       env: {
         API_INTERNAL_URL: `http://127.0.0.1:${API_PORT}`,
         PORT: String(WEB_PORT),
+        HOSTNAME: "127.0.0.1",
+      },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: `uv run --directory ../backend python -m tests.serve_own --port ${OWN_API_PORT} --manage-port ${OWN_MANAGE_PORT}`,
+      url: `http://127.0.0.1:${OWN_API_PORT}/api/v1/health`,
+      env: { PYTHONPATH: "src" },
+      gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      // The first site's server has put the static files in place.
+      command: "node .next/standalone/server.js",
+      url: `http://127.0.0.1:${OWN_WEB_PORT}`,
+      env: {
+        API_INTERNAL_URL: `http://127.0.0.1:${OWN_API_PORT}`,
+        MANAGE_INTERNAL_URL: `http://127.0.0.1:${OWN_MANAGE_PORT}`,
+        PORT: String(OWN_WEB_PORT),
         HOSTNAME: "127.0.0.1",
       },
       reuseExistingServer: false,
