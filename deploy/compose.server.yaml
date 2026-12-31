@@ -3,17 +3,17 @@
 # data: nothing is collected or calculated there, and it holds no SEC contact and no API key.
 services:
   migrate:
-    image: weekly-intel-backend:server
+    image: weekly-intel-backend:${WI_IMAGE_TAG:-server}
 
   api:
-    image: weekly-intel-backend:server
+    image: weekly-intel-backend:${WI_IMAGE_TAG:-server}
     environment:
       WI_DATA: /data
     volumes:
       - ../reports:/data/reports:ro
 
   web:
-    image: weekly-intel-frontend:server
+    image: weekly-intel-frontend:${WI_IMAGE_TAG:-server}
 
   proxy:
     ports:

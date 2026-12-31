@@ -1,0 +1,50 @@
+# Your own copy: the site, with a page to add companies, and a background program that downloads
+# them and looks for new filings once a day.
+#
+# From the repository root, after deploy/build.sh:
+#   docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.own.yaml up -d
+# Then open http://localhost:8080. The first page asks for the name and email address that SEC
+# requires.
+#
+# The site is published to this computer only, and there nothing else is asked. To publish it to
+# others, docs/adding-companies.md says what to set: without WI_OWNER_PASSWORD nobody can add or
+# remove a company then.
+#
+# Everything downloaded, the list of companies and the record of requests to SEC are in the
+# volume "own", which only this service uses. The record belongs to the database it began with,
+# so keep the two volumes together.
+services:
+  updater:
+    image: weekly-intel-backend:local
+    command: ["wi", "manage", "--host", "0.0.0.0", "--port", "8100"]  # inside this stack only
+    init: true  # so that it stops at once when asked to
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+    environment:
+      WI_DATABASE_URL: postgresql+psycopg://wi_pipeline:${WI_PIPELINE_DB_PASSWORD}@db:5432/${POSTGRES_DB}
+      WI_DATA: /data/own
+      WI_CONFIG_DIR: /data/own/config
+      WI_DOCUMENTS_DIR: /data/own/documents
+      WI_TAXONOMIES_DIR: /data/own/taxonomies
+      WI_EDGAR_DATA_DIR: /data/own/edgar
+      WI_SEC_STATE_DIR: /data/own/sec
+      WI_HTTP_BIND: ${WI_HTTP_BIND:-127.0.0.1}
+      WI_OWNER_PASSWORD: ${WI_OWNER_PASSWORD:-}
+    volumes:
+      - own:/data/own
+    depends_on:
+      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+
+  web:
+    environment:
+      MANAGE_INTERNAL_URL: http://updater:8100
+
+  proxy:
+    ports: !override
+      - "${WI_HTTP_BIND:-127.0.0.1}:${WI_HTTP_PORT:-8080}:8080"
+
+volumes:
+  own:
