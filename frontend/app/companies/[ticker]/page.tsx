@@ -41,6 +41,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 function Series({ series }: { series: Schemas["MetricSeries"] }) {
   const latest = series.points.at(-1);
   const newest = series.points.toReversed();
+  const valued = series.points.filter((point) => point.value !== null);
   const missing = Map.groupBy(
     newest.filter((point) => point.shown === null),
     (point) => (point.reason ? reasonInWords(point.reason) : stateLabel(point.state)),
@@ -58,8 +59,17 @@ function Series({ series }: { series: Schemas["MetricSeries"] }) {
       {MEASURES[series.metric.key] && (
         <p className="text-sm text-muted-foreground">{MEASURES[series.metric.key]}</p>
       )}
-      {series.points.some((point) => point.value !== null) && (
-        <MetricLineChart metric={series.metric} points={series.points} />
+      {valued.length > 1 ? (
+        <MetricLineChart
+          metric={series.metric}
+          points={series.points.map((point) => ({ ...point, shown: point.shown ?? stateLabel(point.state) }))}
+        />
+      ) : (
+        <p data-testid="no-chart" className="rounded-lg bg-muted px-4 py-3 text-sm">
+          {valued.length === 1
+            ? `Only ${valued[0].quarter} has a value. A chart requires at least two quarters.`
+            : `No value is available. ${latest?.reason ? reasonInWords(latest.reason) : ""}`}
+        </p>
       )}
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground">

@@ -28,7 +28,7 @@ export function QuarterBarChart({
     <ChartContainer config={config} className={cn("aspect-auto h-44 w-full", className)} aria-label={`${name} by quarter`}>
       <BarChart data={data} margin={{ top: 8, left: 0, right: 0 }}>
         <CartesianGrid vertical={false} />
-        <XAxis dataKey="quarter" tickLine={false} axisLine={false} minTickGap={16} />
+        <XAxis dataKey="quarter" tickLine={false} axisLine={false} minTickGap={16} tickMargin={8} />
         <YAxis
           tickLine={false}
           axisLine={false}
@@ -41,7 +41,7 @@ export function QuarterBarChart({
           content={({ active, payload }) => {
             const point = payload?.[0]?.payload as Point | undefined;
             if (!active || !point) return null;
-            return <ChartNote quarter={point.quarter} shown={point.shown} />;
+            return <ChartNote title={point.quarter} shown={point.shown} />;
           }}
         />
         <Bar

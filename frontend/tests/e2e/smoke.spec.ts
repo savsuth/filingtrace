@@ -119,6 +119,30 @@ test("a company page charts its metrics and names what is missing", async ({ pag
   await expect(growth.getByTestId("missing").getByRole("link", { name: /^Q\d FY\d{4}$/ }).first()).toBeVisible();
 });
 
+test("a quarter without a value is bridged by a dashed line and named", async ({ page }) => {
+  await page.goto("/companies/ZELMS");
+  const growth = page.locator("#revenue_growth_yoy");
+  await expect(growth.locator("line.recharts-reference-line-line")).toHaveCount(1);
+  await expect(growth.getByText("Dashed line: no value for the quarters between.")).toBeVisible();
+
+  // Six values, the last two with an empty quarter between them.
+  const dots = growth.locator("svg circle[data-value]");
+  await expect(dots).toHaveCount(6);
+  await growth.locator("svg").first().scrollIntoViewIfNeeded();
+  const [before, after] = [await dots.nth(4).boundingBox(), await dots.nth(5).boundingBox()];
+  await page.mouse.move((before!.x + after!.x + after!.width) / 2, after!.y + 10);
+  await expect(growth.locator(".recharts-tooltip-wrapper")).toContainText("Not available");
+});
+
+test("a measure with too few values says why instead of drawing a chart", async ({ page }) => {
+  await page.goto("/companies/ZDOGW");
+  const none = page.locator("#revenue_growth_3y");
+  await expect(none.getByTestId("no-chart")).toContainText("revenue three years earlier (no filing on record)");
+  const one = page.locator("#revenue_growth_2y");
+  await expect(one.getByTestId("no-chart")).toHaveText(/^Only Q\d FY\d{4} has a value\. /);
+  await expect(one.locator("[data-slot=chart]")).toHaveCount(0);
+});
+
 test("the axis of a multiple is not in dollars", async ({ page }) => {
   await page.goto("/companies/ZALDR");
   const labels = page.locator("#current_ratio .recharts-yAxis-tick-labels text");
@@ -146,6 +170,13 @@ test("peers are compared on the chosen metric", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /Gross margin, July to September 2026/ })).toBeVisible();
   await expect(page.getByText("median 50.0%")).toBeVisible();
   await expect(page.locator(".recharts-bar-rectangle")).toHaveCount(3);
+});
+
+test("pointing at a company in the comparison names it and its value", async ({ page }) => {
+  await page.goto("/peers?metric=gross_margin");
+  const chart = page.getByLabel("Gross margin by company");
+  await chart.locator(".recharts-bar-rectangle").first().hover();
+  await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText(/\(synthetic\)\s*\d+\.\d%/);
 });
 
 test("the reader chooses the companies to compare", async ({ page }) => {
